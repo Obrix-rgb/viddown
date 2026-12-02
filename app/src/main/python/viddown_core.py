@@ -184,6 +184,47 @@ def hls_info(url, hj="", workdir=""):
                "secenekler": sec, "ses_gruplari": sg})
 
 
+def sayfa_tara(url, hj="", workdir=""):
+    """Sayfa HTML'ini indirir; m3u8/mpd/mp4 adreslerini ve iframe'leri cikarir.
+    Bulunan iframe'ler bir seviye daha taranir."""
+    h = _hdr(hj)
+    h["Accept"] = "text/html,application/xhtml+xml,*/*"
+    bulunan = []
+    gorulen = set()
+
+    def tara(u, derinlik):
+        if u in gorulen or derinlik < 0:
+            return
+        gorulen.add(u)
+        try:
+            raw, final = _get(u, h, limit=4000000, timeout=30)
+        except Exception:
+            return
+        try:
+            metin = raw.decode("utf-8", "ignore")
+        except Exception:
+            return
+        for m in re.finditer(
+                r"(?i)(https?:)?//[^\s\"'<>\\]{0,200}?"
+                r"\.(?:m3u8|mpd|mp4)(?:\?[^\s\"'<>\\]{0,120})?", metin):
+            a = m.group(0)
+            if a.startswith("//"):
+                a = "https:" + a
+            elif a.startswith("/"):
+                a = urllib.parse.urljoin(final, a)
+            if a not in gorulen:
+                bulunan.append(a)
+        for m in re.finditer(
+                r"(?i)<iframe[^>]+src=[\"']([^\"']+)[\"']", metin):
+            a = urllib.parse.urljoin(final, m.group(1))
+            if a.startswith("http") and a not in gorulen:
+                tara(a, derinlik - 1)
+
+    tara(url, 2)
+    return _j({"tur": "tara", "adresler": bulunan[:40],
+               "taranan": len(gorulen)})
+
+
 def _temiz(s):
     s = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(s or "")).strip()
     return (re.sub(r"\s+", " ", s)[:120].strip(" .") or "video")
