@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+__pycache__/
+cookies.txt
+*cookie*.txt
+*.log
+*.ts
+*.part
