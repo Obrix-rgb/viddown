@@ -1,0 +1,486 @@
+name: k2
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  kur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: temizlik
+        run: |
+          sed -i 's/^          //' settings.gradle.kts build.gradle.kts gradle.properties app/build.gradle.kts 2>/dev/null || true
+          sed -i 's/^          //' .gitignore 2>/dev/null || true
+          sed -i 's/^          //' app/src/main/AndroidManifest.xml 2>/dev/null || true
+          sed -i 's/^          //' app/src/main/res/values/strings.xml 2>/dev/null || true
+          sed -i 's/^          //' app/src/main/res/xml/file_paths.xml 2>/dev/null || true
+          echo "temizlik bitti"
+
+      - name: kotlin dosyalari
+        run: |
+          cat > app/src/main/java/dev/viddown/Sniffer.kt <<'KT'
+          package dev.viddown
+
+          import android.net.Uri
+          import java.util.concurrent.ConcurrentHashMap
+
+          data class Cap(
+              val url: String,
+              val headers: Map<String, String>,
+              val host: String,
+              val path: String
+          )
+
+          object Sniffer {
+              private val m = ConcurrentHashMap<String, Cap>()
+              private val tut = setOf(
+                  "referer", "origin", "user-agent", "cookie", "authorization",
+                  "x-requested-with", "accept", "accept-language"
+              )
+
+              fun medyaMi(url: String): Boolean {
+                  val u = url.lowercase()
+                  if (u.contains(".m3u8") || u.contains(".mpd")) return true
+                  return Regex("/(hls|dash|text|stream)/[^?]{1,140}\\.(txt|m3u|mpd)")
+                      .containsMatchIn(u)
+              }
+
+              fun add(url: String, headers: Map<String, String>) {
+                  if (!medyaMi(url)) return
+                  val u = Uri.parse(url)
+                  val key = u.host + "|" + u.path
+                  if (m[key] != null && m[key]!!.url == url) return
+                  m[key] = Cap(url, headers.filterKeys { it.lowercase() in tut },
+                      u.host ?: "?", u.path ?: "")
+                  if (m.size > 250) m.keys.firstOrNull()?.let { m.remove(it) }
+              }
+
+              fun list(): List<Cap> = m.values.toList()
+              fun sayi(): Int = m.size
+              fun clear() = m.clear()
+          }
+
+          class PyProgress(val f: (Double, Double, Double, Double, Int, String) -> Unit) {
+              fun onProgress(pct: Double, mb: Double, total: Double,
+                             hiz: Double, eta: Int, asama: String) {
+                  try { f(pct, mb, total, hiz, eta, asama) } catch (_: Throwable) {}
+              }
+          }
+          KT
+
+          cat > app/src/main/java/dev/viddown/DownloadService.kt <<'KT'
+          package dev.viddown
+
+          import android.app.*
+          import android.content.Intent
+          import android.os.Build
+          import android.os.IBinder
+          import androidx.core.app.NotificationCompat
+          import androidx.core.content.FileProvider
+          import com.chaquo.python.Python
+          import org.json.JSONObject
+          import java.io.File
+          import kotlin.concurrent.thread
+
+          class DownloadService : Service() {
+              private val kanal = "viddown"
+              private var sonT = 0L
+
+              override fun onCreate() {
+                  super.onCreate()
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val c = NotificationChannel(kanal, "Indirmeler",
+                          NotificationManager.IMPORTANCE_LOW)
+                      c.setShowBadge(false)
+                      (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                          .createNotificationChannel(c)
+                  }
+              }
+
+              override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+                  val job = i?.getStringExtra("job") ?: return START_NOT_STICKY
+                  startForeground(1, bld("Hazirlaniyor", 0.0, ""))
+
+                  val dl = File(getExternalFilesDir("Download") ?: filesDir, "")
+                      .apply { mkdirs() }
+                  val ff = File(applicationInfo.nativeLibraryDir, "libffmpeg.so")
+
+                  thread {
+                      var bitti: File? = null
+                      var hata = ""
+                      try {
+                          val mod = Python.getInstance().getModule("viddown_core")
+                          val prog = PyProgress { pct, mb, tot, hiz, eta, asama ->
+                              val t = System.currentTimeMillis()
+                              if (t - sonT > 500) {
+                                  sonT = t
+                                  val metin = buildString {
+                                      append("%.1f%%".format(pct))
+                                      if (hiz > 0) append(" · %.2f MB/s".format(hiz))
+                                      if (eta > 0) append(" · %d sn".format(eta))
+                                      if (tot > 0) append(" · %.0f/%.0f MB".format(mb, tot))
+                                  }
+                                  bildir(asama.ifEmpty { "Indiriliyor" }, pct, metin)
+                              }
+                          }
+                          val r = JSONObject(mod.callAttr("download", job,
+                              dl.absolutePath,
+                              if (ff.isFile) ff.absolutePath else "", prog).toString())
+                          if (r.has("hata")) hata = r.getString("hata")
+                          else bitti = File(r.optString("dosya"))
+                      } catch (e: Throwable) {
+                          hata = e.javaClass.simpleName + ": " + e.message
+                      }
+
+                      val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                      stopForeground(STOP_FOREGROUND_REMOVE)
+                      nm.notify(2, if (bitti != null && bitti!!.exists()) tamam(bitti!!)
+                      else NotificationCompat.Builder(this, kanal)
+                          .setSmallIcon(android.R.drawable.stat_sys_warning)
+                          .setContentTitle("Indirme basarisiz")
+                          .setContentText(hata.take(180))
+                          .setStyle(NotificationCompat.BigTextStyle()
+                              .bigText(hata.take(900)))
+                          .setAutoCancel(true).build())
+                      stopSelf()
+                  }
+                  return START_NOT_STICKY
+              }
+
+              private fun tamam(f: File): Notification {
+                  val uri = FileProvider.getUriForFile(this, packageName + ".fd", f)
+                  val ac = Intent(Intent.ACTION_VIEW).apply {
+                      setDataAndType(uri, "video/*")
+                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                  }
+                  val pi = PendingIntent.getActivity(this, 0,
+                      Intent.createChooser(ac, "Ac"), PendingIntent.FLAG_IMMUTABLE)
+                  return NotificationCompat.Builder(this, kanal)
+                      .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                      .setContentTitle("Indirme tamam")
+                      .setContentText(f.name)
+                      .setStyle(NotificationCompat.BigTextStyle().bigText(f.name))
+                      .setContentIntent(pi).setAutoCancel(true).build()
+              }
+
+              private fun bld(baslik: String, pct: Double, metin: String): Notification =
+                  NotificationCompat.Builder(this, kanal)
+                      .setSmallIcon(android.R.drawable.stat_sys_download)
+                      .setContentTitle(baslik).setContentText(metin)
+                      .setOnlyAlertOnce(true).setOngoing(true)
+                      .setProgress(100, pct.toInt().coerceIn(0, 100), false).build()
+
+              private fun bildir(baslik: String, pct: Double, metin: String) {
+                  (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                      .notify(1, bld(baslik, pct, metin))
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+          }
+          KT
+
+          cat > app/src/main/java/dev/viddown/MainActivity.kt <<'KT'
+          package dev.viddown
+
+          import android.Manifest
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.app.ProgressDialog
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.os.Build
+          import android.os.Bundle
+          import android.text.InputType
+          import android.view.ViewGroup
+          import android.webkit.*
+          import android.widget.*
+          import com.chaquo.python.Python
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.File
+          import kotlin.concurrent.thread
+
+          class MainActivity : Activity() {
+              private lateinit var web: WebView
+              private lateinit var urlBar: EditText
+              private lateinit var sayac: Button
+
+              private val d get() = resources.displayMetrics.density
+              private fun Int.dp() = (this * d).toInt()
+              private val fg = Color.parseColor("#dfeee4")
+              private val dimk = Color.parseColor("#8baf9b")
+              private val card = Color.parseColor("#131e17")
+              private val acc = Color.parseColor("#2f6b42")
+
+              override fun onCreate(s: Bundle?) {
+                  super.onCreate(s)
+                  if (Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                      PackageManager.PERMISSION_GRANTED)
+                      requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+
+                  val kok = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.parseColor("#0b120f"))
+                  }
+                  val ust = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setPadding(8.dp(), 8.dp(), 8.dp(), 6.dp())
+                  }
+                  urlBar = EditText(this).apply {
+                      hint = "sayfa adresi"
+                      setSingleLine()
+                      setTextColor(fg)
+                      setHintTextColor(dimk)
+                      inputType = InputType.TYPE_TEXT_VARIATION_URI
+                      setBackgroundColor(card)
+                      setPadding(12.dp(), 6.dp(), 12.dp(), 6.dp())
+                  }
+                  val git = Button(this).apply {
+                      text = "Git"
+                      setTextColor(Color.WHITE)
+                      setBackgroundColor(acc)
+                      setOnClickListener { yukle(urlBar.text.toString()) }
+                  }
+                  ust.addView(urlBar, LinearLayout.LayoutParams(0, -2, 1f))
+                  ust.addView(git, LinearLayout.LayoutParams(-2, -2)
+                      .apply { marginStart = 6.dp() })
+
+                  val alt = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setPadding(8.dp(), 6.dp(), 8.dp(), 10.dp())
+                  }
+                  sayac = Button(this).apply {
+                      text = "Yakalanan (0)"
+                      setTextColor(Color.WHITE)
+                      setBackgroundColor(card)
+                      setOnClickListener { liste() }
+                  }
+                  val cerez = Button(this).apply {
+                      text = "Cerez"
+                      setTextColor(Color.WHITE)
+                      setBackgroundColor(card)
+                      setOnClickListener { cerezSor() }
+                  }
+                  alt.addView(sayac, LinearLayout.LayoutParams(0, -2, 1f)
+                      .apply { marginEnd = 6.dp() })
+                  alt.addView(cerez, LinearLayout.LayoutParams(-2, -2))
+
+                  web = WebView(this).apply {
+                      setBackgroundColor(Color.parseColor("#0b120f"))
+                      settings.javaScriptEnabled = true
+                      settings.domStorageEnabled = true
+                      settings.mediaPlaybackRequiresUserGesture = true
+                      settings.userAgentString =
+                          "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
+                          "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                      webViewClient = object : WebViewClient() {
+                          override fun shouldInterceptRequest(
+                              v: WebView, req: WebResourceRequest
+                          ): WebResourceResponse? {
+                              Sniffer.add(req.url.toString(),
+                                  req.requestHeaders ?: emptyMap())
+                              return null
+                          }
+                          override fun shouldOverrideUrlLoading(
+                              v: WebView, req: WebResourceRequest
+                          ): Boolean = !req.url.toString().startsWith("http")
+                          override fun onPageFinished(v: WebView, u: String?) {
+                              if (u != null) urlBar.setText(u)
+                              sayac.text = "Yakalanan (" + Sniffer.sayi() + ")"
+                          }
+                      }
+                      webChromeClient = object : WebChromeClient() {
+                          override fun onPermissionRequest(r: PermissionRequest) =
+                              r.grant(r.resources)
+                      }
+                  }
+
+                  kok.addView(ust)
+                  kok.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+                  kok.addView(alt)
+                  setContentView(kok)
+              }
+
+              private fun yukle(u: String) {
+                  var s = u.trim()
+                  if (s.isEmpty()) return
+                  if (!s.startsWith("http")) s = "https://" + s
+                  web.loadUrl(s)
+              }
+
+              private fun liste() {
+                  val cs = Sniffer.list()
+                  if (cs.isEmpty()) { toast("Henuz akis yok. Videoyu burada oynat."); return }
+                  val et = cs.map { it.host + "\n" + it.path.take(70) }.toTypedArray()
+                  AlertDialog.Builder(this)
+                      .setTitle("Yakalanan (" + cs.size + ")")
+                      .setItems(et) { _, i -> sec(cs[i]) }
+                      .setNeutralButton("Temizle") { _, _ ->
+                          Sniffer.clear(); sayac.text = "Yakalanan (0)"
+                      }
+                      .setNegativeButton("Kapat", null).show()
+              }
+
+              private fun sec(c: Cap) {
+                  val pd = pd()
+                  thread {
+                      val r = try { py("hls_info", c.url, js(c.headers), filesDir.absolutePath) }
+                      catch (e: Throwable) {
+                          JSONObject().put("hata", e.javaClass.simpleName + ": " + e.message)
+                      }
+                      runOnUiThread {
+                          pd.dismiss()
+                          if (r.has("hata")) ytSor(c) else kalite(c, r)
+                      }
+                  }
+              }
+
+              private fun ytSor(c: Cap) {
+                  val pd = pd()
+                  thread {
+                      val r = try {
+                          py("ytdlp_info", c.url, js(c.headers), filesDir.absolutePath)
+                      } catch (e: Throwable) {
+                          JSONObject().put("hata", e.javaClass.simpleName + ": " + e.message)
+                      }
+                      runOnUiThread {
+                          pd.dismiss()
+                          if (r.has("hata")) AlertDialog.Builder(this)
+                              .setTitle("Indirilemedi")
+                              .setMessage(r.optString("hata").take(800))
+                              .setPositiveButton("Tamam", null).show()
+                          else kalite(c, r)
+                      }
+                  }
+              }
+
+              private fun kalite(c: Cap, info: JSONObject) {
+                  val sc = info.optJSONArray("secenekler") ?: JSONArray()
+                  if (sc.length() == 0) { toast("Kalite listesi bos"); return }
+                  val et = ArrayList<String>()
+                  for (i in 0 until sc.length()) {
+                      val o = sc.getJSONObject(i)
+                      val mb = if (o.isNull("mb")) "?" else "~" + o.optDouble("mb") + " MB"
+                      et.add(o.optString("etiket") + " · " +
+                          o.optString("hiz").ifBlank { "?" } + " · " + mb)
+                  }
+                  AlertDialog.Builder(this)
+                      .setTitle(info.optString("baslik", "Kalite"))
+                      .setItems(et.toTypedArray()) { _, i ->
+                          val o = sc.getJSONObject(i)
+                          if (o.optString("ses") == "ayri") sesSor(c, info, o)
+                          else adSor(c, o, null)
+                      }
+                      .setNegativeButton("Vazgec", null).show()
+              }
+
+              private fun sesSor(c: Cap, info: JSONObject, v: JSONObject) {
+                  val grup = v.optString("ses_grup")
+                  val gs = info.optJSONArray("ses_gruplari") ?: JSONArray()
+                  var dl: JSONArray? = null
+                  for (i in 0 until gs.length()) {
+                      val g = gs.getJSONObject(i)
+                      if (g.optString("grup") == grup) dl = g.optJSONArray("diller")
+                  }
+                  if (dl == null || dl!!.length() == 0) { adSor(c, v, null); return }
+                  val ad = ArrayList<String>()
+                  val ur = ArrayList<String>()
+                  for (i in 0 until dl!!.length()) {
+                      val x = dl!!.getJSONObject(i)
+                      ad.add(x.optString("ad", x.optString("dil")))
+                      ur.add(x.optString("url"))
+                  }
+                  AlertDialog.Builder(this)
+                      .setTitle("Ses dili")
+                      .setItems(ad.toTypedArray()) { _, i -> adSor(c, v, ur[i]) }
+                      .setNegativeButton("Sessiz") { _, _ -> adSor(c, v, null) }
+                      .show()
+              }
+
+              private fun adSor(c: Cap, v: JSONObject, au: String?) {
+                  val g = EditText(this).apply {
+                      setText(c.path.substringAfterLast("/").substringBefore("?")
+                          .ifBlank { "video" })
+                      setSelectAllOnFocus(true)
+                  }
+                  AlertDialog.Builder(this)
+                      .setTitle("Dosya adi")
+                      .setView(g)
+                      .setPositiveButton("Indir") { _, _ ->
+                          val job = JSONObject().apply {
+                              put("kind", "hls")
+                              put("url", v.optString("url"))
+                              put("audio", au ?: "")
+                              put("headers", js(c.headers))
+                              put("ad", g.text.toString().ifBlank { "video" })
+                          }
+                          basla(job)
+                      }
+                      .setNegativeButton("Vazgec", null).show()
+              }
+
+              private fun cerezSor() {
+                  val t = EditText(this).apply {
+                      hint = "# Netscape HTTP Cookie File ..."
+                      inputType = InputType.TYPE_CLASS_TEXT or
+                          InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                      minLines = 6
+                  }
+                  AlertDialog.Builder(this)
+                      .setTitle("Cerez (Netscape)")
+                      .setView(t)
+                      .setPositiveButton("Kaydet") { _, _ ->
+                          val f = File(filesDir, "cookies.txt")
+                          f.writeText(t.text.toString())
+                          toast("Cerez: " + f.length() + " bayt")
+                      }
+                      .setNegativeButton("Vazgec", null).show()
+              }
+
+              private fun basla(job: JSONObject) {
+                  val i = Intent(this, DownloadService::class.java)
+                      .putExtra("job", job.toString())
+                  if (Build.VERSION.SDK_INT >= 26) startForegroundService(i)
+                  else startService(i)
+                  toast("Indirme basladi")
+              }
+
+              private fun js(m: Map<String, String>): String {
+                  val o = JSONObject()
+                  m.forEach { (k, v) -> o.put(k, v) }
+                  return o.toString()
+              }
+
+              private fun py(ad: String, vararg a: Any?): JSONObject {
+                  val mod = Python.getInstance().getModule("viddown_core")
+                  return JSONObject(mod.callAttr(ad, *a).toString())
+              }
+
+              private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+              private fun pd(): ProgressDialog = ProgressDialog(this).apply {
+                  setMessage("Cozuluyor..."); setCancelable(false); show()
+              }
+
+              @Deprecated("deprecated in API 33")
+              override fun onBackPressed() {
+                  if (web.canGoBack()) web.goBack() else super.onBackPressed()
+              }
+          }
+          KT
+
+          ls -l app/src/main/java/dev/viddown/
+
+      - name: commit
+        run: |
+          git config user.name "viddown-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "k2: kotlin tarayici + yakalayici + indirme servisi" || echo "degisiklik yok"
+          git push
