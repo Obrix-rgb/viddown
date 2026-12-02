@@ -28,6 +28,33 @@ jobs:
         continue-on-error: true
         run: gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build-log.txt
 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: viddown-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
+
+      - name: Surum numarasi
+        if: steps.derle.outcome == 'success'
+        id: sur
+        run: |
+          V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+          echo "v=$V" >> $GITHUB_OUTPUT
+          echo "surum: $V"
+
+      - name: Releases'e yukle
+        if: steps.derle.outcome == 'success' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.sur.outputs.v }}
+          name: viddown ${{ steps.sur.outputs.v }}
+          body: |
+            Otomatik derleme.
+            Commit: ${{ github.sha }}
+          files: app/build/outputs/apk/debug/*.apk
+          fail_on_unmatched_files: false
+
       - name: Logu repoya yaz
         if: steps.derle.outcome == 'failure'
         run: |
@@ -36,13 +63,6 @@ jobs:
           git add -A
           git commit -m "build logu [skip ci]" || echo "degisiklik yok"
           git push
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: viddown-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: ignore
 
       - name: Sonucu bildir
         if: steps.derle.outcome == 'failure'
