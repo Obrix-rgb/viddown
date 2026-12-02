@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
 import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -23,12 +24,42 @@ object Arayuz {
 
     fun tost(c: Context, s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
 
-    fun py(ad: String, vararg a: Any?): JSONObject {
+    fun py(c: Context, ad: String, vararg a: Any?): JSONObject {
+        if (!Python.isStarted()) Python.start(AndroidPlatform(c.applicationContext))
         val m = Python.getInstance().getModule("viddown_core")
         try {
             if (Yol.cerez.isNotBlank()) m.callAttr("ayar", Yol.cerez)
         } catch (t: Throwable) { }
         return JSONObject(m.callAttr(ad, *a).toString())
+    }
+
+    /** Teknik Python/Chaquopy hatalarini kullaniciya anlasilir hale getirir. */
+    fun anlasilir(hata: String): String {
+        val a = hata.lowercase()
+        return when {
+            a.contains("genericplatform") || a.contains("python.start") ->
+                "Python motoru baslatilamadi. Uygulamayi tamamen kapatip yeniden ac."
+            a.contains("unsupported url") || a.contains("is not a valid url") ->
+                "Bu adres desteklenmiyor.\n\nVideo sayfasinin kendi adresini kullan " +
+                "(ornek: .../watch/123), arama sonucu ya da ana sayfa degil."
+            a.contains("bot") || a.contains("sign in") || a.contains("cookies") ->
+                "Site bot kontrolu uyguluyor.\n\nAyarlar > Cerez bolumune " +
+                "tarayicidan aldigin cookies.txt icerigini yapistir."
+            a.contains("drm") ->
+                "Icerik DRM korumali, indirilemez."
+            a.contains("403") || a.contains("forbidden") ->
+                "Sunucu erisimi reddetti. Akisin suresi dolmus olabilir; " +
+                "sayfayi yenileyip videoyu tekrar oynat."
+            a.contains("manifest degil") || a.contains("parca bulunamadi") ->
+                "Yakalanan adres tek bir video parcasi, manifest degil.\n\n" +
+                "Tarayici sekmesinde videoyu bastan sona 10-15 saniye oynat, " +
+                "sonra Akislar listesinde [M] isaretli olani sec."
+            a.contains("timeout") || a.contains("timed out") ->
+                "Baglanti zaman asimina ugradi. Agi kontrol edip tekrar dene."
+            a.contains("ffmpeg") ->
+                "Bu akista ses ayri geliyor ve birlestirme basarisiz oldu."
+            else -> hata.take(700)
+        }
     }
 
     fun yukleniyor(c: Context, m: String): ProgressDialog =

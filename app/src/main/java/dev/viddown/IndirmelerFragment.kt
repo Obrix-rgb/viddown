@@ -92,7 +92,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
 
         Thread {
             val r = try {
-                Arayuz.py("ytdlp_info", link, "{}", ctx.filesDir.absolutePath)
+                Arayuz.py(requireContext(), "ytdlp_info", link, "{}", ctx.filesDir.absolutePath, Yol.ffmpeg)
             } catch (t: Throwable) {
                 JSONObject().put("hata", (t.message ?: t.javaClass.simpleName ?: "hata"))
             }
@@ -100,7 +100,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                 try { pd.dismiss() } catch (t: Throwable) { }
                 if (!isAdded) return@runOnUiThread
                 if (r.has("hata")) {
-                    Arayuz.hata(requireContext(), "Cozulemedi", r.optString("hata"))
+                    Arayuz.hata(requireContext(), "Cozulemedi", Arayuz.anlasilir(r.optString("hata")))
                 } else {
                     Arayuz.kaliteSec(this, r) { sec, ses ->
                         Arayuz.iseVer(this, null, r, sec, ses)

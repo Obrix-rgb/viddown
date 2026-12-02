@@ -155,14 +155,24 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             c.headers.forEach { (k, x) -> bas.put(k, x) }
             if (!bas.has("Referer") && c.sayfa.isNotBlank()) bas.put("Referer", c.sayfa)
 
-            var r = try {
-                Arayuz.py("hls_info", c.url, bas.toString(), ctx.filesDir.absolutePath)
-            } catch (t: Throwable) {
-                JSONObject().put("hata", t.message ?: "hls hatasi")
+            // Denenecek adresler: once yakalanan, sonra (segment ise) ust dizin manifestleri
+            val adaylar = ArrayList<String>()
+            adaylar.add(c.url)
+            if (Sniffer.segmentMi(c.url)) adaylar.addAll(Sniffer.manifestAdaylari(c.url))
+
+            var r: JSONObject = JSONObject().put("hata", "denenmedi")
+            for (u in adaylar) {
+                r = try {
+                    Arayuz.py(requireContext(), "hls_info", u, bas.toString(), ctx.filesDir.absolutePath)
+                } catch (t: Throwable) {
+                    JSONObject().put("hata", t.message ?: "hls hatasi")
+                }
+                if (!r.has("hata")) break
             }
             if (r.has("hata")) {
                 r = try {
-                    Arayuz.py("ytdlp_info", c.url, bas.toString(), ctx.filesDir.absolutePath)
+                    Arayuz.py(requireContext(), "ytdlp_info", c.url, bas.toString(), ctx.filesDir.absolutePath,
+                        Yol.ffmpeg)
                 } catch (t: Throwable) {
                     JSONObject().put("hata", t.message ?: "hata")
                 }
@@ -173,7 +183,12 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 try { pd.dismiss() } catch (t: Throwable) { }
                 if (!isAdded) return@runOnUiThread
                 if (son.has("hata")) {
-                    Arayuz.hata(requireContext(), "Cozulemedi", son.optString("hata"))
+                    Arayuz.hata(
+                        requireContext(),
+                        "Cozulemedi",
+                        Arayuz.anlasilir(son.optString("hata")) +
+                            "\n\nYakalanan akis sayisi: " + Sniffer.sayi()
+                    )
                 } else {
                     Arayuz.kaliteSec(this, son) { sec, ses ->
                         Arayuz.iseVer(this, c, son, sec, ses)
@@ -193,7 +208,21 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
           try{ var f = window.fetch;
                window.fetch = function(i){ try{ r(typeof i==='string'?i:(i&&i.url)?i.url:''); }catch(e){} return f.apply(this, arguments); }; }catch(e){}
           try{ new PerformanceObserver(function(l){ l.getEntries().forEach(function(e){ r(e.name); }); }).observe({entryTypes:['resource']}); }catch(e){}
-          setInterval(function(){ try{ performance.getEntriesByType('resource').forEach(function(e){ r(e.name); }); }catch(e){} }, 2000);
+          try{
+            var d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'src');
+            if(d && d.set){ Object.defineProperty(HTMLMediaElement.prototype,'src',{ set:function(v){ r(v); return d.set.call(this,v); } }); }
+          }catch(e){}
+          try{
+            new MutationObserver(function(m){ m.forEach(function(x){
+              x.addedNodes && x.addedNodes.forEach && x.addedNodes.forEach(function(n){
+                if(n.tagName==='VIDEO'||n.tagName==='SOURCE'){ r(n.src||n.currentSrc||''); if(n.querySelectorAll) n.querySelectorAll('source').forEach(function(s){ r(s.src); }); }
+              });
+            }); }).observe(document.documentElement,{childList:true,subtree:true});
+          }catch(e){}
+          setInterval(function(){
+            try{ performance.getEntriesByType('resource').forEach(function(e){ r(e.name); }); }catch(e){}
+            try{ document.querySelectorAll('video,source').forEach(function(v){ r(v.currentSrc||v.src||''); }); }catch(e){}
+          }, 2000);
         })();
         """
     }
