@@ -36,8 +36,35 @@ object Sniffer {
         val u = url.lowercase()
         if (u.startsWith("data:") || u.startsWith("blob:")) return false
         if (u.contains(".m3u8") || u.contains(".mpd")) return true
+        if (u.contains("chunklist") || u.contains("manifest")) return true
+        // dogrudan mp4/webm dosyalari (progressive)
+        if (Regex("\\.(mp4|webm|mkv|mov)(\\?|$)").containsMatchIn(u)) return true
         return Regex("/(hls|dash|text|stream|vod)/[^?]{1,160}\\.(txt|m3u|mpd|json)")
             .containsMatchIn(u)
+    }
+
+    /** Yakalanan adres tek bir segment mi (manifest degil)? */
+    fun segmentMi(url: String): Boolean {
+        val u = url.lowercase().substringBefore("?")
+        return Regex("\\.(ts|m4s|mp4|aac|m4a|vtt|key)$").containsMatchIn(u) &&
+            !u.contains("m3u8")
+    }
+
+    /** Segment adresinden ust dizindeki manifest adaylarini uretir. */
+    fun manifestAdaylari(url: String): List<String> {
+        val adaylar = LinkedHashSet<String>()
+        try {
+            val u = Uri.parse(url)
+            val parcalar = (u.path ?: "").trimEnd('/').split("/").toMutableList()
+            if (parcalar.size < 2) return emptyList()
+            parcalar.removeAt(parcalar.size - 1)
+            val taban = "${u.scheme}://${u.authority}" + parcalar.joinToString("/", "/")
+            listOf(
+                "master.m3u8", "index.m3u8", "playlist.m3u8", "main.m3u8",
+                "manifest.mpd", "index.mpd"
+            ).forEach { adaylar.add("$taban/$it") }
+        } catch (t: Throwable) { }
+        return adaylar.toList()
     }
 
     fun add(url: String, headers: Map<String, String>, sayfa: String = "") {
