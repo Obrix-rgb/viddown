@@ -1,0 +1,402 @@
+"""viddown_core - APK icindeki indirme cekirdegi. Girdi/cikti JSON string."""
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+ATLA = {"host", "content-length", "accept-encoding", "connection"}
+ATTR = re.compile(r'([A-Za-z0-9\-]+)=("[^"]*"|[^,]*)')
+DIL = {"tr": "Turkce", "en": "Ingilizce", "de": "Almanca", "fr": "Fransizca",
+       "ar": "Arapca", "es": "Ispanyolca", "ru": "Rusca", "it": "Italyanca"}
+
+
+def _j(x):
+    return json.dumps(x, ensure_ascii=False)
+
+
+def _hdr(hj):
+    h = {"User-Agent": UA, "Accept": "*/*"}
+    try:
+        d = json.loads(hj or "{}")
+    except Exception:
+        d = {}
+    for k, v in (d or {}).items():
+        if isinstance(k, str) and isinstance(v, str) and k.lower() not in ATLA:
+            h[k] = v
+    return h
+
+
+def _get(url, h, limit=8000000, timeout=60):
+    req = urllib.request.Request(url, headers=h)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(limit), r.geturl()
+
+
+def _attr(s):
+    d = {}
+    for m in ATTR.finditer(s):
+        k, v = m.group(1).upper(), m.group(2)
+        d[k] = v[1:-1] if v.startswith('"') else v.strip()
+    return d
+
+
+def parse_m3u8(text, base):
+    d = {"master": False, "variants": [], "audio": [], "duration": 0.0,
+         "segments": [], "drm": False, "live": False, "type": None}
+    a = text.lower()
+    if "widevine" in a or "playready" in a or "sample-aes" in a:
+        d["drm"] = True
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    i = 0
+    while i < len(lines):
+        s = lines[i]
+        if s.startswith("#EXT-X-STREAM-INF:"):
+            d["master"] = True
+            at = _attr(s.split(":", 1)[1])
+            uri, j = None, i + 1
+            while j < len(lines):
+                if not lines[j].startswith("#"):
+                    uri = lines[j]
+                    break
+                j += 1
+            if uri:
+                res = (at.get("RESOLUTION") or "").lower()
+                w = h = 0
+                if "x" in res:
+                    try:
+                        w, h = [int(x) for x in res.split("x")[:2]]
+                    except Exception:
+                        pass
+                d["variants"].append({
+                    "url": urllib.parse.urljoin(base, uri), "w": w, "h": h,
+                    "bw": int(at.get("AVERAGE-BANDWIDTH")
+                              or at.get("BANDWIDTH") or 0),
+                    "codecs": at.get("CODECS") or "",
+                    "fps": at.get("FRAME-RATE") or "",
+                    "audio_group": at.get("AUDIO") or ""})
+                i = j
+        elif s.startswith("#EXT-X-MEDIA:"):
+            at = _attr(s.split(":", 1)[1])
+            if (at.get("TYPE") or "").upper() == "AUDIO" and at.get("URI"):
+                d["audio"].append({
+                    "group": at.get("GROUP-ID") or "",
+                    "lang": (at.get("LANGUAGE") or "und").lower(),
+                    "name": at.get("NAME") or "",
+                    "default": (at.get("DEFAULT") or "").lower() == "yes",
+                    "url": urllib.parse.urljoin(base, at["URI"])})
+        elif s.startswith("#EXTINF:"):
+            try:
+                d["duration"] += float(s.split(":", 1)[1].split(",")[0])
+            except Exception:
+                pass
+        elif s.startswith("#EXT-X-PLAYLIST-TYPE:"):
+            d["type"] = s.split(":", 1)[1].strip().upper()
+        elif not s.startswith("#"):
+            d["segments"].append(urllib.parse.urljoin(base, s))
+        i += 1
+    if not d["master"] and d["type"] != "VOD":
+        d["live"] = "#EXT-X-ENDLIST" not in text.upper()
+    return d
+
+
+def hls_info(url, hj="", workdir=""):
+    h = _hdr(hj)
+    try:
+        raw, final = _get(url, h)
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, e)})
+    text = raw.decode("utf-8", "ignore")
+    if "#EXTM3U" not in text.upper():
+        return _j({"hata": "manifest degil"})
+    d = parse_m3u8(text, final)
+    if d["master"] and d["variants"] and not d["duration"]:
+        try:
+            r2, f2 = _get(d["variants"][0]["url"], h, limit=2000000)
+            d["duration"] = parse_m3u8(
+                r2.decode("utf-8", "ignore"), f2)["duration"]
+        except Exception:
+            pass
+    sure = d["duration"]
+    gruplar = {}
+    for x in d["audio"]:
+        gruplar.setdefault(x["group"], []).append(x)
+
+    sec = []
+    if d["master"]:
+        for v in d["variants"]:
+            bw = v["bw"]
+            vmb = bw / 8.0 * sure / 1048576.0 if bw and sure else 0.0
+            g = gruplar.get(v["audio_group"], [])
+            if g:
+                tur, dil = "ayri", ", ".join(sorted({x["lang"] for x in g}))
+                amb = 128000 / 8.0 * sure / 1048576.0 if sure else 0.0
+            elif re.search(r"mp4a|ac-3|ec-3|opus|vorbis", v["codecs"], re.I):
+                tur, dil, amb = "gomulu", "gomulu", 0.0
+            else:
+                tur, dil, amb = "yok", "-", 0.0
+            sec.append({
+                "etiket": ("%dp" % v["h"]) if v["h"] else (
+                    "%d kbps" % (bw // 1000) if bw else "varyant"),
+                "kalite": v["h"], "kbps": int(bw / 1000) if bw else 0,
+                "hiz": ("%.1f Mbps" % (bw / 1000000.0)) if bw >= 1000000
+                       else (("%d kbps" % (bw // 1000)) if bw else ""),
+                "mb": round(vmb + amb, 1) if (vmb or amb) else None,
+                "ses": tur, "ses_dil": dil, "ses_grup": v["audio_group"],
+                "fps": v["fps"], "url": v["url"]})
+        sec.sort(key=lambda x: (-(x["kalite"] or 0), -(x["kbps"] or 0)))
+    else:
+        mb = 0.0
+        if d["segments"] and sure:
+            try:
+                req = urllib.request.Request(
+                    d["segments"][0], headers=dict(h, Range="bytes=0-0"))
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    cr = r.headers.get("Content-Range") or ""
+                    b = int(cr.rsplit("/", 1)[1]) if "/" in cr else 0
+                if b:
+                    mb = b * len(d["segments"]) / 1048576.0
+            except Exception:
+                pass
+        sec.append({"etiket": "Tek kalite", "kalite": 0, "kbps": 0, "hiz": "",
+                    "mb": round(mb, 1) if mb else None,
+                    "ses": "gomulu", "ses_dil": "?", "ses_grup": "",
+                    "fps": "", "url": final})
+
+    sg = []
+    for g, xs in gruplar.items():
+        sg.append({"grup": g, "diller": [
+            {"dil": x["lang"], "ad": DIL.get(x["lang"], x["name"] or x["lang"]),
+             "varsayilan": x["default"], "url": x["url"]} for x in xs]})
+
+    bas = urllib.parse.urlparse(url).path.rsplit("/", 1)[-1] or "video"
+    return _j({"tur": "hls", "baslik": bas[:80], "sure": sure or None,
+               "drm": d["drm"], "live": d["live"],
+               "secenekler": sec, "ses_gruplari": sg})
+
+
+def _temiz(s):
+    s = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(s or "")).strip()
+    return (re.sub(r"\s+", " ", s)[:120].strip(" .") or "video")
+
+
+def _seg(url, h, yol, deneme=3):
+    for i in range(deneme):
+        try:
+            data, _ = _get(url, h, limit=128 * 1048576, timeout=90)
+            with open(yol, "wb") as f:
+                f.write(data)
+            return len(data)
+        except Exception:
+            if i == deneme - 1:
+                raise
+            time.sleep(1.2)
+
+
+def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama):
+    raw, final = _get(pl, h)
+    d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
+    if d["drm"]:
+        raise RuntimeError("DRM korumali")
+    segs = d["segments"]
+    if not segs:
+        raise RuntimeError("parca bulunamadi")
+    os.makedirs(klasor, exist_ok=True)
+    toplam, bitti, bayt = len(segs), [0], [0]
+    t0 = time.time()
+    kilit = threading.Lock()
+
+    def isle(pair):
+        i, s = pair
+        yol = os.path.join(klasor, "%s_%05d.part" % (ad, i))
+        n = _seg(s, h, yol)
+        with kilit:
+            bitti[0] += 1
+            gecen = max(0.6, time.time() - t0)
+            b = bayt[0]
+            bayt[0] += n
+            pct = pay + (bitti[0] * 100.0 / toplam) * agirlik
+            cb.onProgress(round(pct, 1), b / 1048576.0, 0.0,
+                          round(b / gecen / 1048576.0, 2), 0, asama)
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        list(ex.map(isle, enumerate(segs)))
+
+    hedef = os.path.join(klasor, ad + ".ts")
+    with open(hedef, "wb") as out:
+        for i in range(toplam):
+            p = os.path.join(klasor, "%s_%05d.part" % (ad, i))
+            with open(p, "rb") as f:
+                while True:
+                    b = f.read(1048576)
+                    if not b:
+                        break
+                    out.write(b)
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+    return hedef
+
+
+def _ydl_opts(outdir, hj, probe=False, cb=None):
+    o = {"quiet": True, "no_warnings": True, "noplaylist": True,
+         "nocheckcertificate": True, "socket_timeout": 30, "retries": 3,
+         "fragment_retries": 3, "concurrent_fragment_downloads": 4,
+         "http_headers": _hdr(hj),
+         "outtmpl": {"default": os.path.join(outdir, "%(title).120B.%(ext)s")}}
+    ck = os.path.join(outdir, "cookies.txt")
+    if os.path.isfile(ck):
+        o["cookiefile"] = ck
+    if probe:
+        o["skip_download"] = True
+        return o
+    o["merge_output_format"] = "mp4/mkv"
+    if cb is not None:
+        def hook(d):
+            try:
+                if d.get("status") == "downloading":
+                    tot = (d.get("total_bytes")
+                           or d.get("total_bytes_estimate") or 0)
+                    dn = d.get("downloaded_bytes") or 0
+                    cb.onProgress(dn * 100.0 / tot if tot else 0.0,
+                                  dn / 1048576.0,
+                                  (tot / 1048576.0) if tot else 0.0,
+                                  (d.get("speed") or 0) / 1048576.0,
+                                  int(d.get("eta") or 0), "Indiriliyor")
+                elif d.get("status") == "finished":
+                    cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
+            except Exception:
+                pass
+        o["progress_hooks"] = [hook]
+    return o
+
+
+def ytdlp_info(url, hj="", workdir=""):
+    try:
+        import yt_dlp
+    except Exception as e:
+        return _j({"hata": "yt-dlp yok: %s" % e})
+    try:
+        with yt_dlp.YoutubeDL(_ydl_opts(workdir or ".", hj, probe=True)) as y:
+            info = y.extract_info(url, download=False)
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:400])})
+    if info.get("_type") == "playlist":
+        e = [x for x in (info.get("entries") or []) if x]
+        if e:
+            info = e[0]
+    sure = info.get("duration") or 0
+    fmts = [f for f in (info.get("formats") or []) if f.get("format_id")]
+    vid = [f for f in fmts if (f.get("height") or 0) > 0
+           and f.get("vcodec") not in (None, "none")]
+    sec = []
+    for hh in sorted({int(f["height"]) for f in vid}, reverse=True)[:10]:
+        f = sorted([x for x in vid if int(x["height"]) == hh],
+                   key=lambda z: -(z.get("tbr") or 0))[0]
+        b = f.get("filesize") or f.get("filesize_approx") or 0
+        mb = (b / 1048576.0) if b else (
+            (f.get("tbr") or 0) * 1000 / 8 * sure / 1048576.0 if sure else 0)
+        sec.append({"etiket": "%dp" % hh, "kalite": hh,
+                    "kbps": int(f.get("tbr") or 0), "hiz": "",
+                    "mb": round(mb, 1) if mb else None, "ses": "gomulu",
+                    "ses_dil": "gomulu", "ses_grup": "",
+                    "fps": f.get("fps") or "", "url": url})
+    if not sec:
+        sec.append({"etiket": "En iyi", "kalite": 0, "kbps": 0, "hiz": "",
+                    "mb": None, "ses": "gomulu", "ses_dil": "?",
+                    "ses_grup": "", "fps": "", "url": url})
+    return _j({"tur": "yt", "baslik": info.get("title"), "sure": sure or None,
+               "drm": bool(info.get("__has_drm")),
+               "live": bool(info.get("is_live")),
+               "secenekler": sec, "ses_gruplari": []})
+
+
+def download(job_json, outdir, ffmpeg_bin="", progress=None):
+    try:
+        j = json.loads(job_json)
+    except Exception as e:
+        return _j({"hata": "job: %s" % e})
+    ad = _temiz(j.get("ad") or "video")
+    hj = j.get("headers") or "{}"
+    h = _hdr(hj)
+    os.makedirs(outdir, exist_ok=True)
+
+    class CB:
+        def onProgress(self, *a):
+            try:
+                if progress is not None:
+                    progress.onProgress(*a)
+            except Exception:
+                pass
+
+    cb = CB()
+    try:
+        if j.get("kind") == "hls":
+            klasor = os.path.join(outdir, ".tmp_%d" % int(time.time()))
+            ses_var = bool(j.get("audio"))
+            v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,
+                          0.5 if ses_var else 1.0, "Video")
+            a = _indir_pl(j["audio"], h, klasor, "a", cb, 45.0, 0.5, "Ses") \
+                if ses_var else None
+            cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
+            if not (ffmpeg_bin and os.path.isfile(ffmpeg_bin)):
+                if a:
+                    raise RuntimeError(
+                        "Ses ayri akista: ffmpeg ikilisi gerekli "
+                        "(jniLibs/arm64-v8a/libffmpeg.so)")
+                cikti = os.path.join(outdir, ad + ".ts")
+                os.replace(v, cikti)
+            else:
+                cikti = os.path.join(outdir, ad + ".mp4")
+                cmd = [ffmpeg_bin, "-hide_banner", "-nostdin", "-y",
+                       "-loglevel", "error", "-i", v]
+                if a:
+                    cmd += ["-i", a]
+                cmd += ["-map", "0:v:0"]
+                cmd += (["-map", "1:a:0?"] if a else ["-map", "0:a:0?"])
+                cmd += ["-c", "copy", "-movflags", "+faststart", cikti]
+                r = subprocess.run(cmd, capture_output=True, text=True,
+                                   timeout=7200)
+                if r.returncode != 0 or not os.path.isfile(cikti):
+                    raise RuntimeError("ffmpeg: " + (r.stderr or "")[-300:])
+            for p in (v, a):
+                try:
+                    if p and os.path.isfile(p):
+                        os.remove(p)
+                except Exception:
+                    pass
+            try:
+                os.rmdir(klasor)
+            except Exception:
+                pass
+            cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+            return _j({"dosya": cikti, "boyut_mb":
+                       round(os.path.getsize(cikti) / 1048576.0, 1)})
+
+        import yt_dlp
+        with yt_dlp.YoutubeDL(_ydl_opts(outdir, hj, cb=cb)) as y:
+            info = y.extract_info(j["url"], download=True)
+        if info.get("_type") == "playlist":
+            e = [x for x in (info.get("entries") or []) if x]
+            if e:
+                info = e[0]
+        rd = (info.get("requested_downloads") or [{}])[0]
+        yol = rd.get("filepath")
+        if not yol or not os.path.isfile(yol):
+            raise RuntimeError("dosya olusmadi")
+        hedef = os.path.join(outdir, ad + os.path.splitext(yol)[1])
+        if os.path.abspath(yol) != os.path.abspath(hedef):
+            if os.path.isfile(hedef):
+                os.remove(hedef)
+            os.replace(yol, hedef)
+        return _j({"dosya": hedef,
+                   "boyut_mb": round(os.path.getsize(hedef) / 1048576.0, 1)})
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:400])})
