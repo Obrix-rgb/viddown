@@ -4,13 +4,23 @@ import android.app.AlertDialog
 import android.app.ProgressDialog
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.card.MaterialCardView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -21,6 +31,14 @@ object Arayuz {
         "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
     const val UA_MASAUSTU = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+    private const val C_CARD = 0xFF14211A.toInt()
+    private const val C_CARD2 = 0xFF1B2C22.toInt()
+    private const val C_LINE = 0xFF27392E.toInt()
+    private const val C_FG = 0xFFE4F2E9.toInt()
+    private const val C_DIM = 0xFF8FB39C.toInt()
+    private const val C_ACC = 0xFF4EA86A.toInt()
+    private const val C_OK = 0xFF6FD58C.toInt()
 
     fun tost(c: Context, s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
 
@@ -33,27 +51,22 @@ object Arayuz {
         return JSONObject(m.callAttr(ad, *a).toString())
     }
 
-    /** Teknik Python/Chaquopy hatalarini kullaniciya anlasilir hale getirir. */
     fun anlasilir(hata: String): String {
         val a = hata.lowercase()
         return when {
             a.contains("genericplatform") || a.contains("python.start") ->
                 "Python motoru baslatilamadi. Uygulamayi tamamen kapatip yeniden ac."
             a.contains("unsupported url") || a.contains("is not a valid url") ->
-                "Bu adres desteklenmiyor.\n\nVideo sayfasinin kendi adresini kullan " +
-                "(ornek: .../watch/123), arama sonucu ya da ana sayfa degil."
+                "Bu adres desteklenmiyor.\n\nVideo sayfasinin kendi adresini kullan."
             a.contains("bot") || a.contains("sign in") || a.contains("cookies") ->
                 "Site bot kontrolu uyguluyor.\n\nAyarlar > Cerez bolumune " +
                 "tarayicidan aldigin cookies.txt icerigini yapistir."
-            a.contains("drm") ->
-                "Icerik DRM korumali, indirilemez."
+            a.contains("drm") -> "Icerik DRM korumali, indirilemez."
             a.contains("403") || a.contains("forbidden") ->
-                "Sunucu erisimi reddetti. Akisin suresi dolmus olabilir; " +
-                "sayfayi yenileyip videoyu tekrar oynat."
+                "Sunucu erisimi reddetti. Sayfayi yenileyip videoyu tekrar oynat."
             a.contains("manifest degil") || a.contains("parca bulunamadi") ->
-                "Yakalanan adres tek bir video parcasi, manifest degil.\n\n" +
-                "Tarayici sekmesinde videoyu bastan sona 10-15 saniye oynat, " +
-                "sonra Akislar listesinde [M] isaretli olani sec."
+                "Yakalanan adres tek bir video parcasi. Videoyu 10-15 saniye " +
+                "oynat, sonra Akislar listesinde [M] isaretli olani sec."
             a.contains("timeout") || a.contains("timed out") ->
                 "Baglanti zaman asimina ugradi. Agi kontrol edip tekrar dene."
             a.contains("ffmpeg") ->
@@ -74,21 +87,27 @@ object Arayuz {
     }
 
     fun meta(x: Is): String {
-        if (x.hata.isNotBlank()) return "Hata: " + x.hata.take(140)
+        if (x.hata.isNotBlank()) return "Hata: " + x.hata.take(120)
         val s = StringBuilder()
-        if (x.toplam > 0) s.append(String.format("%.1f/%.0f MB", x.mb, x.toplam))
+        if (x.toplam > 0) s.append(String.format("%.1f / %.0f MB", x.mb, x.toplam))
         else if (x.mb > 0) s.append(String.format("%.1f MB", x.mb))
         if (x.hiz > 0) {
-            if (s.isNotEmpty()) s.append(" · ")
+            if (s.isNotEmpty()) s.append("  ·  ")
             s.append(String.format("%.2f MB/s", x.hiz))
         }
         if (x.eta > 0) {
-            if (s.isNotEmpty()) s.append(" · ")
-            s.append(x.eta).append(" sn")
+            if (s.isNotEmpty()) s.append("  ·  ")
+            s.append(kalan(x.eta))
         }
         if (s.isEmpty()) s.append(x.asama)
-        if (x.bitti && x.hata.isBlank()) s.append(" · Tamamlandi")
         return s.toString()
+    }
+
+    private fun kalan(sn: Int): String = when {
+        sn <= 0 -> ""
+        sn < 60 -> "$sn sn"
+        sn < 3600 -> "${sn / 60} dk ${sn % 60} sn"
+        else -> "${sn / 3600} sa ${(sn % 3600) / 60} dk"
     }
 
     fun dosyaAc(c: Context, yol: String) {
@@ -105,36 +124,171 @@ object Arayuz {
         }
     }
 
+    // ------------------------------------------------ kalite secimi (modern)
+
+    private fun cam(renk: Int, yaricapDp: Int, kenar: Boolean = false): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(renk)
+            cornerRadius = yaricapDp * 3f * 2f
+            if (kenar) setStroke(2, C_LINE)
+        }
+
+    private fun metin(c: Context, s: String, boyut: Float, renk: Int, kalin: Boolean = false) =
+        TextView(c).apply {
+            text = s
+            textSize = boyut
+            setTextColor(renk)
+            if (kalin) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+    private fun dp(c: Context, v: Int): Int = (v * c.resources.displayMetrics.density).toInt()
+
     fun kaliteSec(f: Fragment, info: JSONObject, sec: (JSONObject, String?) -> Unit) {
         val c = f.requireContext()
         val dizi = info.optJSONArray("secenekler") ?: JSONArray()
         if (dizi.length() == 0) { hata(c, "Kalite", "Secenek bulunamadi."); return }
 
-        val adlar = ArrayList<String>()
-        for (i in 0 until dizi.length()) {
-            val o = dizi.getJSONObject(i)
-            val s = StringBuilder(o.optString("etiket", "?"))
-            if (o.optString("hiz").isNotBlank()) s.append(" · ").append(o.optString("hiz"))
-            if (!o.isNull("mb")) s.append(" · ~").append(o.optDouble("mb").toInt()).append(" MB")
-            val ses = o.optString("ses")
-            if (ses == "ayri") s.append(" · ses ayri")
-            else if (ses == "yok") s.append(" · SES YOK")
-            adlar.add(s.toString())
+        val dlg = BottomSheetDialog(c)
+        dlg.setContentView(kaliteGovde(f, info, dizi, sec) { dlg.dismiss() })
+        dlg.show()
+    }
+
+    private fun kaliteGovde(
+        f: Fragment,
+        info: JSONObject,
+        dizi: JSONArray,
+        sec: (JSONObject, String?) -> Unit,
+        kapat: () -> Unit
+    ): View {
+        val c = f.requireContext()
+        val kok = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 20))
         }
 
-        AlertDialog.Builder(c)
-            .setTitle(info.optString("baslik", "Kalite"))
-            .setItems(adlar.toTypedArray()) { _, i ->
-                sesSor(f, info, dizi.getJSONObject(i), sec)
+        val tutamac = View(c).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(c, 40), dp(c, 4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(c, 14)
             }
-            .setNegativeButton("Vazgec", null)
-            .show()
+            background = cam(0xFF3A4F42.toInt(), 2)
+        }
+        kok.addView(tutamac)
+
+        val baslik = info.optString("baslik", "Video")
+        kok.addView(metin(c, baslik, 16f, C_FG, true).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+
+        val alt = StringBuilder()
+        val sure = info.optDouble("sure", 0.0)
+        if (sure > 0) alt.append(sureMetin(sure))
+        if (info.optBoolean("drm")) {
+            if (alt.isNotEmpty()) alt.append("  ·  ")
+            alt.append("DRM")
+        }
+        if (info.optBoolean("live")) {
+            if (alt.isNotEmpty()) alt.append("  ·  ")
+            alt.append("canli")
+        }
+        if (alt.isNotEmpty()) {
+            kok.addView(metin(c, alt.toString(), 11.5f, C_DIM).apply {
+                setPadding(0, dp(c, 3), 0, dp(c, 12))
+            })
+        } else {
+            kok.addView(View(c).apply {
+                layoutParams = LinearLayout.LayoutParams(1, dp(c, 10))
+            })
+        }
+
+        val kaydir = ScrollView(c)
+        val liste = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        kaydir.addView(liste)
+
+        for (i in 0 until dizi.length()) {
+            val o = dizi.getJSONObject(i)
+            val kart = MaterialCardView(c).apply {
+                radius = dp(c, 14).toFloat()
+                setCardBackgroundColor(C_CARD)
+                strokeWidth = dp(c, 1)
+                strokeColor = C_LINE
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(c, 8)
+                }
+            }
+            val ic = LinearLayout(c).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12))
+            }
+            val sol = LinearLayout(c).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            }
+            sol.addView(metin(c, o.optString("etiket", "?"), 14.5f, C_FG, true))
+
+            val altSatir = StringBuilder()
+            if (o.optString("hiz").isNotBlank()) altSatir.append(o.optString("hiz"))
+            else if (o.optInt("kbps") > 0) altSatir.append(o.optInt("kbps")).append(" kbps")
+            val ses = o.optString("ses")
+            when (ses) {
+                "ayri" -> {
+                    if (altSatir.isNotEmpty()) altSatir.append("  ·  ")
+                    altSatir.append("ses: ").append(o.optString("ses_dil", "ayri"))
+                }
+                "gomulu" -> {
+                    if (altSatir.isNotEmpty()) altSatir.append("  ·  ")
+                    altSatir.append("ses gomulu")
+                }
+                "yok" -> {
+                    if (altSatir.isNotEmpty()) altSatir.append("  ·  ")
+                    altSatir.append("SES YOK")
+                }
+            }
+            if (altSatir.isNotEmpty()) sol.addView(metin(c, altSatir.toString(), 11f, C_DIM))
+            ic.addView(sol)
+
+            val mb = if (o.isNull("mb")) "" else "~" + o.optDouble("mb").toInt() + " MB"
+            if (mb.isNotBlank()) {
+                ic.addView(metin(c, mb, 11.5f, C_OK).apply {
+                    setPadding(dp(c, 8), 0, 0, 0)
+                })
+            }
+            kart.addView(ic)
+            kart.setOnClickListener { sesSor(f, info, o, sec, kapat) }
+            liste.addView(kart)
+        }
+
+        kok.addView(kaydir, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val iptal = TextView(c).apply {
+            text = "Vazgec"
+            textSize = 13.5f
+            setTextColor(C_DIM)
+            gravity = Gravity.CENTER
+            background = cam(C_CARD2, 12)
+            isClickable = true
+            setPadding(0, dp(c, 12), 0, dp(c, 12))
+            setOnClickListener { kapat() }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 6) }
+        }
+        kok.addView(iptal)
+        return kok
+    }
+
+    private fun sureMetin(s: Double): String {
+        val x = s.toInt()
+        return "%d:%02d:%02d".format(x / 3600, (x % 3600) / 60, x % 60)
     }
 
     private fun sesSor(
-        f: Fragment, info: JSONObject, o: JSONObject, sec: (JSONObject, String?) -> Unit
+        f: Fragment, info: JSONObject, o: JSONObject,
+        sec: (JSONObject, String?) -> Unit, kapat: () -> Unit
     ) {
-        if (o.optString("ses") != "ayri") { sec(o, null); return }
+        if (o.optString("ses") != "ayri") { kapat(); sec(o, null); return }
         val grup = o.optString("ses_grup")
         val gs = info.optJSONArray("ses_gruplari") ?: JSONArray()
         var bulunan: JSONArray? = null
@@ -143,7 +297,7 @@ object Arayuz {
             if (g.optString("grup") == grup) bulunan = g.optJSONArray("diller")
         }
         val dl = bulunan
-        if (dl == null || dl.length() == 0) { sec(o, null); return }
+        if (dl == null || dl.length() == 0) { kapat(); sec(o, null); return }
 
         val adlar = ArrayList<String>()
         val urls = ArrayList<String>()
@@ -152,6 +306,7 @@ object Arayuz {
             adlar.add(d.optString("ad", d.optString("dil")))
             urls.add(d.optString("url"))
         }
+        kapat()
         AlertDialog.Builder(f.requireContext())
             .setTitle("Ses dili")
             .setItems(adlar.toTypedArray()) { _, i -> sec(o, urls[i]) }
@@ -159,7 +314,16 @@ object Arayuz {
             .show()
     }
 
-    fun iseVer(f: Fragment, c: Cap?, info: JSONObject, o: JSONObject, ses: String?) {
+    // ------------------------------------------------ isi kuyruga ver
+
+    fun iseVer(
+        f: Fragment,
+        c: Cap?,
+        info: JSONObject,
+        o: JSONObject,
+        ses: String?,
+        basOverride: JSONObject? = null
+    ) {
         val c2 = f.requireContext()
         val etiket = o.optString("etiket")
         val baslik = info.optString("baslik", "video")
@@ -171,18 +335,22 @@ object Arayuz {
             setSelectAllOnFocus(true)
             textSize = 14f
             setSingleLine()
+            setTextColor(0xFFE4F2E9.toInt())
+            setHintTextColor(0xFF8FB39C.toInt())
+            setPadding(dp(c2, 12), dp(c2, 12), dp(c2, 12), dp(c2, 12))
+            background = cam(C_CARD, 10, true)
         }
 
         AlertDialog.Builder(c2)
             .setTitle("Dosya adi")
             .setView(g)
             .setPositiveButton("Indir") { _, _ ->
-                val bas = JSONObject()
-                c?.headers?.forEach { (k, v) -> bas.put(k, v) }
-                if (!bas.has("Referer") && c != null && c.sayfa.isNotBlank()) {
-                    bas.put("Referer", c.sayfa)
+                val bas = basOverride ?: JSONObject().apply {
+                    c?.headers?.forEach { (k, v) -> put(k, v) }
+                    if (!has("Referer") && c != null && c.sayfa.isNotBlank()) {
+                        put("Referer", c.sayfa)
+                    }
                 }
-
                 val job = JSONObject().apply {
                     put("kind", if (info.optString("tur") == "hls") "hls" else "yt")
                     put("url", o.optString("url"))

@@ -9,7 +9,8 @@ data class Cap(
     val headers: Map<String, String>,
     val host: String,
     val path: String,
-    val sayfa: String = ""
+    val sayfa: String = "",
+    val kaynak: String = ""     // "ag" | "govde:..." | "js" | "elle"
 ) {
     val anahtar: String get() = host + "|" + path
 
@@ -17,7 +18,8 @@ data class Cap(
         get() = Regex("(aud|ses|audio|_a\\.|ac3|dub)", RegexOption.IGNORE_CASE).containsMatchIn(url)
 
     val masterMi: Boolean
-        get() = Regex("(master|manifest|index|playlist)", RegexOption.IGNORE_CASE).containsMatchIn(url) && !sesMi
+        get() = Regex("(master|manifest|index|playlist)", RegexOption.IGNORE_CASE)
+            .containsMatchIn(url) && !sesMi
 
     val ad: String
         get() {
@@ -26,75 +28,109 @@ data class Cap(
         }
 }
 
-/** Yakalanan ham istek (teshis icin). */
+/** Yakalanan ham istek. */
 data class Ham(
     val url: String,
     val host: String,
     val yol: String,
-    val tip: String
-)
+    val tip: String,
+    val boyut: Int = 0
+) {
+    val ozet: String
+        get() {
+            val b = if (boyut > 0) " · " + (boyut / 1024) + " KB" else ""
+            return host + "  ·  " + yol.takeLast(42) + b
+        }
+}
 
 object Sniffer {
-    /** Manifest/akis adayi gorulen uzantilar. */
     private val ADAY_UZANTI = Regex(
         "\\.(m3u8|mpd|m4s|ts|mp4|webm|mkv|mov|m4a|mp3|aac|vtt|key)(\\?|#|$)",
         RegexOption.IGNORE_CASE
     )
-
-    /** Adresin icinde gecen anahtar kelimeler. */
     private val ANAHTAR = Regex(
         "(m3u8|mpd|manifest|playlist|chunklist|master|\\.hls|\\.dash|stream|" +
             "seg-|segment|/hls/|/dash/|/vod/|videoplayback|googlevideo|" +
-            "index-v1|filelist)",
+            "index-v1|filelist|quality|kalite|source|sources|embed|player)",
         RegexOption.IGNORE_CASE
     )
-
-    /** Gurultu: resim, font, stil, reklam. */
     private val GURULTU = Regex(
         "\\.(png|jpg|jpeg|gif|webp|svg|ico|css|woff2?|ttf|eot)(\\?|#|$)",
         RegexOption.IGNORE_CASE
     )
     private val GURULTU_HOST = setOf(
         "fonts.googleapis.com", "fonts.gstatic.com", "www.googletagmanager.com",
-        "www.google-analytics.com", "connect.facebook.net", "cdn.jsdelivr.net"
+        "www.google-analytics.com", "connect.facebook.net"
+    )
+
+    /** Manifesti gövde içinde arayan kalıp. */
+    private val GOVDE_M3U8 = Regex(
+        "(?:https?:)?(?:\\\\?/){2}[^\\s\"'<>\\\\,;]{4,240}?" +
+            "\\.(?:m3u8|mpd)(?:\\?[^\\s\"'<>\\\\,;]{0,180})?",
+        RegexOption.IGNORE_CASE
+    )
+    /** Kaçışlı (\\/ ile) JSON içindeki adresler. */
+    private val GOVDE_MP4 = Regex(
+        "(?:https?:)?(?:\\\\?/){2}[^\\s\"'<>\\\\,;]{4,240}?" +
+            "\\.(?:mp4)(?:\\?[^\\s\"'<>\\\\,;]{0,180})?",
+        RegexOption.IGNORE_CASE
     )
 
     private val m = ConcurrentHashMap<String, Cap>()
     private val ham = CopyOnWriteArrayList<Ham>()
+    private val alinan = HashSet<String>()      // yanıtı işlenmiş URL'ler
     private val tut = setOf(
         "referer", "origin", "user-agent", "cookie",
         "authorization", "x-requested-with", "accept", "accept-language"
     )
 
-    /** Manifest mi? (indirilebilir) */
+    // ------------------------------------------------ sınıflandırma
+
     fun medyaMi(url: String): Boolean {
         val u = url.lowercase()
         if (u.startsWith("data:") || u.startsWith("blob:")) return false
         if (GURULTU.containsMatchIn(u)) return false
         if (u.contains(".m3u8") || u.contains(".mpd")) return true
-        if (u.contains("chunklist") || u.contains("manifest.mpd")) return true
+        if (u.contains("chunklist")) return true
         if (Regex("\\.(mp4|webm|mkv|mov)(\\?|$)").containsMatchIn(u)) return true
         return ADAY_UZANTI.containsMatchIn(u) && ANAHTAR.containsMatchIn(u)
     }
 
-    /** Segment mi? (manifest degil) */
     fun segmentMi(url: String): Boolean {
         val u = url.lowercase().substringBefore("?").substringBefore("#")
         return Regex("\\.(ts|m4s|mp4|aac|m4a|vtt|key)$").containsMatchIn(u) &&
             !u.contains("m3u8")
     }
 
-    /** Adres ilgi cekici mi? (teshis listesi icin) */
     fun ilgiliMi(url: String): Boolean {
         val u = url.lowercase()
         if (u.startsWith("data:") || u.startsWith("blob:")) return false
-        if (u.startsWith("chrome-error")) return false
+        if (u.startsWith("chrome-error") || u.startsWith("about:")) return false
         if (GURULTU.containsMatchIn(u)) return false
-        if (u.substringBefore("?") == "" ) return false
         return ADAY_UZANTI.containsMatchIn(u) || ANAHTAR.containsMatchIn(u)
     }
 
-    /** Segment'ten ust dizindeki manifest adaylarini uretir. */
+    /**
+     * Gövdesi okunmaya değer mi? Uzantısız / json görünümlü istekler.
+     * (Türk dizi siteleri manifesti JSON içinde saklıyor.)
+     */
+    fun inceleMi(url: String, tip: String?): Boolean {
+        val u = url.lowercase()
+        if (u.startsWith("data:") || u.startsWith("blob:")) return false
+        if (u.startsWith("chrome-error") || u.startsWith("about:")) return false
+        if (GURULTU.containsMatchIn(u)) return false
+        val t = (tip ?: "").lowercase()
+        if (t.startsWith("video/") || t.startsWith("audio/") || t.startsWith("image/")) return false
+        if (t.contains("font") || t.contains("css")) return false
+        if (u.endsWith(".js") || u.endsWith(".jsx")) return false
+        // json / metin / uzantısız
+        if (t.contains("json") || t.startsWith("text/") || t.contains("plain")) return true
+        val yol = u.substringBefore("?").substringAfterLast("/")
+        if (yol.endsWith(".m3u8") || yol.endsWith(".mpd")) return true
+        if (!yol.contains(".") && !t.startsWith("image")) return true
+        return ANAHTAR.containsMatchIn(u)
+    }
+
     fun manifestAdaylari(url: String): List<String> {
         val adaylar = LinkedHashSet<String>()
         try {
@@ -107,7 +143,6 @@ object Sniffer {
                 "master.m3u8", "index.m3u8", "playlist.m3u8", "main.m3u8",
                 "master.txt", "index.txt", "manifest.mpd", "index.mpd"
             ).forEach { adaylar.add("$taban/$it") }
-            // bir ust dizin
             if (parcalar.size > 1) {
                 val p2 = parcalar.toMutableList()
                 p2.removeAt(p2.size - 1)
@@ -119,57 +154,120 @@ object Sniffer {
         return adaylar.toList()
     }
 
+    // ------------------------------------------------ kayıt
+
+    private fun ekleCap(url: String, headers: Map<String, String>, sayfa: String, kaynak: String) {
+        val u = Uri.parse(url)
+        val host = u.host ?: return
+        val yol = u.path ?: ""
+        val anahtar = host + "|" + yol
+        val yeni = Cap(
+            url,
+            headers.filterKeys { it.lowercase() in tut },
+            host, yol, sayfa, kaynak
+        )
+        val eski = m[anahtar]
+        if (eski == null) {
+            m[anahtar] = yeni
+        } else {
+            val b = LinkedHashMap<String, String>()
+            b.putAll(eski.headers)
+            b.putAll(yeni.headers)
+            // kaynak etiketi daha değerliyse koru
+            val k = if (eski.kaynak.startsWith("govde")) eski.kaynak else kaynak
+            m[anahtar] = yeni.copy(
+                headers = b,
+                sayfa = if (sayfa.isBlank()) eski.sayfa else sayfa,
+                kaynak = k
+            )
+        }
+        if (m.size > 400) m.keys.firstOrNull()?.let { m.remove(it) }
+    }
+
     fun add(url: String, headers: Map<String, String>, sayfa: String = "") {
         try {
             val u = Uri.parse(url)
             val host = u.host ?: return
             val yol = u.path ?: ""
-            val tip = if (medyaMi(url)) "aday" else if (ilgiliMi(url)) "ilgili" else ""
-            if (tip.isNotEmpty() && host !in GURULTU_HOST) {
-                if (ham.size > 800) ham.removeAt(0)
-                ham.add(Ham(url, host, yol, tip))
+            if (host in GURULTU_HOST) return
+            val aday = medyaMi(url)
+            val ilgili = aday || ilgiliMi(url)
+            if (ilgili) {
+                if (ham.size > 900) ham.removeAt(0)
+                val ozetAnahtar = host + yol
+                if (ham.none { it.host + it.yol == ozetAnahtar }) {
+                    ham.add(Ham(url, host, yol, if (aday) "aday" else "ilgili"))
+                }
             }
-            if (tip != "aday") return
-
-            val anahtar = host + "|" + yol
-            val yeni = Cap(
-                url,
-                headers.filterKeys { it.lowercase() in tut },
-                host, yol, sayfa
-            )
-            val eski = m[anahtar]
-            if (eski == null) {
-                m[anahtar] = yeni
-            } else {
-                val b = LinkedHashMap<String, String>()
-                b.putAll(eski.headers)
-                b.putAll(yeni.headers)
-                m[anahtar] = yeni.copy(
-                    headers = b,
-                    sayfa = if (sayfa.isBlank()) eski.sayfa else sayfa
-                )
-            }
-            if (m.size > 400) m.keys.firstOrNull()?.let { m.remove(it) }
+            if (!aday) return
+            ekleCap(url, headers, sayfa, "ag")
         } catch (t: Throwable) { }
     }
 
-    fun list(): List<Cap> = m.values.toList()
-    fun sayi(): Int = m.size
-
-    /** Teshis: yakalanan tum ilgili istekler, tekrarsiz, son 200. */
-    fun hamListe(): List<Ham> {
-        val gorulen = HashSet<String>()
-        val sonuc = ArrayList<Ham>()
-        for (h in ham.asReversed()) {
-            val k = h.host + h.yol
-            if (gorulen.add(k)) sonuc.add(h)
-            if (sonuc.size >= 200) break
-        }
-        return sonuc
+    /** JS köprüsünden gelen adres. */
+    fun js(url: String, sayfa: String) {
+        try {
+            if (!medyaMi(url)) return
+            ekleCap(url, emptyMap(), sayfa, "js")
+        } catch (t: Throwable) { }
     }
 
-    fun hamSayi(): Int = hamListe().size
+    /** Elle girilen adres. */
+    fun elle(url: String, sayfa: String) {
+        try { ekleCap(url, emptyMap(), sayfa, "elle") } catch (t: Throwable) { }
+    }
+
+    /**
+     * Yanıt gövdesini tarar; m3u8/mpd/mp4 adreslerini çıkarır.
+     * @return bulunan adres sayısı
+     */
+    fun govdeTara(url: String, govde: String, sayfa: String): Int {
+        if (govde.isEmpty()) return 0
+        val anahtar = url + "#" + govde.length
+        if (!alinan.add(anahtar)) return 0
+        if (alinan.size > 600) alinan.clear()
+
+        val metin = govde.replace("\\/", "/").replace("\\u0026", "&")
+        var sayi = 0
+        val bulunan = LinkedHashSet<String>()
+
+        for (m3 in GOVDE_M3U8.findAll(metin)) {
+            var a = m3.value
+            if (a.startsWith("//")) a = "https:" + a
+            else if (a.startsWith("/")) a = temel(url, a)
+            if (a.startsWith("http")) bulunan.add(a)
+        }
+        if (bulunan.isEmpty()) {
+            for (m4 in GOVDE_MP4.findAll(metin)) {
+                var a = m4.value
+                if (a.startsWith("//")) a = "https:" + a
+                else if (a.startsWith("/")) a = temel(url, a)
+                if (a.startsWith("http")) bulunan.add(a)
+            }
+        }
+        // doğrudan #EXTM3U içeren gövde
+        if (metin.contains("#EXTM3U", true)) bulunan.add(url)
+
+        for (a in bulunan.take(12)) {
+            ekleCap(a, emptyMap(), sayfa, "govde:" + Uri.parse(url).host)
+            sayi++
+        }
+        return sayi
+    }
+
+    private fun temel(taban: String, yol: String): String {
+        return try {
+            val u = Uri.parse(taban)
+            "${u.scheme}://${u.authority}$yol"
+        } catch (t: Throwable) { yol }
+    }
+
+    fun list(): List<Cap> = m.values.sortedByDescending { it.kaynak.startsWith("govde") }
+    fun sayi(): Int = m.size
+
+    fun hamListe(): List<Ham> = ham.asReversed().toList()
+    fun hamSayi(): Int = ham.size
 
     fun sil(anahtar: String) { m.remove(anahtar) }
-    fun clear() { m.clear(); ham.clear() }
+    fun clear() { m.clear(); ham.clear(); alinan.clear() }
 }

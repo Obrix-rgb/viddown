@@ -14,10 +14,12 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
-import android.widget.Toast
 import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
@@ -51,17 +53,24 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         web.setBackgroundColor(0xFF0B120F.toInt())
 
         web.webViewClient = object : WebViewClient() {
+
             override fun shouldInterceptRequest(
                 v: WebView, r: WebResourceRequest
             ): WebResourceResponse? {
+                val u = r.url.toString()
+                val bas = (r.requestHeaders ?: emptyMap()).filterKeys { k ->
+                    k.lowercase() != "accept-encoding"
+                }
                 try {
-                    Sniffer.add(
-                        r.url.toString(),
-                        r.requestHeaders ?: emptyMap(),
-                        v.url ?: sayfaUrl
-                    )
+                    Sniffer.add(u, r.requestHeaders ?: emptyMap(), v.url ?: sayfaUrl)
                 } catch (t: Throwable) { }
-                return null
+
+                // İçerik denetimi: gövdesinde m3u8 saklanan JSON/API yanıtları
+                if (r.method != "GET") return null
+                val tipTahmin = r.requestHeaders?.entries
+                    ?.firstOrNull { it.key.equals("Accept", true) }?.value
+                if (!Sniffer.inceleMi(u, tipTahmin)) return null
+                return denetle(u, bas, v.url ?: sayfaUrl)
             }
 
             @Deprecated("Deprecated in Java")
@@ -100,10 +109,66 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         if (this::web.isInitialized) web.saveState(out)
     }
 
+    // ------------------------------------------------ ağ denetimi
+
+    /**
+     * İsteği kendimiz yapar, gövdesini tarar ve aynı yanıtı WebView'a geri verir.
+     * Böylece JSON içine gizlenmiş m3u8 adresleri de yakalanır.
+     */
+    private fun denetle(url: String, basliklar: Map<String, String>, sayfa: String):
+        WebResourceResponse? {
+        var bag: HttpURLConnection? = null
+        return try {
+            bag = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12000
+                readTimeout = 20000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                basliklar.forEach { (k, v) ->
+                    if (!k.equals("Host", true) && !k.equals("Content-Length", true)) {
+                        try { setRequestProperty(k, v) } catch (t: Throwable) { }
+                    }
+                }
+                if (basliklar.keys.none { it.equals("Referer", true) } && sayfa.isNotBlank()) {
+                    setRequestProperty("Referer", sayfa)
+                }
+            }
+            val kod = bag.responseCode
+            val tip = bag.contentType ?: "application/octet-stream"
+            val alt = tip.lowercase()
+            val metinMi = alt.contains("json") || alt.startsWith("text/") ||
+                alt.contains("plain") || alt.contains("javascript")
+            if (!metinMi) return null
+
+            val akis = (if (kod in 200..299) bag.inputStream else bag.errorStream)
+                ?: return null
+            val veri = akis.use { it.readBytes() }
+            if (veri.isEmpty() || veri.size > 4_000_000) return null
+
+            val govde = String(veri, charsetOf(tip))
+            val bulunan = try { Sniffer.govdeTara(url, govde, sayfa) } catch (t: Throwable) { 0 }
+            if (bulunan > 0) {
+                activity?.runOnUiThread { if (isAdded) sayac() }
+            }
+            WebResourceResponse(tip, charsetOf(tip), ByteArrayInputStream(veri)).apply {
+                if (kod >= 400) setStatusCodeAndReasonPhrase(kod, "OK")
+            }
+        } catch (t: Throwable) {
+            null
+        } finally {
+            // bağlantıyı kapatmıyoruz: WebResourceResponse akışı okumayı sürdürür
+        }
+    }
+
+    private fun charsetOf(tip: String): String =
+        Regex("charset=([^;]+)", RegexOption.IGNORE_CASE)
+            .find(tip)?.groupValues?.get(1)?.trim()?.ifBlank { "UTF-8" } ?: "UTF-8"
+
+    // ------------------------------------------------ gezinme
+
     private fun yukle(g: String) {
         var s = g.trim()
         if (s.isEmpty()) return
-        if (s.startsWith("m3u8:") || s.startsWith("manifest:")) return
         if (!s.contains(".") || s.contains(" ")) {
             s = "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(s, "UTF-8")
         } else if (!s.startsWith("http")) {
@@ -131,15 +196,13 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private inner class Kopru {
         @JavascriptInterface
         fun url(u: String, sayfa: String) {
-            val ilgili = Sniffer.medyaMi(u) || Sniffer.ilgiliMi(u)
-            if (!ilgili) return
+            if (!Sniffer.medyaMi(u) && !Sniffer.ilgiliMi(u)) return
             activity?.runOnUiThread {
                 try { Sniffer.add(u, emptyMap(), sayfa) } catch (t: Throwable) { }
                 sayac()
             }
         }
 
-        /** Sayfadaki tum iframe/video adresleri. */
         @JavascriptInterface
         fun topla(liste: String) {
             activity?.runOnUiThread {
@@ -157,78 +220,121 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
     private fun akisPencere() {
         val cs = Sniffer.list()
-        val hamSayi = Sniffer.hamSayi()
-
-        if (cs.isEmpty()) {
-            // Manifest bulunamadi: teshis listesini ac
-            hamPencere()
-            return
-        }
+        if (cs.isEmpty()) { hamPencere(); return }
 
         val etiketler = cs.map {
-            (if (it.masterMi) "[M] " else "") + it.host + "  ·  " + it.ad.take(40)
+            val im = when {
+                it.masterMi -> "[M] "
+                it.kaynak.startsWith("govde") -> "[!] "
+                else -> ""
+            }
+            im + it.host + "  ·  " + it.ad.take(38)
         }.toTypedArray()
 
         AlertDialog.Builder(requireContext())
             .setTitle("Indirilebilir akis (" + cs.size + ")")
             .setItems(etiketler) { _, i -> kart(cs[i]) }
-            .setNeutralButton("Tum istekler ($hamSayi)") { _, _ -> hamPencere() }
+            .setNeutralButton("Tum istekler") { _, _ -> hamPencere() }
             .setNegativeButton("Kapat", null)
             .show()
     }
 
     private fun kart(c: Cap) {
+        val aciklama = buildString {
+            append(c.url.take(400))
+            if (c.kaynak.isNotBlank()) append("\n\nkaynak: ").append(c.kaynak)
+            if (c.sayfa.isNotBlank()) append("\nsayfa: ").append(c.sayfa.take(100))
+        }
         AlertDialog.Builder(requireContext())
             .setTitle(c.host)
-            .setMessage(
-                c.url.take(500) +
-                    (if (c.sayfa.isNotBlank()) "\n\nsayfa: " + c.sayfa.take(120) else "")
-            )
-            .setPositiveButton("Coz") { _, _ -> coz(c) }
-            .setNeutralButton("Kopyala") { _, _ -> kopyala(c.url) }
-            .setNegativeButton("Vazgec", null)
+            .setMessage(aciklama)
+            .setPositiveButton("Indir") { _, _ -> coz(c) }
+            .setNeutralButton("yt-dlp ile") { _, _ -> ytdlp(c) }
+            .setNegativeButton("Kapat", null)
             .show()
     }
 
-    /** Teshis: yakalanan tum ilgili istekler + manuel adres girisi. */
     private fun hamPencere() {
         val hs = Sniffer.hamListe()
         val ctx = requireContext()
-
         if (hs.isEmpty()) {
             AlertDialog.Builder(ctx)
                 .setTitle("Hicbir istek yakalanmadi")
-                .setMessage(
-                    "Tarayici bu sayfadan hicbir medya istegi gormedi.\n\n" +
-                        "Sayfayi tarayip gizli akis adresi arayayim mi?"
-                )
+                .setMessage("Sayfayi tarayip gizli akis adresi arayayim mi?")
                 .setPositiveButton("Sayfayi tara") { _, _ -> sayfaTara() }
                 .setNeutralButton("Adres gir") { _, _ -> manuelSor() }
                 .setNegativeButton("Kapat", null)
                 .show()
             return
         }
-
-        val etiketler = hs.map {
-            (if (it.tip == "aday") "★ " else "· ") + it.host + "\n   " + it.yol.take(70)
+        val etiketler = hs.take(120).map {
+            (if (it.tip == "aday") "\u2605 " else "\u00b7 ") + it.ozet
         }.toTypedArray()
 
         AlertDialog.Builder(ctx)
             .setTitle("Yakalanan istekler (" + hs.size + ")")
-            .setItems(etiketler) { _, i -> manuelDene(hs[i].url) }
-            .setNeutralButton("Hepsini kopyala") { _, _ ->
+            .setItems(etiketler) { _, i -> istekSec(hs[i]) }
+            .setNeutralButton("Tumu kopyala") { _, _ ->
                 kopyala(hs.joinToString("\n") { it.url })
             }
-            .setPositiveButton("Sayfayi tara") { _, _ -> sayfaTara() }
+            .setPositiveButton("Adres gir") { _, _ -> manuelSor() }
             .setNegativeButton("Kapat", null)
             .show()
     }
 
-    /** Sayfadaki HTML ve iframe'leri tarayip m3u8/mpd arar. */
+    private fun istekSec(h: Ham) {
+        AlertDialog.Builder(requireContext())
+            .setTitle(h.host)
+            .setMessage(h.url.take(500))
+            .setPositiveButton("yt-dlp ile") { _, _ ->
+                ytdlp(Cap(h.url, emptyMap(), h.host, h.yol, sayfaUrl))
+            }
+            .setNeutralButton("HLS dene") { _, _ ->
+                coz(Cap(h.url, emptyMap(), h.host, h.yol, sayfaUrl))
+            }
+            .setNegativeButton("Kopyala") { _, _ -> kopyala(h.url) }
+            .show()
+    }
+
+    private fun manuelSor() {
+        val c = requireContext()
+        val g = EditText(c).apply {
+            hint = "https://... m3u8 / mpd / sayfa"
+            textSize = 12f
+            setSingleLine()
+        }
+        AlertDialog.Builder(c)
+            .setTitle("Adres")
+            .setView(g)
+            .setPositiveButton("Dene") { _, _ ->
+                val u = g.text.toString().trim()
+                if (u.startsWith("http")) {
+                    Sniffer.elle(u, sayfaUrl)
+                    coz(Cap(u, emptyMap(), "", "", sayfaUrl))
+                } else Arayuz.tost(c, "http ile baslamali")
+            }
+            .setNegativeButton("Vazgec", null)
+            .show()
+    }
+
+    private fun kopyala(s: String) {
+        val cm = requireContext().getSystemService(ClipboardManager::class.java)
+        cm.setPrimaryClip(ClipData.newPlainText("viddown", s))
+        Arayuz.tost(requireContext(), "Kopyalandi")
+    }
+
     private fun sayfaTara() {
         if (!this::web.isInitialized) return
         Arayuz.tost(requireContext(), "Sayfa taraniyor...")
-        try { web.evaluateJavascript(JS_TARA, null) } catch (t: Throwable) { }
+        try {
+            web.evaluateJavascript(JS_TARA, null)
+            // iframe'lerde de dene
+            web.evaluateJavascript(
+                "(function(){try{document.querySelectorAll('iframe').forEach(function(f){" +
+                    "try{f.contentWindow.postMessage('__vd_tara','*')}catch(e){}});}catch(e){}})()",
+                null
+            )
+        } catch (t: Throwable) { }
         web.postDelayed({
             if (isAdded) {
                 sayac()
@@ -238,41 +344,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         }, 2500)
     }
 
-    private fun manuelSor() {
-        val c = requireContext()
-        val g = EditText(c).apply {
-            hint = "https://... m3u8 veya mpd"
-            textSize = 12f
-            setSingleLine()
-        }
-        AlertDialog.Builder(c)
-            .setTitle("Akis adresi")
-            .setView(g)
-            .setPositiveButton("Dene") { _, _ ->
-                val u = g.text.toString().trim()
-                if (u.startsWith("http")) manuelDene(u)
-                else Arayuz.tost(c, "Adres http ile baslamali")
-            }
-            .setNegativeButton("Vazgec", null)
-            .show()
-    }
-
-    private fun manuelDene(url: String) {
-        try {
-            Sniffer.add(url, emptyMap(), sayfaUrl)
-        } catch (t: Throwable) { }
-        val c = Sniffer.list().firstOrNull { it.url == url }
-            ?: Cap(url, emptyMap(), "", "", sayfaUrl)
-        coz(c)
-    }
-
-    private fun kopyala(s: String) {
-        val cm = requireContext().getSystemService(ClipboardManager::class.java)
-        cm.setPrimaryClip(ClipData.newPlainText("viddown", s))
-        Arayuz.tost(requireContext(), "Kopyalandi")
-    }
-
-    // ------------------------------------------------ cozumleme
+    // ------------------------------------------------ indirme
 
     private fun coz(c: Cap) {
         val act = activity ?: return
@@ -286,50 +358,80 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 val ref = if (c.sayfa.isNotBlank()) c.sayfa else sayfaUrl
                 if (ref.isNotBlank()) bas.put("Referer", ref)
             }
-
             val adaylar = ArrayList<String>()
             adaylar.add(c.url)
             if (Sniffer.segmentMi(c.url) || !c.url.contains(".m3u8")) {
                 adaylar.addAll(Sniffer.manifestAdaylari(c.url))
             }
-
             var r: JSONObject = JSONObject().put("hata", "denenmedi")
+            var bulunanBas: JSONObject = bas
             for (u in adaylar) {
                 r = try {
-                    Arayuz.py(
-                        requireContext(), "hls_info", u,
-                        bas.toString(), ctx.filesDir.absolutePath
-                    )
+                    Arayuz.py(this, "hls_info", u, bas.toString(), ctx.filesDir.absolutePath)
                 } catch (t: Throwable) {
                     JSONObject().put("hata", t.message ?: "hls hatasi")
                 }
-                if (!r.has("hata")) break
-            }
-            if (r.has("hata")) {
-                r = try {
-                    Arayuz.py(
-                        requireContext(), "ytdlp_info", c.url, bas.toString(),
-                        ctx.filesDir.absolutePath, Yol.ffmpeg
-                    )
-                } catch (t: Throwable) {
-                    JSONObject().put("hata", t.message ?: "hata")
+                if (!r.has("hata")) {
+                    bulunanBas = bas
+                    break
                 }
             }
             val son = r
+            val sonBas = bulunanBas
 
             act.runOnUiThread {
                 try { pd.dismiss() } catch (t: Throwable) { }
                 if (!isAdded) return@runOnUiThread
                 if (son.has("hata")) {
                     AlertDialog.Builder(requireContext())
-                        .setTitle("Cozulemedi")
-                        .setMessage(Arayuz.anlasilir(son.optString("hata")))
-                        .setPositiveButton("Tum istekler") { _, _ -> hamPencere() }
+                        .setTitle("HLS cozulemedi")
+                        .setMessage(Arayuz.anlasilir(son.optString("hata")) +
+                            "\n\nSitede oynatilan video baska bir yontemle geliyor " +
+                            "olabilir. 'yt-dlp ile' secenegini dene.")
+                        .setPositiveButton("yt-dlp ile") { _, _ -> ytdlp(c) }
                         .setNegativeButton("Kapat", null)
                         .show()
                 } else {
                     Arayuz.kaliteSec(this, son) { sec, ses ->
-                        Arayuz.iseVer(this, c, son, sec, ses)
+                        Arayuz.iseVer(this, c, son, sec, ses, sonBas)
+                    }
+                }
+            }
+        }.start()
+    }
+
+    /** yt-dlp: sayfa adresini dogrudan verir. */
+    private fun ytdlp(c: Cap) {
+        val act = activity ?: return
+        val ctx = requireContext().applicationContext
+        val hedef = if (c.sayfa.isNotBlank()) c.sayfa else
+            (if (c.url.startsWith("http") && !Sniffer.medyaMi(c.url)) c.url else sayfaUrl)
+        if (hedef.isBlank()) { Arayuz.tost(requireContext(), "Sayfa adresi yok"); return }
+
+        val pd = Arayuz.yukleniyor(requireContext(), "yt-dlp deneniyor...")
+        Thread {
+            val bas = JSONObject()
+            c.headers.forEach { (k, x) -> bas.put(k, x) }
+            bas.put("Referer", hedef)
+            val r = try {
+                Arayuz.py(
+                    this, "ytdlp_info", hedef, bas.toString(),
+                    ctx.filesDir.absolutePath, Yol.ffmpeg
+                )
+            } catch (t: Throwable) {
+                JSONObject().put("hata", t.message ?: "hata")
+            }
+            act.runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (!isAdded) return@runOnUiThread
+                if (r.has("hata")) {
+                    Arayuz.hata(
+                        requireContext(), "yt-dlp cozemedi",
+                        Arayuz.anlasilir(r.optString("hata"))
+                    )
+                } else {
+                    Arayuz.kaliteSec(this, r) { sec, ses ->
+                        Arayuz.iseVer(this, c, r, sec, ses, bas)
                     }
                 }
             }
@@ -343,9 +445,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
           function ekle(x){ if(x) bul.push(String(x)); }
           try{
             var h = document.documentElement.outerHTML || '';
-            var re = /(?:https?:)?\/\/[^\s\"'<>\\]{0,200}\.(?:m3u8|mpd|mp4)(?:\?[^\s\"'<>\\]{0,120})?/gi;
-            var m;
-            while((m = re.exec(h)) !== null){ ekle(m[0]); }
+            var re = /(?:https?:)?\/\/[^\s"'<>\\]{0,200}\.(?:m3u8|mpd|mp4)(?:\?[^\s"'<>\\]{0,120})?/gi;
+            var m; while((m = re.exec(h)) !== null){ ekle(m[0]); }
           }catch(e){}
           try{
             document.querySelectorAll('iframe,video,source').forEach(function(f){
@@ -355,9 +456,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 var d = f.contentDocument;
                 if(d){
                   var h2 = d.documentElement.outerHTML || '';
-                  var re3 = /(?:https?:)?\/\/[^\s\"'<>\\]{0,200}\.(?:m3u8|mpd|mp4)/gi;
-                  var m3;
-                  while((m3 = re3.exec(h2)) !== null){ ekle(m3[0]); }
+                  var re3 = /(?:https?:)?\/\/[^\s"'<>\\]{0,200}\.(?:m3u8|mpd|mp4)/gi;
+                  var m3; while((m3 = re3.exec(h2)) !== null){ ekle(m3[0]); }
                 }
               }catch(e){}
             });
@@ -385,6 +485,21 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
               if(t==='loadedmetadata'||t==='canplay'){ try{ r(this.currentSrc||this.src||''); }catch(e){} }
               return ap.call(this,t,fn,o);
             };
+          }catch(e){}
+          try{
+            var XO = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function(m,u){ r(u); this.__vd = u; return XO.apply(this,arguments); };
+            var XS = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype,'responseText');
+            if(XS && XS.get){
+              Object.defineProperty(XMLHttpRequest.prototype,'responseText',{
+                get:function(){
+                  var t='';
+                  try{ t = XS.get.call(this) || ''; }catch(e){}
+                  try{ if(t && this.__vd && t.indexOf('m3u8') >= 0){ VD.topla(t.substring(0,20000)); } }catch(e){}
+                  return t;
+                }
+              });
+            }
           }catch(e){}
           try{
             new MutationObserver(function(m){ m.forEach(function(x){
