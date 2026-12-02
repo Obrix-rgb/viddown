@@ -202,6 +202,10 @@ def _seg(url, h, yol, deneme=3):
 def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama):
     raw, final = _get(pl, h)
     d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
+    if d["master"] and d["variants"]:
+        vs = sorted(d["variants"], key=lambda x: -(x["h"] or 0))
+        raw, final = _get(vs[0]["url"], h)
+        d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
     if d["drm"]:
         raise RuntimeError("DRM korumali")
     segs = d["segments"]
@@ -245,19 +249,56 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama):
     return hedef
 
 
-def _ydl_opts(outdir, hj, probe=False, cb=None):
+_CEREZ = ""
+
+
+def ayar(cerez=""):
+    """Uygulama tarafindan cagrilir: cerez dosyasinin yolunu kaydeder."""
+    global _CEREZ
+    _CEREZ = cerez or ""
+    var = bool(_CEREZ and os.path.isfile(_CEREZ) and os.path.getsize(_CEREZ) > 0)
+    return _j({"cerez": var})
+
+
+def _cerez_yolu(outdir):
+    for p in (_CEREZ, os.path.join(outdir, "cookies.txt")):
+        try:
+            if p and os.path.isfile(p) and os.path.getsize(p) > 0:
+                return p
+        except Exception:
+            pass
+    return None
+
+
+def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0):
+    ff = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
     o = {"quiet": True, "no_warnings": True, "noplaylist": True,
          "nocheckcertificate": True, "socket_timeout": 30, "retries": 3,
          "fragment_retries": 3, "concurrent_fragment_downloads": 4,
          "http_headers": _hdr(hj),
          "outtmpl": {"default": os.path.join(outdir, "%(title).120B.%(ext)s")}}
-    ck = os.path.join(outdir, "cookies.txt")
-    if os.path.isfile(ck):
+    ck = _cerez_yolu(outdir)
+    if ck:
         o["cookiefile"] = ck
     if probe:
         o["skip_download"] = True
         return o
-    o["merge_output_format"] = "mp4/mkv"
+    hh = int(yukseklik or 0)
+    if ff:
+        o["ffmpeg_location"] = ffmpeg_bin
+        o["merge_output_format"] = "mp4"
+        if hh:
+            o["format"] = ("bestvideo[height<=%d]+bestaudio/best[height<=%d]/best"
+                           % (hh, hh))
+        else:
+            o["format"] = "bestvideo*+bestaudio/best"
+    else:
+        # ffmpeg yok: tek dosyada sesi gomulu olan formati sec
+        if hh:
+            o["format"] = ("best[height<=%d][ext=mp4]/best[height<=%d]"
+                           "[protocol^=http]/best[height<=%d]/best" % (hh, hh, hh))
+        else:
+            o["format"] = "best[ext=mp4]/best[protocol^=http]/best"
     if cb is not None:
         def hook(d):
             try:
@@ -278,13 +319,15 @@ def _ydl_opts(outdir, hj, probe=False, cb=None):
     return o
 
 
-def ytdlp_info(url, hj="", workdir=""):
+def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
     try:
         import yt_dlp
     except Exception as e:
         return _j({"hata": "yt-dlp yok: %s" % e})
     try:
-        with yt_dlp.YoutubeDL(_ydl_opts(workdir or ".", hj, probe=True)) as y:
+        with yt_dlp.YoutubeDL(
+                _ydl_opts(workdir or ".", hj, probe=True,
+                          ffmpeg_bin=ffmpeg_bin)) as y:
             info = y.extract_info(url, download=False)
     except Exception as e:
         return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:400])})
@@ -312,7 +355,9 @@ def ytdlp_info(url, hj="", workdir=""):
         sec.append({"etiket": "En iyi", "kalite": 0, "kbps": 0, "hiz": "",
                     "mb": None, "ses": "gomulu", "ses_dil": "?",
                     "ses_grup": "", "fps": "", "url": url})
-    return _j({"tur": "yt", "baslik": info.get("title"), "sure": sure or None,
+    kapak = info.get("thumbnail") or ""
+    return _j({"tur": "yt", "baslik": info.get("title"),
+               "kapak": kapak, "sure": sure or None,
                "drm": bool(info.get("__has_drm")),
                "live": bool(info.get("is_live")),
                "secenekler": sec, "ses_gruplari": []})
@@ -381,7 +426,10 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                        round(os.path.getsize(cikti) / 1048576.0, 1)})
 
         import yt_dlp
-        with yt_dlp.YoutubeDL(_ydl_opts(outdir, hj, cb=cb)) as y:
+        yh = int(j.get("yukseklik") or 0)
+        with yt_dlp.YoutubeDL(
+                _ydl_opts(outdir, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
+                          yukseklik=yh)) as y:
             info = y.extract_info(j["url"], download=True)
         if info.get("_type") == "playlist":
             e = [x for x in (info.get("entries") or []) if x]

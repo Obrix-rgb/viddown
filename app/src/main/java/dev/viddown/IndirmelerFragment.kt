@@ -1,0 +1,136 @@
+package dev.viddown
+
+import android.app.AlertDialog
+import android.os.Bundle
+import android.view.View
+import android.widget.EditText
+import android.widget.TextView
+import androidx.fragment.app.Fragment
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import org.json.JSONObject
+
+class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
+
+    private lateinit var adapter: IndirmeAdapter
+    private lateinit var liste: RecyclerView
+    private lateinit var bos: TextView
+
+    private val dinleyici = object : Isler.Dinleyici {
+        override fun degisti() = yenile()
+    }
+
+    override fun onViewCreated(v: View, s: Bundle?) {
+        liste = v.findViewById(R.id.liste)
+        bos = v.findViewById(R.id.bos)
+        adapter = IndirmeAdapter(
+            { x ->
+                if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
+                else Arayuz.tost(requireContext(), x.asama)
+            },
+            { x -> silSor(x) }
+        )
+        liste.layoutManager = LinearLayoutManager(requireContext())
+        liste.adapter = adapter
+        v.findViewById<ExtendedFloatingActionButton>(R.id.ekle)
+            .setOnClickListener { baglantiSor() }
+
+        Isler.dinle(dinleyici)
+        yenile()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Isler.dinle(dinleyici)
+        yenile()
+        baglantiAl()
+    }
+
+    override fun onDestroyView() {
+        Isler.birak(dinleyici)
+        super.onDestroyView()
+    }
+
+    private fun yenile() {
+        if (!isAdded || !this::adapter.isInitialized) return
+        val l = Isler.list()
+        adapter.guncelle(l)
+        bos.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    fun baglantiAl() {
+        val u = Istek.baglanti ?: return
+        Istek.baglanti = null
+        if (!isAdded) return
+        analiz(u)
+    }
+
+    private fun baglantiSor() {
+        val c = requireContext()
+        val g = EditText(c).apply {
+            hint = "https://..."
+            textSize = 14f
+            setSingleLine()
+        }
+        AlertDialog.Builder(c)
+            .setTitle("Baglantidan indir")
+            .setView(g)
+            .setPositiveButton("Analiz et") { _, _ ->
+                val u = g.text.toString().trim()
+                if (u.startsWith("http")) analiz(u)
+                else Arayuz.tost(c, "Gecerli bir adres gir")
+            }
+            .setNegativeButton("Vazgec", null)
+            .show()
+    }
+
+    private fun analiz(link: String) {
+        val act = activity ?: return
+        val ctx = requireContext().applicationContext
+        val pd = Arayuz.yukleniyor(requireContext(), "Analiz ediliyor...")
+
+        Thread {
+            val r = try {
+                Arayuz.py("ytdlp_info", link, "{}", ctx.filesDir.absolutePath)
+            } catch (t: Throwable) {
+                JSONObject().put("hata", (t.message ?: t.javaClass.simpleName ?: "hata"))
+            }
+            act.runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (!isAdded) return@runOnUiThread
+                if (r.has("hata")) {
+                    Arayuz.hata(requireContext(), "Cozulemedi", r.optString("hata"))
+                } else {
+                    Arayuz.kaliteSec(this, r) { sec, ses ->
+                        Arayuz.iseVer(this, null, r, sec, ses)
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun silSor(x: Is) {
+        val secenekler = if (x.bitti && x.hata.isBlank()) {
+            arrayOf("Ac / oynat", "Listeden kaldir")
+        } else if (x.bitti) {
+            arrayOf("Hata detayi", "Listeden kaldir")
+        } else {
+            arrayOf("Durum", "Listeden kaldir")
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle(x.ad)
+            .setItems(secenekler) { _, i ->
+                if (i == 0) {
+                    if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
+                    else if (x.bitti) Arayuz.hata(requireContext(), "Hata", x.hata)
+                    else Arayuz.tost(requireContext(), x.asama)
+                } else {
+                    Isler.sil(x.id)
+                    Depo.sil(requireContext(), x.id)
+                }
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+}

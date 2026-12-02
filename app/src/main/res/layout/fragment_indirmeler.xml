@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/arkaplan">
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/liste"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingStart="10dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="88dp" />
+
+    <TextView
+        android:id="@+id/bos"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:lineSpacingExtra="4dp"
+        android:text="Henüz indirme yok.&#10;&#10;＋ düğmesiyle bağlantı yapıştır,&#10;veya Tarayıcı sekmesinde videoyu oynat."
+        android:textColor="@color/soluk"
+        android:textSize="13sp" />
+
+    <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+        android:id="@+id/ekle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="16dp"
+        android:text="＋ Bağlantı"
+        android:textColor="#FFFFFF"
+        app:backgroundTint="@color/vurgu"
+        app:icon="@android:drawable/ic_input_add"
+        app:iconTint="#FFFFFF" />
+</FrameLayout>
