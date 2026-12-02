@@ -145,7 +145,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             val veri = akis.use { it.readBytes() }
             if (veri.isEmpty() || veri.size > 4_000_000) return null
 
-            val govde = String(veri, charsetOf(tip))
+            val govde = String(veri, java.nio.charset.Charset.forName(charsetOf(tip)))
             val bulunan = try { Sniffer.govdeTara(url, govde, sayfa) } catch (t: Throwable) { 0 }
             if (bulunan > 0) {
                 activity?.runOnUiThread { if (isAdded) sayac() }
@@ -367,7 +367,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             var bulunanBas: JSONObject = bas
             for (u in adaylar) {
                 r = try {
-                    Arayuz.py(this, "hls_info", u, bas.toString(), ctx.filesDir.absolutePath)
+                    Arayuz.py(ctx, "hls_info", u, bas.toString(), ctx.filesDir.absolutePath)
                 } catch (t: Throwable) {
                     JSONObject().put("hata", t.message ?: "hls hatasi")
                 }
@@ -415,7 +415,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             bas.put("Referer", hedef)
             val r = try {
                 Arayuz.py(
-                    this, "ytdlp_info", hedef, bas.toString(),
+                    ctx, "ytdlp_info", hedef, bas.toString(),
                     ctx.filesDir.absolutePath, Yol.ffmpeg
                 )
             } catch (t: Throwable) {
