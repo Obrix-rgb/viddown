@@ -70,17 +70,17 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 return null
             }
 
-            override fun onPageStarted(v: WebView, u: String?, f: Any?) {
+            override fun onPageStarted(v: WebView?, u: String?, f: android.graphics.Bitmap?) {
                 if (u != null && !u.startsWith("about:")) sayfaUrl = u
-                v.evaluateJavascript(JS_KANCA, null)
+                v?.evaluateJavascript(JS_KANCA, null)
             }
 
-            override fun onPageFinished(v: WebView, u: String?) {
+            override fun onPageFinished(v: WebView?, u: String?) {
                 if (u != null && u.isNotBlank() && !u.startsWith("about:")) {
                     adres.setText(u)
                     sayfaUrl = u
                 }
-                v.evaluateJavascript(JS_KANCA, null)
+                v?.evaluateJavascript(JS_KANCA, null)
                 sayac()
             }
 
