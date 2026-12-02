@@ -15,7 +15,8 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
 
     private lateinit var adapter: IndirmeAdapter
     private lateinit var liste: RecyclerView
-    private lateinit var bos: TextView
+    private lateinit var bos: View
+    private lateinit var ozet: TextView
 
     private val dinleyici = object : Isler.Dinleyici {
         override fun degisti() = yenile()
@@ -24,6 +25,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
     override fun onViewCreated(v: View, s: Bundle?) {
         liste = v.findViewById(R.id.liste)
         bos = v.findViewById(R.id.bos)
+        ozet = v.findViewById(R.id.ozet)
         adapter = IndirmeAdapter(
             { x ->
                 if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
@@ -57,6 +59,15 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         val l = Isler.list()
         adapter.guncelle(l)
         bos.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
+        val calisan = l.count { !it.bitti }
+        val bitti = l.count { it.bitti && it.hata.isBlank() }
+        val hatali = l.count { it.hata.isNotBlank() }
+        ozet.text = buildString {
+            if (calisan > 0) append(calisan).append(" indiriliyor")
+            if (bitti > 0) { if (isNotEmpty()) append("  ·  "); append(bitti).append(" tamamlandi") }
+            if (hatali > 0) { if (isNotEmpty()) append("  ·  "); append(hatali).append(" hatali") }
+            if (isEmpty()) append("Hazir")
+        }
     }
 
     fun baglantiAl() {
