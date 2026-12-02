@@ -49,10 +49,13 @@ def _attr(s):
 
 def parse_m3u8(text, base):
     d = {"master": False, "variants": [], "audio": [], "duration": 0.0,
-         "segments": [], "drm": False, "live": False, "type": None}
+         "segments": [], "drm": False, "live": False, "type": None,
+         "aes": False}
     a = text.lower()
     if "widevine" in a or "playready" in a or "sample-aes" in a:
         d["drm"] = True
+    if "method=aes-128" in a.replace(" ", ""):
+        d["aes"] = True
     lines = [x.strip() for x in text.splitlines() if x.strip()]
     i = 0
     while i < len(lines):
@@ -363,6 +366,54 @@ def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
                "secenekler": sec, "ses_gruplari": []})
 
 
+def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0):
+    """HLS'i dogrudan ffmpeg ile indirir: AES-128, ayri ses, alt yazi hepsi cozulur."""
+    ua = h.get("User-Agent", UA)
+    hdr = "".join("%s: %s\r\n" % (k, v) for k, v in h.items()
+                  if k.lower() not in ("user-agent",))
+    cmd = [ff, "-hide_banner", "-nostdin", "-y", "-loglevel", "warning",
+           "-user_agent", ua]
+    if hdr.strip():
+        cmd += ["-headers", hdr]
+    cmd += ["-i", vurl]
+    if aurl:
+        cmd += ["-i", aurl]
+    cmd += ["-map", "0:v:0?"]
+    cmd += (["-map", "1:a:0?"] if aurl else ["-map", "0:a:0?"])
+    cmd += ["-c", "copy", "-movflags", "+faststart",
+            "-progress", "pipe:1", "-nostats", cikti]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         universal_newlines=True, bufsize=1)
+    try:
+        for satir in p.stdout:
+            s = (satir or "").strip()
+            if s.startswith("out_time_us=") and sure:
+                try:
+                    us = int(s.split("=", 1)[1])
+                    pct = max(0.0, min(99.0, us / 1000000.0 / sure * 100.0))
+                    cb.onProgress(round(pct, 1), 0.0, sure / 60.0, 0.0, 0,
+                                  "Indiriliyor")
+                except Exception:
+                    pass
+            elif s.startswith("progress=") and s.endswith("end"):
+                break
+        p.wait(timeout=7200)
+    except Exception:
+        try:
+            p.kill()
+        except Exception:
+            pass
+        raise
+    if p.returncode != 0 or not os.path.isfile(cikti):
+        hata = ""
+        try:
+            hata = (p.stderr.read() or "")[-400:]
+        except Exception:
+            pass
+        raise RuntimeError("ffmpeg: " + (hata or "bilinmeyen hata"))
+    return cikti
+
+
 def download(job_json, outdir, ffmpeg_bin="", progress=None):
     try:
         j = json.loads(job_json)
@@ -384,6 +435,28 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
     cb = CB()
     try:
         if j.get("kind") == "hls":
+            sure = float(j.get("sure") or 0)
+            cikti = os.path.join(outdir, ad + ".mp4")
+            # 1) ffmpeg varsa dogrudan onunla indir (AES-128 / ayri ses / altyazi)
+            if ffmpeg_bin and os.path.isfile(ffmpeg_bin):
+                try:
+                    cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Indiriliyor")
+                    _ffmpeg_hls(j["url"], j.get("audio") or None, h,
+                                ffmpeg_bin, cikti, cb, sure)
+                    cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                    return _j({"dosya": cikti, "boyut_mb":
+                               round(os.path.getsize(cikti) / 1048576.0, 1)})
+                except Exception as e:
+                    son = str(e)[:200]
+                    if os.path.isfile(cikti):
+                        try:
+                            os.remove(cikti)
+                        except Exception:
+                            pass
+                    # ffmpeg basarisizsa asagida Python indiricisi denenir
+            else:
+                son = "ffmpeg yok"
+
             klasor = os.path.join(outdir, ".tmp_%d" % int(time.time()))
             ses_var = bool(j.get("audio"))
             v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,

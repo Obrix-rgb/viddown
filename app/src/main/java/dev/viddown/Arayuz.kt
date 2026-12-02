@@ -191,6 +191,7 @@ object Arayuz {
                     put("ad", g.text.toString().ifBlank { "video" })
                     put("kalite", etiket)
                     put("yukseklik", o.optInt("kalite", 0))
+                    put("sure", info.optDouble("sure", 0.0))
                     put("kapak", info.optString("kapak"))
                 }
                 DownloadService.ekle(c2, job)
