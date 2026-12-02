@@ -1,0 +1,1734 @@
+name: kur
+on: workflow_dispatch
+permissions:
+  contents: write
+
+jobs:
+  kur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Eski workflow'lari temizle
+        run: |
+          rm -rf .github/workflows/.github
+          for f in k0 k1 k2 k3 k4 k5 apk; do rm -f ".github/workflows/$f.yml"; done
+
+      - name: Gradle dosyalari
+        run: |
+          mkdir -p app/src/main/res/values app/src/main/res/xml app/src/main/res/menu
+          mkdir -p app/src/main/res/layout app/src/main/res/drawable app/src/main/java/dev/viddown
+
+          cat > settings.gradle.kts <<'KOD1'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "viddown"
+          include(":app")
+          KOD1
+
+          cat > build.gradle.kts <<'KOD2'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+              id("com.chaquo.python") version "16.0.0" apply false
+          }
+          KOD2
+
+          cat > gradle.properties <<'KOD3'
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          kotlin.code.style=official
+          KOD3
+
+          cat > app/build.gradle.kts <<'KOD4'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("com.chaquo.python")
+          }
+
+          android {
+              namespace = "dev.viddown"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "dev.viddown"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 41
+                  versionName = "4.1"
+                  ndk { abiFilters += listOf("arm64-v8a") }
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                      signingConfig = signingConfigs.getByName("debug")
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+              packaging { jniLibs { useLegacyPackaging = true } }
+          }
+
+          chaquopy {
+              defaultConfig {
+                  version = "3.12"
+                  pip { install("yt-dlp") }
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.recyclerview:recyclerview:1.3.2")
+              implementation("androidx.fragment:fragment-ktx:1.8.2")
+              implementation("io.coil-kt:coil:2.7.0")
+          }
+          KOD4
+
+      - name: Kaynaklar
+        run: |
+          cat > app/src/main/AndroidManifest.xml <<'KOD5'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+                  android:maxSdkVersion="28" />
+
+              <application
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@style/Tema.Viddown">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="text/plain" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".DownloadService"
+                      android:exported="false"
+                      android:foregroundServiceType="dataSync" />
+
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.fd"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
+              </application>
+          </manifest>
+          KOD5
+
+          cat > app/src/main/res/values/colors.xml <<'KOD6'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="arkaplan">#0B120F</color>
+              <color name="kart">#14211A</color>
+              <color name="kart2">#101A14</color>
+              <color name="cizgi">#27392E</color>
+              <color name="fg">#E4F2E9</color>
+              <color name="soluk">#8FB39C</color>
+              <color name="vurgu">#4EA86A</color>
+              <color name="iyi">#6FD58C</color>
+              <color name="kotu">#E88A8A</color>
+              <color name="uyari">#E3C06A</color>
+          </resources>
+          KOD6
+
+          cat > app/src/main/res/values/themes.xml <<'KOD7'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Tema.Viddown" parent="Theme.Material3.DayNight.NoActionBar">
+                  <item name="colorPrimary">@color/vurgu</item>
+                  <item name="colorOnPrimary">#FFFFFF</item>
+                  <item name="colorSurface">@color/kart</item>
+                  <item name="colorOnSurface">@color/fg</item>
+                  <item name="colorOutline">@color/cizgi</item>
+                  <item name="android:colorBackground">@color/arkaplan</item>
+                  <item name="android:statusBarColor">@color/arkaplan</item>
+                  <item name="android:navigationBarColor">@color/kart</item>
+                  <item name="android:windowLightStatusBar">false</item>
+              </style>
+          </resources>
+          KOD7
+
+          cat > app/src/main/res/values/strings.xml <<'KOD8'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">viddown</string>
+          </resources>
+          KOD8
+
+          cat > app/src/main/res/xml/file_paths.xml <<'KOD9'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <external-files-path name="dl" path="Download/" />
+              <files-path name="ic" path="." />
+          </paths>
+          KOD9
+
+          cat > app/src/main/res/drawable/kutu.xml <<'KOD10'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <solid android:color="@color/kart" />
+              <corners android:radius="12dp" />
+              <stroke android:width="1dp" android:color="@color/cizgi" />
+          </shape>
+          KOD10
+
+          cat > app/src/main/res/menu/alt_menu.xml <<'KOD11'
+          <?xml version="1.0" encoding="utf-8"?>
+          <menu xmlns:android="http://schemas.android.com/apk/res/android">
+              <item
+                  android:id="@+id/nav_indirmeler"
+                  android:icon="@android:drawable/stat_sys_download"
+                  android:title="İndirmeler" />
+              <item
+                  android:id="@+id/nav_tarayici"
+                  android:icon="@android:drawable/ic_menu_search"
+                  android:title="Tarayıcı" />
+              <item
+                  android:id="@+id/nav_gecmis"
+                  android:icon="@android:drawable/ic_menu_recent_history"
+                  android:title="Geçmiş" />
+              <item
+                  android:id="@+id/nav_ayarlar"
+                  android:icon="@android:drawable/ic_menu_preferences"
+                  android:title="Ayarlar" />
+          </menu>
+          KOD11
+
+      - name: Yerlesimler
+        run: |
+          cat > app/src/main/res/layout/activity_main.xml <<'L1'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/arkaplan"
+              android:orientation="vertical">
+
+              <androidx.fragment.app.FragmentContainerView
+                  android:id="@+id/kap"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1" />
+
+              <com.google.android.material.bottomnavigation.BottomNavigationView
+                  android:id="@+id/altbar"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:background="@color/kart"
+                  app:itemIconTint="@color/fg"
+                  app:itemTextColor="@color/fg"
+                  app:labelVisibilityMode="labeled"
+                  app:menu="@menu/alt_menu" />
+          </LinearLayout>
+          L1
+
+          cat > app/src/main/res/layout/item_indirme.xml <<'L2'
+          <?xml version="1.0" encoding="utf-8"?>
+          <com.google.android.material.card.MaterialCardView
+              xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginBottom="8dp"
+              android:clickable="true"
+              android:focusable="true"
+              app:cardBackgroundColor="@color/kart"
+              app:cardCornerRadius="14dp"
+              app:strokeColor="@color/cizgi"
+              app:strokeWidth="1dp">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="horizontal"
+                  android:padding="10dp">
+
+                  <ImageView
+                      android:id="@+id/resim"
+                      android:layout_width="56dp"
+                      android:layout_height="56dp"
+                      android:background="@color/arkaplan"
+                      android:scaleType="centerCrop" />
+
+                  <LinearLayout
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:layout_marginStart="10dp"
+                      android:orientation="vertical">
+
+                      <TextView
+                          android:id="@+id/baslik"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:ellipsize="end"
+                          android:maxLines="1"
+                          android:textColor="@color/fg"
+                          android:textSize="13.5sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/alt"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="2dp"
+                          android:ellipsize="end"
+                          android:maxLines="2"
+                          android:textColor="@color/soluk"
+                          android:textSize="11sp" />
+
+                      <com.google.android.material.progressindicator.LinearProgressIndicator
+                          android:id="@+id/ilerleme"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="6dp"
+                          app:trackThickness="4dp" />
+                  </LinearLayout>
+              </LinearLayout>
+          </com.google.android.material.card.MaterialCardView>
+          L2
+
+          cat > app/src/main/res/layout/fragment_indirmeler.xml <<'L3'
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/arkaplan">
+
+              <androidx.recyclerview.widget.RecyclerView
+                  android:id="@+id/liste"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:clipToPadding="false"
+                  android:paddingStart="10dp"
+                  android:paddingTop="10dp"
+                  android:paddingEnd="10dp"
+                  android:paddingBottom="80dp" />
+
+              <TextView
+                  android:id="@+id/bos"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_gravity="center"
+                  android:gravity="center"
+                  android:lineSpacingExtra="4dp"
+                  android:text="Henüz indirme yok.\n\n＋ düğmesiyle bağlantı yapıştır,\nveya Tarayıcı sekmesinde videoyu oynat."
+                  android:textColor="@color/soluk"
+                  android:textSize="13sp" />
+
+              <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                  android:id="@+id/ekle"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_gravity="bottom|end"
+                  android:layout_margin="16dp"
+                  android:text="＋ Bağlantı"
+                  android:textColor="#FFFFFF"
+                  app:backgroundTint="@color/vurgu" />
+          </FrameLayout>
+          L3
+
+          cat > app/src/main/res/layout/fragment_gecmis.xml <<'L4'
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/arkaplan">
+
+              <androidx.recyclerview.widget.RecyclerView
+                  android:id="@+id/liste"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:clipToPadding="false"
+                  android:padding="10dp" />
+
+              <TextView
+                  android:id="@+id/bos"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_gravity="center"
+                  android:gravity="center"
+                  android:text="Geçmiş boş.\nTamamlanan indirmeler burada birikir."
+                  android:textColor="@color/soluk"
+                  android:textSize="13sp" />
+          </FrameLayout>
+          L4
+
+          cat > app/src/main/res/layout/fragment_tarayici.xml <<'L5'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/arkaplan"
+              android:orientation="vertical">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="horizontal"
+                  android:padding="8dp">
+
+                  <EditText
+                      android:id="@+id/adres"
+                      android:layout_width="0dp"
+                      android:layout_height="44dp"
+                      android:layout_weight="1"
+                      android:background="@drawable/kutu"
+                      android:hint="adres veya arama"
+                      android:inputType="textUri"
+                      android:paddingStart="12dp"
+                      android:paddingEnd="12dp"
+                      android:singleLine="true"
+                      android:textColor="@color/fg"
+                      android:textColorHint="@color/soluk"
+                      android:textSize="13sp" />
+
+                  <com.google.android.material.button.MaterialButton
+                      android:id="@+id/git"
+                      android:layout_width="wrap_content"
+                      android:layout_height="44dp"
+                      android:layout_marginStart="6dp"
+                      android:text="Git"
+                      app:backgroundTint="@color/vurgu" />
+              </LinearLayout>
+
+              <WebView
+                  android:id="@+id/web"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1"
+                  android:background="@color/arkaplan" />
+
+              <com.google.android.material.button.MaterialButton
+                  android:id="@+id/akis"
+                  android:layout_width="match_parent"
+                  android:layout_height="46dp"
+                  android:layout_margin="8dp"
+                  android:text="Akışlar (0)"
+                  app:backgroundTint="@color/kart"
+                  app:strokeColor="@color/cizgi"
+                  app:strokeWidth="1dp" />
+          </LinearLayout>
+          L5
+
+          cat > app/src/main/res/layout/fragment_ayarlar.xml <<'L6'
+          <?xml version="1.0" encoding="utf-8"?>
+          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/arkaplan">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="14dp">
+
+                  <TextView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:text="Çerez (Netscape)"
+                      android:textColor="@color/fg"
+                      android:textSize="14sp"
+                      android:textStyle="bold" />
+
+                  <TextView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="4dp"
+                      android:layout_marginBottom="8dp"
+                      android:text="YouTube 'bot değilsiniz' hatası için tarayıcıdan aldığın cookies.txt içeriğini yapıştır."
+                      android:textColor="@color/soluk"
+                      android:textSize="11.5sp" />
+
+                  <EditText
+                      android:id="@+id/cerez"
+                      android:layout_width="match_parent"
+                      android:layout_height="140dp"
+                      android:background="@drawable/kutu"
+                      android:gravity="top|start"
+                      android:hint="# Netscape HTTP Cookie File"
+                      android:inputType="textMultiLine"
+                      android:padding="10dp"
+                      android:textColor="@color/fg"
+                      android:textColorHint="@color/soluk"
+                      android:textSize="11sp" />
+
+                  <com.google.android.material.button.MaterialButton
+                      android:id="@+id/cerezKaydet"
+                      android:layout_width="match_parent"
+                      android:layout_height="46dp"
+                      android:layout_marginTop="8dp"
+                      android:text="Çerezi kaydet"
+                      app:backgroundTint="@color/vurgu" />
+
+                  <com.google.android.material.button.MaterialButton
+                      android:id="@+id/klasor"
+                      android:layout_width="match_parent"
+                      android:layout_height="46dp"
+                      android:layout_marginTop="6dp"
+                      android:text="İndirme klasörü"
+                      app:backgroundTint="@color/kart"
+                      app:strokeColor="@color/cizgi"
+                      app:strokeWidth="1dp" />
+
+                  <TextView
+                      android:id="@+id/hakkinda"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="18dp"
+                      android:textColor="@color/soluk"
+                      android:textSize="11.5sp" />
+              </LinearLayout>
+          </ScrollView>
+          L6
+
+      - name: Veri katmani
+        run: |
+          cat > app/src/main/java/dev/viddown/Veri.kt <<'K1'
+          package dev.viddown
+
+          import android.content.Context
+          import android.os.Handler
+          import android.os.Looper
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.File
+          import java.util.concurrent.ConcurrentHashMap
+          import java.util.concurrent.CopyOnWriteArrayList
+
+          class Is(
+              val id: String,
+              var ad: String = "video",
+              var url: String = "",
+              var tur: String = "",
+              var kalite: String = "",
+              var resim: String = ""
+          ) {
+              @Volatile var pct: Double = 0.0
+              @Volatile var mb: Double = 0.0
+              @Volatile var toplam: Double = 0.0
+              @Volatile var hiz: Double = 0.0
+              @Volatile var eta: Int = 0
+              @Volatile var asama: String = "Hazırlanıyor"
+              @Volatile var hata: String = ""
+              @Volatile var dosya: String = ""
+              @Volatile var bitti: Boolean = false
+
+              fun json(): JSONObject = JSONObject().apply {
+                  put("id", id); put("ad", ad); put("url", url); put("tur", tur)
+                  put("kalite", kalite); put("resim", resim); put("pct", pct)
+                  put("mb", mb); put("toplam", toplam); put("asama", asama)
+                  put("hata", hata); put("dosya", dosya); put("bitti", bitti)
+              }
+
+              companion object {
+                  fun coz(o: JSONObject): Is = Is(
+                      o.optString("id"),
+                      o.optString("ad", "video"),
+                      o.optString("url"),
+                      o.optString("tur"),
+                      o.optString("kalite"),
+                      o.optString("resim")
+                  ).apply {
+                      pct = o.optDouble("pct", 0.0)
+                      mb = o.optDouble("mb", 0.0)
+                      toplam = o.optDouble("toplam", 0.0)
+                      asama = o.optString("asama", "—")
+                      hata = o.optString("hata")
+                      dosya = o.optString("dosya")
+                      bitti = o.optBoolean("bitti")
+                  }
+              }
+          }
+
+          object Isler {
+              interface Dinleyici { fun degisti() }
+
+              private val m = ConcurrentHashMap<String, Is>()
+              private val din = CopyOnWriteArrayList<Dinleyici>()
+              private val ui = Handler(Looper.getMainLooper())
+
+              fun ekle(x: Is) { m[x.id] = x; haber() }
+              fun al(id: String): Is? = m[id]
+              fun sil(id: String) { m.remove(id); haber() }
+              fun temizle() { m.clear(); haber() }
+              fun list(): List<Is> = m.values.sortedByDescending { it.id }
+              fun dinle(d: Dinleyici) { if (!din.contains(d)) din.add(d) }
+              fun birak(d: Dinleyici) { din.remove(d) }
+              fun haber() { ui.post { din.toList().forEach { it.degisti() } } }
+          }
+
+          object Depo {
+              private fun dosya(c: Context) = File(c.filesDir, "gecmis.json")
+
+              fun oku(c: Context): List<Is> {
+                  val f = dosya(c)
+                  if (!f.isFile) return emptyList()
+                  return try {
+                      val a = JSONArray(f.readText())
+                      (0 until a.length()).map { Is.coz(a.getJSONObject(it)) }
+                  } catch (t: Throwable) { emptyList() }
+              }
+
+              fun kaydet(c: Context, liste: List<Is>) {
+                  try {
+                      val a = JSONArray()
+                      liste.forEach { a.put(it.json()) }
+                      dosya(c).writeText(a.toString())
+                  } catch (t: Throwable) { }
+              }
+
+              fun ekle(c: Context, x: Is) {
+                  val l = oku(c).toMutableList()
+                  l.removeAll { it.id == x.id }
+                  l.add(0, x)
+                  kaydet(c, l.take(200))
+              }
+
+              fun sil(c: Context, id: String) {
+                  kaydet(c, oku(c).filter { it.id != id })
+              }
+          }
+
+          object Istek {
+              @Volatile var baglanti: String? = null
+          }
+
+          class PyProgress(
+              val f: (Double, Double, Double, Double, Int, String) -> Unit
+          ) {
+              fun onProgress(pct: Double, mb: Double, toplam: Double, hiz: Double, eta: Int, asama: String) {
+                  try { f(pct, mb, toplam, hiz, eta, asama) } catch (t: Throwable) { }
+              }
+          }
+          K1
+
+          cat > app/src/main/java/dev/viddown/Sniffer.kt <<'K2'
+          package dev.viddown
+
+          import android.net.Uri
+          import java.util.concurrent.ConcurrentHashMap
+
+          data class Cap(
+              val url: String,
+              val headers: Map<String, String>,
+              val host: String,
+              val path: String,
+              val sayfa: String = ""
+          ) {
+              val anahtar: String get() = host + "|" + path
+
+              val sesMi: Boolean
+                  get() = Regex("(aud|ses|audio|_a\\.|ac3|dub)", RegexOption.IGNORE_CASE).containsMatchIn(url)
+
+              val masterMi: Boolean
+                  get() = Regex("(master|manifest|index|playlist)", RegexOption.IGNORE_CASE).containsMatchIn(url) && !sesMi
+
+              val ad: String
+                  get() {
+                      val s = path.substringAfterLast("/").substringBefore("?")
+                      return if (s.isBlank()) host else s
+                  }
+          }
+
+          object Sniffer {
+              private val m = ConcurrentHashMap<String, Cap>()
+              private val tut = setOf(
+                  "referer", "origin", "user-agent", "cookie",
+                  "authorization", "x-requested-with", "accept", "accept-language"
+              )
+
+              fun medyaMi(url: String): Boolean {
+                  val u = url.lowercase()
+                  if (u.startsWith("data:") || u.startsWith("blob:")) return false
+                  if (u.contains(".m3u8") || u.contains(".mpd")) return true
+                  return Regex("/(hls|dash|text|stream|vod)/[^?]{1,160}\\.(txt|m3u|mpd|json)")
+                      .containsMatchIn(u)
+              }
+
+              fun add(url: String, headers: Map<String, String>, sayfa: String = "") {
+                  if (!medyaMi(url)) return
+                  val u = Uri.parse(url)
+                  val anahtar = (u.host ?: "?") + "|" + (u.path ?: "")
+                  val yeni = Cap(
+                      url,
+                      headers.filterKeys { it.lowercase() in tut },
+                      u.host ?: "?",
+                      u.path ?: "",
+                      sayfa
+                  )
+                  val eski = m[anahtar]
+                  if (eski == null) {
+                      m[anahtar] = yeni
+                  } else {
+                      val b = LinkedHashMap<String, String>()
+                      b.putAll(eski.headers)
+                      b.putAll(yeni.headers)
+                      m[anahtar] = yeni.copy(
+                          headers = b,
+                          sayfa = if (sayfa.isBlank()) eski.sayfa else sayfa
+                      )
+                  }
+                  if (m.size > 300) m.keys.firstOrNull()?.let { m.remove(it) }
+              }
+
+              fun list(): List<Cap> = m.values.toList()
+              fun sayi(): Int = m.size
+              fun sil(anahtar: String) { m.remove(anahtar) }
+              fun clear() = m.clear()
+          }
+          K2
+
+          cat > app/src/main/java/dev/viddown/Medya.kt <<'K3'
+          package dev.viddown
+
+          import android.content.ContentValues
+          import android.content.Context
+          import android.os.Build
+          import android.os.Environment
+          import android.provider.MediaStore
+          import java.io.File
+
+          object Medya {
+              fun yayinla(c: Context, f: File): String {
+                  if (Build.VERSION.SDK_INT < 29) return ""
+                  return try {
+                      val v = ContentValues().apply {
+                          put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
+                          put(MediaStore.MediaColumns.MIME_TYPE, mime(f.name))
+                          put(MediaStore.MediaColumns.RELATIVE_PATH,
+                              Environment.DIRECTORY_DOWNLOADS + "/Viddown")
+                          put(MediaStore.MediaColumns.IS_PENDING, 1)
+                      }
+                      val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)
+                          ?: return ""
+                      c.contentResolver.openOutputStream(uri)?.use { out ->
+                          f.inputStream().use { it.copyTo(out) }
+                      }
+                      v.clear()
+                      v.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                      c.contentResolver.update(uri, v, null, null)
+                      uri.toString()
+                  } catch (t: Throwable) { "" }
+              }
+
+              fun mime(ad: String): String = when (ad.substringAfterLast(".").lowercase()) {
+                  "mp4", "m4v" -> "video/mp4"
+                  "ts" -> "video/mp2t"
+                  "webm" -> "video/webm"
+                  "mkv" -> "video/x-matroska"
+                  "m4a", "aac" -> "audio/mp4"
+                  "mp3" -> "audio/mpeg"
+                  "opus", "ogg" -> "audio/ogg"
+                  else -> "application/octet-stream"
+              }
+          }
+          K3
+
+      - name: Arayuz yardimcilari
+        run: |
+          cat > app/src/main/java/dev/viddown/Arayuz.kt <<'K4'
+          package dev.viddown
+
+          import android.app.AlertDialog
+          import android.app.ProgressDialog
+          import android.content.Context
+          import android.content.Intent
+          import android.net.Uri
+          import android.widget.Toast
+          import androidx.core.content.FileProvider
+          import androidx.fragment.app.Fragment
+          import com.chaquo.python.Python
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.File
+
+          object Arayuz {
+
+              const val UA_MOBIL = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
+                  "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+              const val UA_MASAUSTU = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+              fun tost(c: Context, s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
+
+              fun py(ad: String, vararg a: Any?): JSONObject {
+                  val m = Python.getInstance().getModule("viddown_core")
+                  return JSONObject(m.callAttr(ad, *a).toString())
+              }
+
+              fun yukleniyor(c: Context, m: String): ProgressDialog =
+                  ProgressDialog(c).apply { setMessage(m); setCancelable(false); show() }
+
+              fun hata(c: Context, baslik: String, mesaj: String) {
+                  AlertDialog.Builder(c)
+                      .setTitle(baslik)
+                      .setMessage(mesaj.take(900))
+                      .setPositiveButton("Tamam", null)
+                      .show()
+              }
+
+              fun meta(x: Is): String {
+                  if (x.hata.isNotBlank()) return "Hata: " + x.hata.take(140)
+                  val s = StringBuilder()
+                  if (x.toplam > 0) s.append(String.format("%.1f/%.0f MB", x.mb, x.toplam))
+                  else if (x.mb > 0) s.append(String.format("%.1f MB", x.mb))
+                  if (x.hiz > 0) {
+                      if (s.isNotEmpty()) s.append(" · ")
+                      s.append(String.format("%.2f MB/s", x.hiz))
+                  }
+                  if (x.eta > 0) {
+                      if (s.isNotEmpty()) s.append(" · ")
+                      s.append(x.eta).append(" sn")
+                  }
+                  if (s.isEmpty()) s.append(x.asama)
+                  if (x.bitti && x.hata.isBlank()) s.append(" · Tamamlandı")
+                  return s.toString()
+              }
+
+              fun dosyaAc(c: Context, yol: String) {
+                  if (yol.isBlank()) { tost(c, "Dosya yok"); return }
+                  try {
+                      val uri = if (yol.startsWith("content://")) Uri.parse(yol)
+                      else FileProvider.getUriForFile(c, c.packageName + ".fd", File(yol))
+                      c.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                          setDataAndType(uri, Medya.mime(yol))
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                      })
+                  } catch (t: Throwable) {
+                      tost(c, "Açılamadı: " + (t.message ?: ""))
+                  }
+              }
+
+              fun kaliteSec(f: Fragment, info: JSONObject, sec: (JSONObject, String?) -> Unit) {
+                  val c = f.requireContext()
+                  val dizi = info.optJSONArray("secenekler") ?: JSONArray()
+                  if (dizi.length() == 0) { hata(c, "Kalite", "Seçenek bulunamadı."); return }
+
+                  val adlar = ArrayList<String>()
+                  for (i in 0 until dizi.length()) {
+                      val o = dizi.getJSONObject(i)
+                      val s = StringBuilder(o.optString("etiket", "?"))
+                      if (o.optString("hiz").isNotBlank()) s.append(" · ").append(o.optString("hiz"))
+                      if (!o.isNull("mb")) s.append(" · ~").append(o.optDouble("mb").toInt()).append(" MB")
+                      val ses = o.optString("ses")
+                      if (ses == "ayri") s.append(" · ses ayrı")
+                      else if (ses == "yok") s.append(" · SES YOK")
+                      adlar.add(s.toString())
+                  }
+
+                  AlertDialog.Builder(c)
+                      .setTitle(info.optString("baslik", "Kalite"))
+                      .setItems(adlar.toTypedArray()) { _, i ->
+                          sesSor(f, info, dizi.getJSONObject(i), sec)
+                      }
+                      .setNegativeButton("Vazgeç", null)
+                      .show()
+              }
+
+              private fun sesSor(f: Fragment, info: JSONObject, o: JSONObject, sec: (JSONObject, String?) -> Unit) {
+                  if (o.optString("ses") != "ayri") { sec(o, null); return }
+                  val grup = o.optString("ses_grup")
+                  val gs = info.optJSONArray("ses_gruplari") ?: JSONArray()
+                  var bulunan: JSONArray? = null
+                  for (i in 0 until gs.length()) {
+                      val g = gs.getJSONObject(i)
+                      if (g.optString("grup") == grup) bulunan = g.optJSONArray("diller")
+                  }
+                  val dl = bulunan
+                  if (dl == null || dl.length() == 0) { sec(o, null); return }
+
+                  val adlar = ArrayList<String>()
+                  val urls = ArrayList<String>()
+                  for (i in 0 until dl.length()) {
+                      val d = dl.getJSONObject(i)
+                      adlar.add(d.optString("ad", d.optString("dil")))
+                      urls.add(d.optString("url"))
+                  }
+                  AlertDialog.Builder(f.requireContext())
+                      .setTitle("Ses dili")
+                      .setItems(adlar.toTypedArray()) { _, i -> sec(o, urls[i]) }
+                      .setNegativeButton("Sessiz indir") { _, _ -> sec(o, null) }
+                      .show()
+              }
+
+              fun iseVer(f: Fragment, c: Cap?, info: JSONObject, o: JSONObject, ses: String?) {
+                  val c2 = f.requireContext()
+                  val etiket = o.optString("etiket")
+                  val onerilen = (info.optString("baslik", "video").substringBeforeLast(".")
+                      .ifBlank { "video" }) + if (etiket.isNotBlank()) " " + etiket else ""
+
+                  val g = android.widget.EditText(c2).apply {
+                      setText(onerilen)
+                      setSelectAllOnFocus(true)
+                      textSize = 14f
+                  }
+
+                  AlertDialog.Builder(c2)
+                      .setTitle("Dosya adı")
+                      .setView(g)
+                      .setPositiveButton("İndir") { _, _ ->
+                          val bas = JSONObject()
+                          c?.headers?.forEach { (k, v) -> bas.put(k, v) }
+                          if (!bas.has("Referer") && c?.sayfa.isNullOrBlank() == false) {
+                              bas.put("Referer", c?.sayfa)
+                          }
+
+                          val job = JSONObject().apply {
+                              put("kind", if (info.optString("tur") == "hls") "hls" else "yt")
+                              put("url", o.optString("url"))
+                              put("audio", ses ?: "")
+                              put("headers", bas.toString())
+                              put("ad", g.text.toString().ifBlank { "video" })
+                              put("kalite", etiket)
+                              put("kapak", info.optString("kapak"))
+                          }
+                          DownloadService.ekle(c2, job)
+                          tost(c2, "Kuyruğa eklendi")
+                      }
+                      .setNegativeButton("Vazgeç", null)
+                      .show()
+              }
+          }
+          K4
+
+      - name: Servis
+        run: |
+          cat > app/src/main/java/dev/viddown/DownloadService.kt <<'K5'
+          package dev.viddown
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.os.Build
+          import android.os.IBinder
+          import androidx.core.app.NotificationCompat
+          import com.chaquo.python.Python
+          import org.json.JSONObject
+          import java.io.File
+
+          class DownloadService : Service() {
+
+              companion object {
+                  private const val KANAL = "indirmeler"
+                  private const val BILDIRIM = 101
+                  @Volatile private var calisiyor = false
+                  private val kuyruk = ArrayDeque<String>()
+                  private val kilit = Any()
+
+                  fun ekle(c: Context, job: JSONObject) {
+                      synchronized(kilit) { kuyruk.addLast(job.toString()) }
+                      val i = Intent(c, DownloadService::class.java)
+                      if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i)
+                      else c.startService(i)
+                  }
+
+                  private fun cek(): String? = synchronized(kilit) {
+                      if (kuyruk.isEmpty()) null else kuyruk.removeFirst()
+                  }
+              }
+
+              private lateinit var nm: NotificationManager
+              private var sonT = 0L
+
+              override fun onCreate() {
+                  super.onCreate()
+                  nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val c = NotificationChannel(KANAL, "İndirmeler", NotificationManager.IMPORTANCE_LOW)
+                      c.setShowBadge(false)
+                      nm.createNotificationChannel(c)
+                  }
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  startForeground(BILDIRIM, bildirim("Hazırlanıyor", "", 0.0))
+                  if (!calisiyor) {
+                      calisiyor = true
+                      Thread { dongu() }.start()
+                  }
+                  return START_STICKY
+              }
+
+              private fun dongu() {
+                  try {
+                      while (true) {
+                          val ham = cek() ?: break
+                          isYap(ham)
+                      }
+                  } catch (t: Throwable) {
+                  } finally {
+                      calisiyor = false
+                      try {
+                          stopForeground(STOP_FOREGROUND_REMOVE)
+                          stopSelf()
+                      } catch (t: Throwable) { }
+                  }
+              }
+
+              private fun isYap(ham: String) {
+                  val j = try { JSONObject(ham) } catch (t: Throwable) { return }
+
+                  val islem = Is(
+                      id = "is" + System.nanoTime(),
+                      ad = j.optString("ad", "video"),
+                      url = j.optString("url"),
+                      tur = j.optString("kind"),
+                      kalite = j.optString("kalite"),
+                      resim = j.optString("kapak")
+                  )
+                  Isler.ekle(islem)
+                  bildirGuncelle("İndiriliyor", islem.ad, 0.0)
+
+                  val klasor = File(getExternalFilesDir("Download") ?: filesDir, "").apply { mkdirs() }
+                  val ff = File(applicationInfo.nativeLibraryDir, "libffmpeg.so")
+                  var hata = ""
+                  var yerel = ""
+
+                  try {
+                      val mod = Python.getInstance().getModule("viddown_core")
+                      val prog = PyProgress { pct, mb, top, hiz, eta, asama ->
+                          islem.pct = pct
+                          islem.mb = mb
+                          islem.toplam = top
+                          islem.hiz = hiz
+                          islem.eta = eta
+                          if (asama.isNotBlank()) islem.asama = asama
+                          val t = System.currentTimeMillis()
+                          if (t - sonT > 700) {
+                              sonT = t
+                              bildirGuncelle(islem.asama, islem.ad, pct)
+                              Isler.haber()
+                          }
+                      }
+                      val r = JSONObject(
+                          mod.callAttr(
+                              "download",
+                              ham,
+                              klasor.absolutePath,
+                              if (ff.isFile) ff.absolutePath else "",
+                              prog
+                          ).toString()
+                      )
+                      if (r.has("hata")) hata = r.optString("hata") else yerel = r.optString("dosya")
+                  } catch (t: Throwable) {
+                      hata = (t.javaClass.simpleName ?: "Hata") + ": " + (t.message ?: "")
+                  }
+
+                  if (hata.isBlank() && yerel.isNotBlank()) {
+                      val f = File(yerel)
+                      val yayin = Medya.yayinla(this, f)
+                      islem.dosya = if (yayin.isNotBlank()) yayin else f.absolutePath
+                      islem.pct = 100.0
+                      islem.asama = "Tamamlandı"
+                      islem.bitti = true
+                      islem.hata = ""
+                      Depo.ekle(this, islem)
+                      bildirGuncelle("Tamamlandı", islem.ad, 100.0, bitti = true)
+                  } else {
+                      islem.hata = if (hata.isBlank()) "Dosya oluşmadı" else ipucu(hata)
+                      islem.asama = "Hata"
+                      islem.bitti = true
+                      Depo.ekle(this, islem)
+                      bildirGuncelle("İndirme başarısız", islem.ad, 0.0, bitti = true)
+                  }
+                  Isler.haber()
+              }
+
+              private fun ipucu(h: String): String {
+                  val a = h.lowercase()
+                  return h + when {
+                      a.contains("bot") || a.contains("sign in") ->
+                          "\n\nİpucu: Ayarlar → Çerez bölümüne cookies.txt içeriğini ekle."
+                      a.contains("ffmpeg") ->
+                          "\n\nİpucu: Bu akışta ses ayrı geliyor; ffmpeg ikilisi gerekiyor."
+                      a.contains("403") ->
+                          "\n\nİpucu: Akış süresi dolmuş olabilir. Sayfayı yenileyip tekrar dene."
+                      a.contains("drm") ->
+                          "\n\nİpucu: DRM korumalı içerik indirilemez."
+                      else -> ""
+                  }
+              }
+
+              private fun bildirim(baslik: String, metin: String, pct: Double): Notification {
+                  val ni = PendingIntent.getActivity(
+                      this, 0,
+                      packageManager.getLaunchIntentForPackage(packageName),
+                      PendingIntent.FLAG_IMMUTABLE
+                  )
+                  return NotificationCompat.Builder(this, KANAL)
+                      .setSmallIcon(android.R.drawable.stat_sys_download)
+                      .setContentTitle(baslik)
+                      .setContentText(metin)
+                      .setContentIntent(ni)
+                      .setOnlyAlertOnce(true)
+                      .setOngoing(true)
+                      .setProgress(100, pct.toInt().coerceIn(0, 100), false)
+                      .build()
+              }
+
+              private fun bildirGuncelle(baslik: String, metin: String, pct: Double, bitti: Boolean = false) {
+                  try {
+                      if (bitti) {
+                          nm.notify(BILDIRIM + 1, NotificationCompat.Builder(this, KANAL)
+                              .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                              .setContentTitle(baslik)
+                              .setContentText(metin)
+                              .setAutoCancel(true)
+                              .build())
+                      } else {
+                          nm.notify(BILDIRIM, bildirim(baslik, metin, pct))
+                      }
+                  } catch (t: Throwable) { }
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+          }
+          K5
+
+      - name: Ekranlar
+        run: |
+          cat > app/src/main/java/dev/viddown/MainActivity.kt <<'K6'
+          package dev.viddown
+
+          import android.Manifest
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.os.Build
+          import android.os.Bundle
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.fragment.app.Fragment
+          import com.google.android.material.bottomnavigation.BottomNavigationView
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var altbar: BottomNavigationView
+
+              override fun onCreate(s: Bundle?) {
+                  super.onCreate(s)
+                  setContentView(R.layout.activity_main)
+                  altbar = findViewById(R.id.altbar)
+
+                  altbar.setOnItemSelectedListener { m ->
+                      goster(m.itemId)
+                      true
+                  }
+                  if (s == null) altbar.selectedItemId = R.id.nav_indirmeler
+
+                  if (Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                  ) {
+                      requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+                  }
+
+                  if (s == null) paylasim(intent)
+              }
+
+              override fun onNewIntent(i: Intent) {
+                  super.onNewIntent(i)
+                  paylasim(i)
+              }
+
+              private fun paylasim(i: Intent?) {
+                  if (i?.action != Intent.ACTION_SEND) return
+                  val metin = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
+                  val u = Regex("https?://[^\\s\"']+").find(metin)?.value ?: return
+                  Istek.baglanti = u
+                  altbar.selectedItemId = R.id.nav_indirmeler
+                  (supportFragmentManager.findFragmentById(R.id.kap) as? IndirmelerFragment)?.baglantiAl()
+              }
+
+              private fun goster(id: Int) {
+                  val f: Fragment = when (id) {
+                      R.id.nav_tarayici -> TarayiciFragment()
+                      R.id.nav_gecmis -> GecmisFragment()
+                      R.id.nav_ayarlar -> AyarlarFragment()
+                      else -> IndirmelerFragment()
+                  }
+                  supportFragmentManager.beginTransaction()
+                      .replace(R.id.kap, f)
+                      .commitAllowingStateLoss()
+              }
+
+              @Deprecated("Deprecated in Java")
+              override fun onBackPressed() {
+                  val f = supportFragmentManager.findFragmentById(R.id.kap)
+                  if (f is TarayiciFragment && f.geri()) return
+                  if (altbar.selectedItemId != R.id.nav_indirmeler) {
+                      altbar.selectedItemId = R.id.nav_indirmeler
+                      return
+                  }
+                  @Suppress("DEPRECATION")
+                  super.onBackPressed()
+              }
+          }
+          K6
+
+          cat > app/src/main/java/dev/viddown/IndirmeAdapter.kt <<'K7'
+          package dev.viddown
+
+          import android.view.LayoutInflater
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.ImageView
+          import android.widget.TextView
+          import androidx.recyclerview.widget.RecyclerView
+          import coil.load
+          import com.google.android.material.progressindicator.LinearProgressIndicator
+
+          class IndirmeAdapter(
+              private val tikla: (Is) -> Unit,
+              private val uzun: (Is) -> Unit
+          ) : RecyclerView.Adapter<IndirmeAdapter.H>() {
+
+              private var veri: List<Is> = emptyList()
+
+              fun guncelle(y: List<Is>) {
+                  veri = y
+                  notifyDataSetChanged()
+              }
+
+              override fun getItemCount(): Int = veri.size
+
+              override fun onCreateViewHolder(p: ViewGroup, t: Int): H =
+                  H(LayoutInflater.from(p.context).inflate(R.layout.item_indirme, p, false))
+
+              override fun onBindViewHolder(h: H, pos: Int) {
+                  val x = veri[pos]
+                  h.baslik.text = x.ad
+                  h.alt.text = Arayuz.meta(x)
+                  h.ilerleme.progress = x.pct.toInt().coerceIn(0, 100)
+                  h.ilerleme.visibility = if (x.bitti) View.GONE else View.VISIBLE
+
+                  if (x.resim.isNotBlank()) {
+                      h.resim.load(x.resim)
+                  } else {
+                      h.resim.setImageResource(android.R.drawable.ic_media_play)
+                  }
+
+                  h.kok.setOnClickListener { tikla(x) }
+                  h.kok.setOnLongClickListener { uzun(x); true }
+              }
+
+              class H(v: View) : RecyclerView.ViewHolder(v) {
+                  val kok: View = v
+                  val baslik: TextView = v.findViewById(R.id.baslik)
+                  val alt: TextView = v.findViewById(R.id.alt)
+                  val ilerleme: LinearProgressIndicator = v.findViewById(R.id.ilerleme)
+                  val resim: ImageView = v.findViewById(R.id.resim)
+              }
+          }
+          K7
+
+          cat > app/src/main/java/dev/viddown/IndirmelerFragment.kt <<'K8'
+          package dev.viddown
+
+          import android.app.AlertDialog
+          import android.os.Bundle
+          import android.view.View
+          import android.widget.EditText
+          import android.widget.TextView
+          import androidx.fragment.app.Fragment
+          import androidx.recyclerview.widget.LinearLayoutManager
+          import androidx.recyclerview.widget.RecyclerView
+          import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+          import org.json.JSONObject
+
+          class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
+
+              private lateinit var adapter: IndirmeAdapter
+              private lateinit var liste: RecyclerView
+              private lateinit var bos: TextView
+
+              private val dinleyici = object : Isler.Dinleyici {
+                  override fun degisti() = yenile()
+              }
+
+              override fun onViewCreated(v: View, s: Bundle?) {
+                  liste = v.findViewById(R.id.liste)
+                  bos = v.findViewById(R.id.bos)
+                  adapter = IndirmeAdapter(
+                      { x ->
+                          if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
+                          else Arayuz.tost(requireContext(), x.asama)
+                      },
+                      { x -> silSor(x) }
+                  )
+                  liste.layoutManager = LinearLayoutManager(requireContext())
+                  liste.adapter = adapter
+                  v.findViewById<ExtendedFloatingActionButton>(R.id.ekle)
+                      .setOnClickListener { baglantiSor() }
+
+                  Isler.dinle(dinleyici)
+                  yenile()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  Isler.dinle(dinleyici)
+                  yenile()
+                  baglantiAl()
+              }
+
+              override fun onStop() {
+                  Isler.birak(dinleyici)
+                  super.onStop()
+              }
+
+              private fun yenile() {
+                  val l = Isler.list()
+                  adapter.guncelle(l)
+                  bos.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
+              }
+
+              fun baglantiAl() {
+                  val u = Istek.baglanti ?: return
+                  Istek.baglanti = null
+                  if (!isAdded) return
+                  analiz(u)
+              }
+
+              private fun baglantiSor() {
+                  val c = requireContext()
+                  val g = EditText(c).apply {
+                      hint = "https://..."
+                      textSize = 14f
+                      setSingleLine()
+                  }
+                  AlertDialog.Builder(c)
+                      .setTitle("Bağlantıdan indir")
+                      .setView(g)
+                      .setPositiveButton("Analiz et") { _, _ ->
+                          val u = g.text.toString().trim()
+                          if (u.startsWith("http")) analiz(u)
+                          else Arayuz.tost(c, "Geçerli bir adres gir")
+                      }
+                      .setNegativeButton("Vazgeç", null)
+                      .show()
+              }
+
+              private fun analiz(link: String) {
+                  val act = activity ?: return
+                  val ctx = requireContext().applicationContext
+                  val pd = Arayuz.yukleniyor(requireContext(), "Analiz ediliyor...")
+
+                  Thread {
+                      val r = try {
+                          Arayuz.py("ytdlp_info", link, "{}", ctx.filesDir.absolutePath)
+                      } catch (t: Throwable) {
+                          JSONObject().put("hata", (t.message ?: t.javaClass.simpleName ?: "hata"))
+                      }
+                      act.runOnUiThread {
+                          pd.dismiss()
+                          if (!isAdded) return@runOnUiThread
+                          if (r.has("hata")) {
+                              Arayuz.hata(requireContext(), "Çözülemedi", r.optString("hata"))
+                          } else {
+                              Arayuz.kaliteSec(this, r) { sec, ses -> Arayuz.iseVer(this, null, r, sec, ses) }
+                          }
+                      }
+                  }.start()
+              }
+
+              private fun silSor(x: Is) {
+                  AlertDialog.Builder(requireContext())
+                      .setTitle(x.ad)
+                      .setMessage("Listeden kaldırılsın mı?")
+                      .setPositiveButton("Kaldır") { _, _ ->
+                          Isler.sil(x.id)
+                          Depo.sil(requireContext(), x.id)
+                      }
+                      .setNegativeButton("Vazgeç", null)
+                      .show()
+              }
+          }
+          K8
+
+          cat > app/src/main/java/dev/viddown/GecmisFragment.kt <<'K9'
+          package dev.viddown
+
+          import android.app.AlertDialog
+          import android.os.Bundle
+          import android.view.View
+          import android.widget.TextView
+          import androidx.fragment.app.Fragment
+          import androidx.recyclerview.widget.LinearLayoutManager
+          import androidx.recyclerview.widget.RecyclerView
+
+          class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
+
+              private lateinit var adapter: IndirmeAdapter
+              private lateinit var liste: RecyclerView
+              private lateinit var bos: TextView
+
+              override fun onViewCreated(v: View, s: Bundle?) {
+                  liste = v.findViewById(R.id.liste)
+                  bos = v.findViewById(R.id.bos)
+                  adapter = IndirmeAdapter(
+                      { x -> if (x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya) },
+                      { x -> silSor(x) }
+                  )
+                  liste.layoutManager = LinearLayoutManager(requireContext())
+                  liste.adapter = adapter
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  val l = Depo.oku(requireContext())
+                  adapter.guncelle(l)
+                  bos.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
+              }
+
+              private fun silSor(x: Is) {
+                  AlertDialog.Builder(requireContext())
+                      .setTitle(x.ad)
+                      .setMessage("Geçmişten silinsin mi?")
+                      .setPositiveButton("Sil") { _, _ ->
+                          Depo.sil(requireContext(), x.id)
+                          onResume()
+                      }
+                      .setNegativeButton("Vazgeç", null)
+                      .show()
+              }
+          }
+          K9
+
+          cat > app/src/main/java/dev/viddown/AyarlarFragment.kt <<'K10'
+          package dev.viddown
+
+          import android.content.Intent
+          import android.os.Bundle
+          import android.view.View
+          import android.widget.EditText
+          import android.widget.TextView
+          import androidx.core.content.FileProvider
+          import androidx.fragment.app.Fragment
+          import java.io.File
+
+          class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
+
+              override fun onViewCreated(v: View, s: Bundle?) {
+                  val ctx = requireContext()
+                  val cerez = v.findViewById<EditText>(R.id.cerez)
+                  val cf = File(ctx.filesDir, "cookies.txt")
+                  if (cf.isFile) cerez.setText(cf.readText())
+
+                  v.findViewById<View>(R.id.cerezKaydet).setOnClickListener {
+                      val t = cerez.text.toString()
+                      try {
+                          cf.writeText(t)
+                          cf.setReadable(false, false)
+                          cf.setReadable(true, true)
+                          Arayuz.tost(ctx, "Çerez kaydedildi (" + t.length + " bayt)")
+                      } catch (e: Throwable) {
+                          Arayuz.tost(ctx, "Yazılamadı: " + (e.message ?: ""))
+                      }
+                  }
+
+                  v.findViewById<View>(R.id.klasor).setOnClickListener {
+                      val d = File(ctx.getExternalFilesDir("Download") ?: ctx.filesDir, "").apply { mkdirs() }
+                      try {
+                          val u = FileProvider.getUriForFile(ctx, ctx.packageName + ".fd", d)
+                          startActivity(Intent(Intent.ACTION_VIEW).apply {
+                              setDataAndType(u, "resource/folder")
+                              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                          })
+                      } catch (e: Throwable) {
+                          Arayuz.tost(ctx, d.absolutePath)
+                      }
+                  }
+
+                  val var_mi = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so").isFile
+                  v.findViewById<TextView>(R.id.hakkinda).text =
+                      "viddown 4.1\n\n" +
+                      "Aktarım: /Android/data/dev.viddown/files/Download\n" +
+                      "Tamamlananlar ayrıca Downloads/Viddown klasörüne kopyalanır.\n\n" +
+                      "ffmpeg: " + (if (var_mi) "var" else "yok (sesi ayrı HLS akışları birleştirilemez)")
+              }
+          }
+          K10
+
+      - name: Tarayici ekrani
+        run: |
+          cat > app/src/main/java/dev/viddown/TarayiciFragment.kt <<'T1'
+          package dev.viddown
+
+          import android.annotation.SuppressLint
+          import android.app.AlertDialog
+          import android.content.Intent
+          import android.os.Bundle
+          import android.view.View
+          import android.webkit.JavascriptInterface
+          import android.webkit.WebResourceRequest
+          import android.webkit.WebResourceResponse
+          import android.webkit.WebSettings
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.widget.EditText
+          import androidx.fragment.app.Fragment
+          import com.google.android.material.button.MaterialButton
+          import org.json.JSONObject
+
+          class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
+
+              private lateinit var web: WebView
+              private lateinit var adres: EditText
+              private lateinit var akis: MaterialButton
+              private var masaustu = false
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onViewCreated(v: View, s: Bundle?) {
+                  adres = v.findViewById(R.id.adres)
+                  akis = v.findViewById(R.id.akis)
+                  web = v.findViewById(R.id.web)
+
+                  v.findViewById<View>(R.id.git).setOnClickListener { yukle(adres.text.toString()) }
+                  akis.setOnClickListener { akisPencere() }
+
+                  with(web.settings) {
+                      javaScriptEnabled = true
+                      domStorageEnabled = true
+                      databaseEnabled = true
+                      mediaPlaybackRequiresUserGesture = false
+                      mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                      userAgentString = if (masaustu) Arayuz.UA_MASAUSTU else Arayuz.UA_MOBIL
+                  }
+                  web.addJavascriptInterface(Kopru(), "VD")
+                  web.setBackgroundColor(0xFF0B120F.toInt())
+
+                  web.webViewClient = object : WebViewClient() {
+                      override fun shouldInterceptRequest(
+                          v: WebView, r: WebResourceRequest
+                      ): WebResourceResponse? {
+                          Sniffer.add(r.url.toString(), r.requestHeaders ?: emptyMap(), v.url ?: "")
+                          return null
+                      }
+
+                      override fun onPageFinished(v: WebView, u: String?) {
+                          if (u != null && u.isNotBlank()) adres.setText(u)
+                          v.evaluateJavascript(JS_KANCA, null)
+                          sayac()
+                      }
+
+                      override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                          val u = r.url.toString()
+                          if (u.startsWith("http")) return false
+                          try { startActivity(Intent(Intent.ACTION_VIEW, r.url)) } catch (t: Throwable) { }
+                          return true
+                      }
+                  }
+
+                  web.loadUrl("https://www.google.com")
+              }
+
+              private fun yukle(g: String) {
+                  var s = g.trim()
+                  if (s.isEmpty()) return
+                  if (!s.contains(".") || s.contains(" ")) {
+                      s = "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(s, "UTF-8")
+                  } else if (!s.startsWith("http")) {
+                      s = "https://" + s
+                  }
+                  web.loadUrl(s)
+              }
+
+              fun geri(): Boolean {
+                  if (this::web.isInitialized && web.canGoBack()) {
+                      web.goBack()
+                      return true
+                  }
+                  return false
+              }
+
+              private fun sayac() {
+                  if (this::akis.isInitialized) akis.text = "Akışlar (" + Sniffer.sayi() + ")"
+              }
+
+              private inner class Kopru {
+                  @JavascriptInterface
+                  fun url(u: String, sayfa: String) {
+                      if (!Sniffer.medyaMi(u)) return
+                      activity?.runOnUiThread {
+                          Sniffer.add(u, emptyMap(), sayfa)
+                          sayac()
+                      }
+                  }
+              }
+
+              private fun akisPencere() {
+                  val cs = Sniffer.list()
+                  if (cs.isEmpty()) {
+                      Arayuz.tost(requireContext(), "Akış yok. Videoyu oynat, 10 sn bekle.")
+                      return
+                  }
+                  val adlar = cs.map { it.host + "  ·  " + it.ad.take(40) }.toTypedArray()
+                  AlertDialog.Builder(requireContext())
+                      .setTitle("Yakalanan akışlar (" + cs.size + ")")
+                      .setItems(adlar) { _, i -> coz(cs[i]) }
+                      .setNeutralButton("Temizle") { _, _ -> Sniffer.clear(); sayac() }
+                      .show()
+              }
+
+              private fun coz(c: Cap) {
+                  val act = activity ?: return
+                  val ctx = requireContext().applicationContext
+                  val pd = Arayuz.yukleniyor(requireContext(), "Çözülüyor...")
+
+                  Thread {
+                      val bas = JSONObject()
+                      c.headers.forEach { (k, x) -> bas.put(k, x) }
+                      if (!bas.has("Referer") && c.sayfa.isNotBlank()) bas.put("Referer", c.sayfa)
+
+                      var r = try {
+                          Arayuz.py("hls_info", c.url, bas.toString(), ctx.filesDir.absolutePath)
+                      } catch (t: Throwable) {
+                          JSONObject().put("hata", t.message ?: "hls hatası")
+                      }
+                      if (r.has("hata")) {
+                          r = try {
+                              Arayuz.py("ytdlp_info", c.url, bas.toString(), ctx.filesDir.absolutePath)
+                          } catch (t: Throwable) {
+                              JSONObject().put("hata", t.message ?: "hata")
+                          }
+                      }
+                      val son = r
+
+                      act.runOnUiThread {
+                          pd.dismiss()
+                          if (!isAdded) return@runOnUiThread
+                          if (son.has("hata")) {
+                              Arayuz.hata(requireContext(), "Çözülemedi", son.optString("hata"))
+                          } else {
+                              Arayuz.kaliteSec(this, son) { sec, ses -> Arayuz.iseVer(this, c, son, sec, ses) }
+                          }
+                      }
+                  }.start()
+              }
+
+              companion object {
+                  const val JS_KANCA = """
+                  (function(){
+                    if(window.__vd) return; window.__vd = 1;
+                    function r(u){ if(!u) return; try{ VD.url(String(u), location.href); }catch(e){} }
+                    try{ var o = XMLHttpRequest.prototype.open;
+                         XMLHttpRequest.prototype.open = function(m,u){ r(u); return o.apply(this, arguments); }; }catch(e){}
+                    try{ var f = window.fetch;
+                         window.fetch = function(i){ try{ r(typeof i==='string'?i:(i&&i.url)?i.url:''); }catch(e){} return f.apply(this, arguments); }; }catch(e){}
+                    try{ new PerformanceObserver(function(l){ l.getEntries().forEach(function(e){ r(e.name); }); }).observe({entryTypes:['resource']}); }catch(e){}
+                    setInterval(function(){ try{ performance.getEntriesByType('resource').forEach(function(e){ r(e.name); }); }catch(e){} }, 2000);
+                  })();
+                  """
+              }
+          }
+          T1
+
+      - name: Cekirdek yamasi (kapak resmi)
+        run: |
+          perl -0pi -e 's{\{"tur": "yt", "baslik": info\.get\("title"\)}{{"tur": "yt", "kapak": info.get("thumbnail"), "baslik": info.get("title")}' app/src/main/python/viddown_core.py
+          echo "kapak alani: $(grep -c 'kapak' app/src/main/python/viddown_core.py)"
+
+      - name: Kalici build workflow'u
+        run: |
+          cat > .github/workflows/apk.yml <<'W1'
+          name: apk
+          on:
+            push:
+              branches: [ main ]
+            workflow_dispatch:
+
+          jobs:
+            build:
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout@v4
+                - uses: actions/setup-java@v4
+                  with:
+                    distribution: temurin
+                    java-version: '17'
+                - uses: gradle/actions/setup-gradle@v4
+                  with:
+                    gradle-version: '8.7'
+                - name: Derle
+                  run: gradle assembleDebug --no-daemon --stacktrace
+                - uses: actions/upload-artifact@v4
+                  with:
+                    name: viddown-apk
+                    path: app/build/outputs/apk/debug/*.apk
+          W1
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Derle
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: viddown-apk
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Commit ve push
+        run: |
+          git config user.name "viddown-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "4.1: Material3 arayuz, servis, yerel kapak" || echo "degisiklik yok"
+          git push
