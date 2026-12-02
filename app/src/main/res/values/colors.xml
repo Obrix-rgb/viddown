@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="arkaplan">#0B120F</color>
+    <color name="kart">#14211A</color>
+    <color name="kart2">#101A14</color>
+    <color name="cizgi">#27392E</color>
+    <color name="fg">#E4F2E9</color>
+    <color name="soluk">#8FB39C</color>
+    <color name="vurgu">#4EA86A</color>
+    <color name="iyi">#6FD58C</color>
+    <color name="kotu">#E88A8A</color>
+    <color name="uyari">#E3C06A</color>
+</resources>

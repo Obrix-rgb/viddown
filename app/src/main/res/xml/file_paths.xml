@@ -2,4 +2,5 @@
 <paths>
     <external-files-path name="dl" path="Download/" />
     <files-path name="ic" path="." />
+    <cache-path name="cache" path="." />
 </paths>

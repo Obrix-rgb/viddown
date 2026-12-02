@@ -1,158 +1,211 @@
 package dev.viddown
 
-import android.app.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import androidx.core.app.NotificationCompat
-import androidx.core.content.FileProvider
 import com.chaquo.python.Python
 import org.json.JSONObject
 import java.io.File
-import kotlin.concurrent.thread
 
 class DownloadService : Service() {
 
-    private val kanal = "viddown"
-    private val ui = Handler(Looper.getMainLooper())
+    companion object {
+        private const val KANAL = "indirmeler"
+        private const val BILDIRIM = 101
+        @Volatile private var calisiyor = false
+        private val kuyruk = ArrayDeque<String>()
+        private val kilit = Any()
+
+        fun ekle(c: Context, job: JSONObject) {
+            synchronized(kilit) { kuyruk.addLast(job.toString()) }
+            val i = Intent(c, DownloadService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i)
+            else c.startService(i)
+        }
+
+        fun bekleyen(): Int = synchronized(kilit) { kuyruk.size }
+
+        private fun cek(): String? = synchronized(kilit) {
+            if (kuyruk.isEmpty()) null else kuyruk.removeFirst()
+        }
+    }
+
+    private lateinit var nm: NotificationManager
     private var sonT = 0L
 
     override fun onCreate() {
         super.onCreate()
+        nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val c = NotificationChannel(
-                kanal, "Indirmeler", NotificationManager.IMPORTANCE_LOW
-            )
+            val c = NotificationChannel(KANAL, "Indirmeler", NotificationManager.IMPORTANCE_LOW)
             c.setShowBadge(false)
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-                .createNotificationChannel(c)
+            nm.createNotificationChannel(c)
         }
     }
 
-    private fun metin(
-        pct: Double, hiz: Double, eta: Int, mb: Double, top: Double
-    ): String {
-        val s = StringBuilder()
-        s.append("%.1f%%".format(pct))
-        if (hiz > 0) s.append(" · %.2f MB/s".format(hiz))
-        if (eta > 0) s.append(" · %d sn".format(eta))
-        if (top > 0) s.append(" · %.0f/%.0f MB".format(mb, top))
-        return s.toString()
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Yol.kur(this)
+        startForeground(BILDIRIM, bildirim("Hazirlaniyor", "", 0.0))
+        if (!calisiyor) {
+            calisiyor = true
+            Thread { dongu() }.start()
+        }
+        return START_STICKY
     }
 
-    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
-        val job = i?.getStringExtra("job") ?: return START_NOT_STICKY
-        val ad = try {
-            JSONObject(job).optString("ad", "video")
-        } catch (e: Throwable) {
-            "video"
-        }
-        val is = Is("is" + System.currentTimeMillis(), ad)
-        Isler.ekle(is)
-        startForeground(1, bld("Hazirlaniyor", 0.0, ""))
-
-        val dl = File(getExternalFilesDir("Download") ?: filesDir, "")
-            .apply { mkdirs() }
-        val ff = File(applicationInfo.nativeLibraryDir, "libffmpeg.so")
-
-        thread {
-            var hata = ""
-            try {
-                val mod = Python.getInstance().getModule("viddown_core")
-                val prog = PyProgress { pct, mb, tot, hiz, eta, asama ->
-                    val t = System.currentTimeMillis()
-                    is.pct = pct
-                    is.mb = mb
-                    is.toplam = tot
-                    is.hiz = hiz
-                    is.eta = eta
-                    is.asama = if (asama.isBlank()) "Indiriliyor" else asama
-                    if (t - sonT > 500) {
-                        sonT = t
-                        val m = metin(pct, hiz, eta, mb, tot)
-                        ui.post { bildir(is.asama, pct, m) }
-                    }
+    private fun dongu() {
+        try {
+            while (true) {
+                val ham = cek() ?: break
+                try {
+                    isYap(ham)
+                } catch (t: Throwable) {
+                    // tek is bazinda hata, kuyruk devam eder
                 }
-                val r = JSONObject(
-                    mod.callAttr(
-                        "download", job, dl.absolutePath,
-                        if (ff.isFile) ff.absolutePath else "", prog
-                    ).toString()
-                )
-                if (r.has("hata")) hata = r.getString("hata")
-                else is.dosya = r.optString("dosya")
-            } catch (e: Throwable) {
-                hata = e.javaClass.simpleName + ": " + e.message
             }
-
-            is.hata = hata
-            is.bitti = true
-            if (hata.isBlank()) {
-                is.pct = 100.0
-                is.asama = "Tamam"
-            } else {
-                is.asama = "Hata"
-            }
-
-            ui.post {
-                val nm = getSystemService(NOTIFICATION_SERVICE)
-                    as NotificationManager
+        } catch (t: Throwable) {
+        } finally {
+            calisiyor = false
+            try {
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                nm.notify(
-                    2,
-                    if (hata.isBlank()) tamam(File(is.dosya))
-                    else NotificationCompat.Builder(this, kanal)
-                        .setSmallIcon(android.R.drawable.stat_sys_warning)
-                        .setContentTitle("Indirme basarisiz")
-                        .setContentText(hata.take(180))
-                        .setStyle(
-                            NotificationCompat.BigTextStyle()
-                                .bigText(hata.take(900))
-                        )
-                        .setAutoCancel(true)
-                        .build()
-                )
-            }
-            stopSelf()
+                stopSelf()
+            } catch (t: Throwable) { }
         }
-        return START_NOT_STICKY
     }
 
-    private fun tamam(f: File): Notification {
-        val uri = FileProvider.getUriForFile(this, packageName + ".fd", f)
-        val ac = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "video/*")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun isYap(ham: String) {
+        val j = try { JSONObject(ham) } catch (t: Throwable) { return }
+        val kapak = j.optString("kapak")
+
+        val islem = Is(
+            id = "i" + System.currentTimeMillis() + "-" + (0..999).random(),
+            ad = j.optString("ad", "video"),
+            url = j.optString("url"),
+            tur = j.optString("kind"),
+            kalite = j.optString("kalite"),
+            resim = if (kapak.startsWith("http")) kapak else ""
+        )
+        Isler.ekle(islem)
+        bildirGuncelle("Indiriliyor", islem.ad, 0.0)
+
+        val klasor = File(getExternalFilesDir("Download") ?: filesDir, "").apply { mkdirs() }
+        var hata = ""
+        var yerel = ""
+
+        try {
+            val mod = Python.getInstance().getModule("viddown_core")
+            try {
+                if (Yol.cerez.isNotBlank()) mod.callAttr("ayar", Yol.cerez)
+            } catch (t: Throwable) { }
+            val prog = PyProgress { pct, mb, top, hiz, eta, asama ->
+                islem.pct = pct
+                islem.mb = mb
+                islem.toplam = top
+                islem.hiz = hiz
+                islem.eta = eta
+                if (asama.isNotBlank()) islem.asama = asama
+                val t = System.currentTimeMillis()
+                if (t - sonT > 700) {
+                    sonT = t
+                    bildirGuncelle(islem.asama, islem.ad, pct)
+                    Isler.haber()
+                }
+            }
+            val r = JSONObject(
+                mod.callAttr(
+                    "download",
+                    ham,
+                    klasor.absolutePath,
+                    Yol.ffmpeg,
+                    prog
+                ).toString()
+            )
+            if (r.has("hata")) hata = r.optString("hata") else yerel = r.optString("dosya")
+        } catch (t: Throwable) {
+            hata = (t.javaClass.simpleName ?: "Hata") + ": " + (t.message ?: "")
         }
-        val pi = PendingIntent.getActivity(
-            this, 0, Intent.createChooser(ac, "Ac"),
+
+        if (hata.isBlank() && yerel.isNotBlank() && File(yerel).isFile) {
+            val f = File(yerel)
+            val yayin = Medya.yayinla(this, f)
+            islem.dosya = if (yayin.isNotBlank()) yayin else f.absolutePath
+            islem.pct = 100.0
+            islem.asama = "Tamamlandi"
+            islem.hata = ""
+            islem.bitti = true
+            Depo.ekle(this, islem)
+            bildirGuncelle("Tamamlandi: " + islem.ad, Arayuz.meta(islem), 100.0, bitti = true)
+        } else {
+            islem.hata = if (hata.isBlank()) "Dosya olusmadi" else ipucu(hata)
+            islem.asama = "Hata"
+            islem.bitti = true
+            Depo.ekle(this, islem)
+            bildirGuncelle("Indirme basarisiz: " + islem.ad, islem.hata.take(120), 0.0, bitti = true)
+        }
+        Isler.haber()
+    }
+
+    private fun ipucu(h: String): String {
+        val a = h.lowercase()
+        val ek = when {
+            a.contains("bot") || a.contains("sign in") || a.contains("cookies") ->
+                "\n\nIpucu: Ayarlar > Cerez bolumune cookies.txt icerigini ekle."
+            a.contains("ffmpeg") ->
+                "\n\nIpucu: Bu akista ses ayri geliyor; ffmpeg ikilisi gerekiyor."
+            a.contains("403") || a.contains("forbidden") ->
+                "\n\nIpucu: Akisin suresi dolmus olabilir. Sayfayi yenileyip tekrar dene."
+            a.contains("drm") ->
+                "\n\nIpucu: DRM korumali icerik indirilemez."
+            a.contains("nsupported url") || a.contains("no video") ->
+                "\n\nIpucu: Bu adres desteklenmiyor. Dogrudan video sayfasinin adresini dene."
+            else -> ""
+        }
+        return h + ek
+    }
+
+    private fun bildirim(baslik: String, metin: String, pct: Double): Notification {
+        val ni = PendingIntent.getActivity(
+            this, 0,
+            packageManager.getLaunchIntentForPackage(packageName),
             PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, kanal)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Indirme tamam")
-            .setContentText(f.name)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(f.name))
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-    }
-
-    private fun bld(b: String, pct: Double, m: String): Notification =
-        NotificationCompat.Builder(this, kanal)
+        return NotificationCompat.Builder(this, KANAL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(b)
-            .setContentText(m)
+            .setContentTitle(baslik)
+            .setContentText(metin)
+            .setContentIntent(ni)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setProgress(100, pct.toInt().coerceIn(0, 100), false)
             .build()
+    }
 
-    private fun bildir(b: String, pct: Double, m: String) {
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-            .notify(1, bld(b, pct, m))
+    private fun bildirGuncelle(
+        baslik: String, metin: String, pct: Double, bitti: Boolean = false
+    ) {
+        try {
+            if (bitti) {
+                nm.notify(
+                    BILDIRIM + 1,
+                    NotificationCompat.Builder(this, KANAL)
+                        .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                        .setContentTitle(baslik)
+                        .setContentText(metin)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(metin))
+                        .setAutoCancel(true)
+                        .build()
+                )
+            } else {
+                nm.notify(BILDIRIM, bildirim(baslik, metin, pct))
+            }
+        } catch (t: Throwable) { }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

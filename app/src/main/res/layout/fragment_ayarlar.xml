@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/arkaplan">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Çerez (Netscape)"
+            android:textColor="@color/fg"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="8dp"
+            android:text="YouTube 'bot değilsiniz' hatası için tarayıcıdan aldığın cookies.txt içeriğini yapıştır. Boş bırakıp kaydetmek çerezi siler."
+            android:textColor="@color/soluk"
+            android:textSize="11.5sp" />
+
+        <EditText
+            android:id="@+id/cerez"
+            android:layout_width="match_parent"
+            android:layout_height="150dp"
+            android:background="@drawable/kutu"
+            android:gravity="top|start"
+            android:hint="# Netscape HTTP Cookie File"
+            android:inputType="textMultiLine"
+            android:padding="10dp"
+            android:textColor="@color/fg"
+            android:textColorHint="@color/soluk"
+            android:textSize="11sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/cerezKaydet"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Çerezi kaydet"
+            app:backgroundTint="@color/vurgu" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/klasor"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="İndirme klasörünü aç"
+            android:textColor="@color/fg"
+            app:backgroundTint="@color/kart"
+            app:strokeColor="@color/cizgi"
+            app:strokeWidth="1dp" />
+
+        <TextView
+            android:id="@+id/hakkinda"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:lineSpacingExtra="3dp"
+            android:textColor="@color/soluk"
+            android:textSize="11.5sp" />
+    </LinearLayout>
+</ScrollView>

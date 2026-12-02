@@ -1,11 +1,15 @@
 name: apk
-
 on:
   push:
+    branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,12 +21,29 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.9'
 
       - name: Derle
-        run: gradle assembleDebug --no-daemon --stacktrace
+        id: derle
+        continue-on-error: true
+        run: gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build-log.txt
+
+      - name: Logu repoya yaz
+        if: steps.derle.outcome == 'failure'
+        run: |
+          git config user.name "viddown-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "build logu [skip ci]" || echo "degisiklik yok"
+          git push
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: viddown-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
+
+      - name: Sonucu bildir
+        if: steps.derle.outcome == 'failure'
+        run: exit 1

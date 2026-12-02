@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema.Viddown" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/vurgu</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">@color/kart</item>
+        <item name="colorSurfaceVariant">@color/kart2</item>
+        <item name="colorOnSurface">@color/fg</item>
+        <item name="colorOnSurfaceVariant">@color/soluk</item>
+        <item name="colorOutline">@color/cizgi</item>
+        <item name="android:colorBackground">@color/arkaplan</item>
+        <item name="android:statusBarColor">@color/arkaplan</item>
+        <item name="android:navigationBarColor">@color/kart</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

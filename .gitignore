@@ -6,6 +6,5 @@ local.properties
 __pycache__/
 cookies.txt
 *cookie*.txt
-*.log
 *.ts
 *.part

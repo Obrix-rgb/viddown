@@ -11,23 +11,25 @@ data class Cap(
     val sayfa: String = ""
 ) {
     val anahtar: String get() = host + "|" + path
-    val sesMi: Boolean get() =
-        Regex("(aud|ses|audio|_a\\.|ac3|dub)", RegexOption.IGNORE_CASE)
-            .containsMatchIn(url)
+
+    val sesMi: Boolean
+        get() = Regex("(aud|ses|audio|_a\\.|ac3|dub)", RegexOption.IGNORE_CASE).containsMatchIn(url)
+
     val masterMi: Boolean
-        get() = Regex("(master|manifest|index|playlist)", RegexOption.IGNORE_CASE)
-            .containsMatchIn(url) && !sesMi
-    val ad: String get() {
-        val s = path.substringAfterLast("/").substringBefore("?")
-        return if (s.isBlank()) host else s
-    }
+        get() = Regex("(master|manifest|index|playlist)", RegexOption.IGNORE_CASE).containsMatchIn(url) && !sesMi
+
+    val ad: String
+        get() {
+            val s = path.substringAfterLast("/").substringBefore("?")
+            return if (s.isBlank()) host else s
+        }
 }
 
 object Sniffer {
     private val m = ConcurrentHashMap<String, Cap>()
     private val tut = setOf(
-        "referer", "origin", "user-agent", "cookie", "authorization",
-        "x-requested-with", "accept", "accept-language"
+        "referer", "origin", "user-agent", "cookie",
+        "authorization", "x-requested-with", "accept", "accept-language"
     )
 
     fun medyaMi(url: String): Boolean {
@@ -45,7 +47,9 @@ object Sniffer {
         val yeni = Cap(
             url,
             headers.filterKeys { it.lowercase() in tut },
-            u.host ?: "?", u.path ?: "", sayfa
+            u.host ?: "?",
+            u.path ?: "",
+            sayfa
         )
         val eski = m[anahtar]
         if (eski == null) {
@@ -64,19 +68,6 @@ object Sniffer {
 
     fun list(): List<Cap> = m.values.toList()
     fun sayi(): Int = m.size
+    fun sil(anahtar: String) { m.remove(anahtar) }
     fun clear() = m.clear()
-}
-
-class PyProgress(
-    val f: (Double, Double, Double, Double, Int, String) -> Unit
-) {
-    fun onProgress(
-        pct: Double, mb: Double, total: Double,
-        hiz: Double, eta: Int, asama: String
-    ) {
-        try {
-            f(pct, mb, total, hiz, eta, asama)
-        } catch (_: Throwable) {
-        }
-    }
 }
