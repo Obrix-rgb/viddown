@@ -92,6 +92,20 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                 .show()
         }
 
+        val reklam = v.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.reklam)
+        val reklamSayi = v.findViewById<TextView>(R.id.reklamSayi)
+        reklam.isChecked = Engel.acik
+        fun reklamYenile() {
+            reklamSayi.text = if (Engel.acik)
+                "Acik · " + Engel.sayi() + " istek engellendi"
+            else "Kapali"
+        }
+        reklamYenile()
+        reklam.setOnCheckedChangeListener { _, acik ->
+            Tercih.reklamKaydet(ctx, acik)
+            reklamYenile()
+        }
+
         v.findViewById<View>(R.id.guncelleme).setOnClickListener {
             (activity as? MainActivity)?.guncellemeDenetleElle()
         }

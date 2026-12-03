@@ -69,6 +69,11 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
             private fun engelle(r: WebResourceRequest): WebResourceResponse? {
                 val u = r.url.toString()
+
+                // --- reklam / izleyici engelleme ---
+                if (Engel.engelleMi(u)) {
+                    return Engel.bosYanit()
+                }
                 val bas = (r.requestHeaders ?: emptyMap()).filterKeys { k ->
                     k.lowercase() != "accept-encoding"
                 }
@@ -97,16 +102,19 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             }
 
             override fun onPageStarted(v: WebView?, u: String?, f: android.graphics.Bitmap?) {
-                if (u != null && !u.startsWith("about:")) sayfaUrl = u
+                if (u != null && !u.startsWith("about:")) {
+                    adresDegisti(u)
+                }
                 v?.evaluateJavascript(JS_KANCA, null)
+                v?.evaluateJavascript(JS_ADRES, null)
             }
 
             override fun onPageFinished(v: WebView?, u: String?) {
                 if (u != null && u.isNotBlank() && !u.startsWith("about:")) {
-                    adres.setText(u)
-                    sayfaUrl = u
+                    adresDegisti(u)
                 }
                 v?.evaluateJavascript(JS_KANCA, null)
+                v?.evaluateJavascript(JS_ADRES, null)
                 sayac()
             }
 
@@ -223,6 +231,29 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         return false
     }
 
+    /**
+     * Adres degisti: adres cubugunu guncelle ve ESKI SAYFANIN akislarini temizle.
+     * Ayni sayfa icindeki hash/query degisiminde temizlemez.
+     */
+    private fun adresDegisti(yeni: String) {
+        if (yeni.startsWith("about:") || yeni.startsWith("chrome-error")) return
+        val eskiYol = yol(sayfaUrl)
+        val yeniYol = yol(yeni)
+        sayfaUrl = yeni
+        if (this::adres.isInitialized && adres.text.toString() != yeni) adres.setText(yeni)
+
+        if (eskiYol.isNotEmpty() && yeniYol.isNotEmpty() && eskiYol != yeniYol) {
+            // farkli sayfa: eski akislari at
+            Sniffer.clear()
+            taranan.clear()
+        }
+        sayac()
+    }
+
+    private fun yol(u: String): String = try {
+        android.net.Uri.parse(u).path ?: ""
+    } catch (t: Throwable) { "" }
+
     private fun sayac() {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             activity?.runOnUiThread { if (isAdded) sayac() }
@@ -291,6 +322,16 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     }
                     .setNegativeButton("Kapat", null)
                     .show()
+            }
+        }
+
+        /** SPA gezinmesi: history.pushState / replaceState / popstate. */
+        @JavascriptInterface
+        fun sayfaDegisti(yeniAdres: String) {
+            if (yeniAdres.isBlank()) return
+            // DIKKAT: bu metot WebView'un JS thread'inden gelir
+            activity?.runOnUiThread {
+                if (isAdded) adresDegisti(yeniAdres)
             }
         }
 
@@ -739,6 +780,38 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     }
 
     companion object {
+        /** SPA gezinmesini yakalar: pushState/replaceState/popstate/hashchange. */
+        const val JS_ADRES = """
+        (function(){
+          if(window.__vdAdres) return; window.__vdAdres = 1;
+          function bildir(){
+            try{
+              var u = location.href;
+              if(u && u !== window.__vdSon){
+                window.__vdSon = u;
+                VD.sayfaDegisti(u);
+              }
+            }catch(e){}
+          }
+          try{
+            var p = history.pushState;
+            history.pushState = function(){ var r = p.apply(this, arguments); bildir(); return r; };
+          }catch(e){}
+          try{
+            var q = history.replaceState;
+            history.replaceState = function(){ var r = q.apply(this, arguments); bildir(); return r; };
+          }catch(e){}
+          try{ window.addEventListener('popstate', bildir); }catch(e){}
+          try{ window.addEventListener('hashchange', bildir); }catch(e){}
+          try{
+            setInterval(function(){
+              if(window.top === window && location.href !== window.__vdSon) bildir();
+            }, 1200);
+          }catch(e){}
+          bildir();
+        })();
+        """
+
         const val JS_TARA = """
         (function(){
           var bul = [];
