@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import com.google.android.material.bottomnavigation.BottomNavigationView
@@ -47,6 +48,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (s == null) paylasim(intent)
+        if (s == null) cokmeSor()
+    }
+
+    /** Onceki oturumda cokme olduysa sebebini goster. */
+    private fun cokmeSor() {
+        val k = Kaza.oku(this)
+        if (k.isBlank()) return
+        AlertDialog.Builder(this)
+            .setTitle("Gecen sefer kapandi")
+            .setMessage("Uygulama beklenmedik sekilde kapanmis. Kayit:\n\n" + k.take(900))
+            .setPositiveButton("Paylas") { _, _ -> Arayuz.taniPaylas(this, "viddown cokme") }
+            .setNeutralButton("Sil") { _, _ -> Kaza.sil(this) }
+            .setNegativeButton("Kapat", null)
+            .show()
     }
 
     override fun onNewIntent(i: Intent) {
@@ -63,6 +78,17 @@ class MainActivity : AppCompatActivity() {
         altbar.selectedItemId = R.id.nav_indirmeler
         goster(R.id.nav_indirmeler)
         (supportFragmentManager.findFragmentByTag("ind") as? IndirmelerFragment)?.baglantiAl()
+    }
+
+    /** Tarayici sekmesini acar; Istek.sayfa doluysa o adresi yukler. */
+    fun tarayiciAc() {
+        altbar.selectedItemId = R.id.nav_tarayici
+        goster(R.id.nav_tarayici)
+        val u = Istek.sayfa
+        Istek.sayfa = null
+        if (u != null) {
+            (supportFragmentManager.findFragmentByTag("tar") as? TarayiciFragment)?.adresYukle(u)
+        }
     }
 
     private fun goster(id: Int) {

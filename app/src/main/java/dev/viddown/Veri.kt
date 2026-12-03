@@ -103,7 +103,10 @@ object Depo {
 }
 
 object Istek {
+    /** Paylasim/analizden gelen adres (indirmeler sekmesi isler). */
     @Volatile var baglanti: String? = null
+    /** Tarayicida acilacak sayfa. */
+    @Volatile var sayfa: String? = null
 }
 
 object Yol {
