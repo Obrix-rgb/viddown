@@ -377,12 +377,15 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0):
     hh = int(yukseklik or 0)
     if ff:
         o["ffmpeg_location"] = ffmpeg_bin
-        o["merge_output_format"] = "mp4"
-        if hh:
-            o["format"] = ("bestvideo[height<=%d]+bestaudio/best[height<=%d]/best"
-                           % (hh, hh))
-        else:
-            o["format"] = "bestvideo*+bestaudio/best"
+        # ffmpeg 3.3.2 opus/vp9'u mp4 konteynerine kopyalayamaz ("Stream #1:0 -> #0:1 (copy)").
+        # Once H.264 + AAC iste: dogrudan mp4 cikar. Yoksa mkv'ye dus (vp9/opus kabul eder).
+        o["merge_output_format"] = "mp4/mkv"
+        hh_s = ("[height<=%d]" % hh) if hh else ""
+        o["format"] = (
+            "bv*%s[vcodec^=avc1]+ba[acodec^=mp4a]/"
+            "b%s[ext=mp4]/"
+            "bv*%s+ba/b%s/b" % (hh_s, hh_s, hh_s, hh_s)
+        )
     else:
         # ffmpeg yok: tek dosyada sesi gomulu olan formati sec
         if hh:
@@ -616,6 +619,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         if not yol or not os.path.isfile(yol):
             raise RuntimeError("dosya olusmadi")
         hedef = os.path.join(outdir, ad + os.path.splitext(yol)[1])
+        # not: uzanti yt-dlp'nin urettigi gercek dosyadan alinir (mp4/mkv/webm)
         if os.path.abspath(yol) != os.path.abspath(hedef):
             if os.path.isfile(hedef):
                 os.remove(hedef)
