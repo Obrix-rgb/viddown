@@ -361,7 +361,8 @@ def _cerez_yolu(outdir):
     return None
 
 
-def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0):
+def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
+              mod="mp4"):
     ff = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
     o = {"quiet": True, "no_warnings": True, "noplaylist": True,
          "nocheckcertificate": True, "socket_timeout": 30, "retries": 3,
@@ -375,17 +376,32 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0):
         o["skip_download"] = True
         return o
     hh = int(yukseklik or 0)
+    mod = (mod or "mp4").lower()
+    if mod in ("m4a", "mp3") and ff:
+        # sadece ses
+        o["format"] = "ba[acodec^=mp4a]/ba/b"
+        o["postprocessors"] = [{
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "m4a" if mod == "m4a" else "mp3",
+            "preferredquality": "192",
+        }]
+        o["ffmpeg_location"] = ffmpeg_bin
+        return o
     if ff:
         o["ffmpeg_location"] = ffmpeg_bin
-        # ffmpeg 3.3.2 opus/vp9'u mp4 konteynerine kopyalayamaz ("Stream #1:0 -> #0:1 (copy)").
-        # Once H.264 + AAC iste: dogrudan mp4 cikar. Yoksa mkv'ye dus (vp9/opus kabul eder).
-        o["merge_output_format"] = "mp4/mkv"
         hh_s = ("[height<=%d]" % hh) if hh else ""
-        o["format"] = (
-            "bv*%s[vcodec^=avc1]+ba[acodec^=mp4a]/"
-            "b%s[ext=mp4]/"
-            "bv*%s+ba/b%s/b" % (hh_s, hh_s, hh_s, hh_s)
-        )
+        if mod == "mkv":
+            # mkv her kodegi kopyalar
+            o["merge_output_format"] = "mkv"
+            o["format"] = ("bv*%s+ba/b%s/b" % (hh_s, hh_s))
+        else:
+            # ffmpeg 3.3.2 opus/vp9'u mp4'e kopyalayamaz. Once H.264+AAC iste.
+            o["merge_output_format"] = "mp4/mkv"
+            o["format"] = (
+                "bv*%s[vcodec^=avc1]+ba[acodec^=mp4a]/"
+                "b%s[ext=mp4]/"
+                "bv*%s+ba/b%s/b" % (hh_s, hh_s, hh_s, hh_s)
+            )
     else:
         # ffmpeg yok: tek dosyada sesi gomulu olan formati sec
         if hh:
@@ -460,7 +476,7 @@ def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
                "secenekler": sec, "ses_gruplari": []})
 
 
-def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0):
+def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4"):
     """HLS'i dogrudan ffmpeg ile indirir: AES-128, ayri ses, alt yazi hepsi cozulur."""
     ua = h.get("User-Agent", UA)
     hdr = "".join("%s: %s\r\n" % (k, v) for k, v in h.items()
@@ -472,9 +488,20 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0):
     cmd += ["-i", vurl]
     if aurl:
         cmd += ["-i", aurl]
-    cmd += ["-map", "0:v:0?"]
-    cmd += (["-map", "1:a:0?"] if aurl else ["-map", "0:a:0?"])
-    cmd += ["-c", "copy", "-movflags", "+faststart",
+    mod = (mod or "mp4").lower()
+    if mod in ("m4a", "mp3"):
+        cmd += ["-vn", "-map", ("1:a:0?" if aurl else "0:a:0?")]
+        if mod == "m4a":
+            cmd += ["-c:a", "aac", "-b:a", "192k", "-f", "mp4"]
+        else:
+            cmd += ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"]
+    else:
+        cmd += ["-map", "0:v:0?"]
+        cmd += (["-map", "1:a:0?"] if aurl else ["-map", "0:a:0?"])
+        cmd += ["-c", "copy"]
+        if mod != "mkv":
+            cmd += ["-movflags", "+faststart"]
+    cmd += [
             "-progress", "pipe:1", "-nostats", cikti]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          universal_newlines=True, bufsize=1)
@@ -538,11 +565,14 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
 
     cb = CB()
     try:
+        mod = (j.get("mod") or "mp4").lower()
+        uzanti = {"mkv": ".mkv", "m4a": ".m4a", "mp3": ".mp3"}.get(mod, ".mp4")
+
         if j.get("kind") == "dosya":
             sure = float(j.get("sure") or 0)
-            cikti = os.path.join(outdir, ad + ".mp4")
+            cikti = os.path.join(outdir, ad + uzanti)
             if ffmpeg_bin and os.path.isfile(ffmpeg_bin):
-                _ffmpeg_hls(j["url"], None, h, ffmpeg_bin, cikti, cb, sure)
+                _ffmpeg_hls(j["url"], None, h, ffmpeg_bin, cikti, cb, sure, mod)
             else:
                 # ffmpeg yok: duz indirme
                 raw, _ = _get(j["url"], h, limit=2 * 1024 * 1024 * 1024,
@@ -555,13 +585,13 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
 
         if j.get("kind") == "hls":
             sure = float(j.get("sure") or 0)
-            cikti = os.path.join(outdir, ad + ".mp4")
+            cikti = os.path.join(outdir, ad + uzanti)
             # 1) ffmpeg varsa dogrudan onunla indir (AES-128 / ayri ses / altyazi)
             if ffmpeg_bin and os.path.isfile(ffmpeg_bin):
                 try:
                     cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Indiriliyor")
                     _ffmpeg_hls(j["url"], j.get("audio") or None, h,
-                                ffmpeg_bin, cikti, cb, sure)
+                                ffmpeg_bin, cikti, cb, sure, mod)
                     cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                     return _j({"dosya": cikti, "boyut_mb":
                                round(os.path.getsize(cikti) / 1048576.0, 1)})
@@ -621,7 +651,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         yh = int(j.get("yukseklik") or 0)
         with yt_dlp.YoutubeDL(
                 _ydl_opts(outdir, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
-                          yukseklik=yh)) as y:
+                          yukseklik=yh, mod=(j.get("mod") or "mp4"))) as y:
             info = y.extract_info(j["url"], download=True)
         if info.get("_type") == "playlist":
             e = [x for x in (info.get("entries") or []) if x]

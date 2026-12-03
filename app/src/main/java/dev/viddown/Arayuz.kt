@@ -203,10 +203,14 @@ object Arayuz {
 
     private fun dp(c: Context, v: Int): Int = (v * c.resources.displayMetrics.density).toInt()
 
+    /** Secilen dosya bicimi: mp4 / mkv / m4a. */
+    @Volatile var mod: String = "mp4"
+
     fun kaliteSec(f: Fragment, info: JSONObject, sec: (JSONObject, String?) -> Unit) {
         val c = f.requireContext()
         val dizi = info.optJSONArray("secenekler") ?: JSONArray()
         if (dizi.length() == 0) { hata(c, "Kalite", "Secenek bulunamadi."); return }
+        mod = "mp4"
 
         val dlg = BottomSheetDialog(c)
         dlg.setContentView(kaliteGovde(f, info, dizi, sec) { dlg.dismiss() })
@@ -261,6 +265,52 @@ object Arayuz {
                 layoutParams = LinearLayout.LayoutParams(1, dp(c, 10))
             })
         }
+
+        // ---- dosya bicimi secimi ----
+        val bicimAd = metin(c, "Dosya bicimi", 10.5f, C_DIM).apply {
+            setPadding(0, 0, 0, dp(c, 5))
+        }
+        kok.addView(bicimAd)
+
+        val bicimSatir = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(c, 12))
+        }
+        val secenekler = listOf(
+            Triple("mp4", "MP4", "her yerde oynar"),
+            Triple("mkv", "MKV", "en uyumlu"),
+            Triple("m4a", "Ses", "sadece ses")
+        )
+        val dugmeler = ArrayList<Pair<String, TextView>>()
+        fun boya() {
+            dugmeler.forEach { (kod, tv) ->
+                val seciliMi = kod == mod
+                tv.setTextColor(if (seciliMi) 0xFF0B120F.toInt() else C_FG)
+                tv.background = cam(if (seciliMi) C_OK else C_CARD2, 10, !seciliMi)
+            }
+        }
+        secenekler.forEach { (kod, ad, ipucu) ->
+            val tv = TextView(c).apply {
+                text = ad
+                textSize = 12f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                isClickable = true
+                setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9))
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                    marginEnd = dp(c, 7)
+                }
+                setOnClickListener {
+                    mod = kod
+                    boya()
+                }
+                contentDescription = ipucu
+            }
+            dugmeler.add(kod to tv)
+            bicimSatir.addView(tv)
+        }
+        boya()
+        kok.addView(bicimSatir)
 
         val kaydir = ScrollView(c)
         val liste = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
@@ -427,6 +477,7 @@ object Arayuz {
                     put("kalite", etiket)
                     put("yukseklik", o.optInt("kalite", 0))
                     put("sure", info.optDouble("sure", 0.0))
+                    put("mod", mod)
                     put("kapak", info.optString("kapak"))
                 }
                 DownloadService.ekle(c2, job)
