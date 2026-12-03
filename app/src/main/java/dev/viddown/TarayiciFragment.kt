@@ -27,7 +27,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private lateinit var adres: EditText
     private lateinit var akis: MaterialButton
     private var masaustu = false
-    private var sayfaUrl = ""
+    @Volatile private var sayfaUrl = ""
     private val tarayici = java.util.concurrent.Executors.newFixedThreadPool(2)
     private val taranan: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
@@ -58,14 +58,22 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
             override fun shouldInterceptRequest(
                 v: WebView, r: WebResourceRequest
-            ): WebResourceResponse? {
+            ): WebResourceResponse? = try {
+                engelle(r)
+            } catch (t: Throwable) {
+                // tek bir istek yuzunden uygulama olmesin
+                null
+            }
+
+            private fun engelle(r: WebResourceRequest): WebResourceResponse? {
                 val u = r.url.toString()
                 val bas = (r.requestHeaders ?: emptyMap()).filterKeys { k ->
                     k.lowercase() != "accept-encoding"
                 }
-                try {
-                    Sniffer.add(u, r.requestHeaders ?: emptyMap(), v.url ?: sayfaUrl)
-                } catch (t: Throwable) { }
+                // DIKKAT: bu metot ana thread'de calismaz. v.url gibi WebView
+                // metotlarini burada cagirmak "A WebView method was called on
+                // thread" hatasi firlatir ve tum yakalama olur.
+                Sniffer.add(u, r.requestHeaders ?: emptyMap(), sayfaUrl)
 
                 // Ic denetim: govdesinde m3u8 saklanan JSON/API yanitlari.
                 // WebView'in islemesini ENGELLEMEYIZ; ayri bir kopya arka planda taranir.
@@ -73,7 +81,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     val tipTahmin = r.requestHeaders?.entries
                         ?.firstOrNull { it.key.equals("Accept", true) }?.value
                     if (Sniffer.inceleMi(u, tipTahmin)) {
-                        arkaTara(u, bas, v.url ?: sayfaUrl)
+                        arkaTara(u, bas, sayfaUrl)
                     }
                 }
                 return null
@@ -81,7 +89,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
             @Deprecated("Deprecated in Java")
             override fun shouldInterceptRequest(v: WebView, url: String): WebResourceResponse? {
-                try { Sniffer.add(url, emptyMap(), v.url ?: sayfaUrl) } catch (t: Throwable) { }
+                try { Sniffer.add(url, emptyMap(), sayfaUrl) } catch (t: Throwable) { }
                 return null
             }
 
@@ -200,6 +208,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     }
 
     private fun sayac() {
+        if (!android.os.Looper.myLooper().equals(android.os.Looper.getMainLooper())) {
+            activity?.runOnUiThread { if (isAdded) sayac() }
+            return
+        }
         if (this::akis.isInitialized) {
             val a = Sniffer.sayi()
             val h = Sniffer.hamSayi()
