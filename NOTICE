@@ -1,0 +1,35 @@
+# NOTICE — üçüncü taraf bileşenler
+
+viddown aşağıdaki açık kaynak bileşenleri içerir veya kullanır.
+Her biri kendi lisansına tabidir.
+
+## Gömülü ikili (APK içinde)
+
+### FFmpeg
+- Dosya: `app/src/main/jniLibs/arm64-v8a/libffmpeg.so`
+- Sürüm: 3.3.2 (2018), statik arm64 derleme
+- Kaynak: https://github.com/Khang-NT/ffmpeg-binary-android (`FULL` derlemesi)
+- Lisans: **LGPL-2.1+**, ancak bu derleme `libx264` (GPL-2.0+) ve
+  `libfdk-aac` (non-free) içerdiği için **GPL-3.0** koşulları geçerlidir.
+- FFmpeg kaynak kodu: https://ffmpeg.org/download.html
+- Derleme betikleri: https://github.com/Khang-NT/ffmpeg-binary-android/tree/master/build_scripts
+
+Kullanım amacı: HLS parçalarını birleştirme (remux), ses/video muxing,
+biçim dönüştürme. Uygulama ffmpeg'i ağ üzerinden **indirmez**; APK içinde gelir.
+
+## Kütüphaneler (Maven)
+
+| Bileşen | Lisans |
+|---|---|
+| yt-dlp (Python, PyPI) | Unlicense |
+| Chaquopy | MIT |
+| AndroidX (core-ktx, appcompat, recyclerview, fragment) | Apache-2.0 |
+| Material Components for Android | Apache-2.0 |
+| Coil (görsel yükleme) | Apache-2.0 |
+| Kotlin stdlib | Apache-2.0 |
+| CPython 3.12 (Chaquopy ile gömülü) | PSF License |
+
+## Veri kaynakları
+
+Uygulama hiçbir uzak API, analitik veya reklam servisi kullanmaz.
+Tüm işlemler cihazda yapılır.
