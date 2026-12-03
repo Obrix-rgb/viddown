@@ -26,6 +26,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         liste = v.findViewById(R.id.liste)
         bos = v.findViewById(R.id.bos)
         ozet = v.findViewById(R.id.ozet)
+        v.findViewById<TextView>(R.id.surum).text = "v" + BuildConfig.VERSION_NAME
         adapter = IndirmeAdapter(
             { x ->
                 if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
@@ -114,7 +115,25 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                 try { pd.dismiss() } catch (t: Throwable) { }
                 if (!isAdded) return@runOnUiThread
                 if (r.has("hata")) {
-                    Arayuz.hata(requireContext(), "Cozulemedi", Arayuz.anlasilir(r.optString("hata")))
+                    val hata = r.optString("hata")
+                    AlertDialog.Builder(requireContext())
+                        .setTitle("Bu sitede cozulemedi")
+                        .setMessage(
+                            Arayuz.anlasilir(hata) +
+                                "\n\nBu site yt-dlp tarafindan taninmiyor olabilir. " +
+                                "Tarayici sekmesinde acip videoyu oynatirsan akisi " +
+                                "yakalamayi deneyebiliriz."
+                        )
+                        .setPositiveButton("Tarayicida ac") { _, _ ->
+                            Istek.baglanti = null
+                            Istek.sayfa = link
+                            (activity as? MainActivity)?.tarayiciAc()
+                        }
+                        .setNeutralButton("Tani paylas") { _, _ ->
+                            Arayuz.taniPaylas(requireContext(), "viddown: analiz hatasi")
+                        }
+                        .setNegativeButton("Kapat", null)
+                        .show()
                 } else {
                     Arayuz.kaliteSec(this, r) { sec, ses ->
                         Arayuz.iseVer(this, null, r, sec, ses)

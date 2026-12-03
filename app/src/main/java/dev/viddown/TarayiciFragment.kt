@@ -184,6 +184,13 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         }
     }
 
+    /** Disaridan adres yukle (ornek: analiz hatasindan sonra). */
+    fun adresYukle(u: String) {
+        if (!this::web.isInitialized) return
+        val s = Link.duzelt(u) ?: return
+        try { web.loadUrl(s) } catch (t: Throwable) { }
+    }
+
     fun geri(): Boolean {
         if (this::web.isInitialized && web.canGoBack()) {
             web.goBack()

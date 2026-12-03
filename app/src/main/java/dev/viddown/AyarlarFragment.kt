@@ -64,6 +64,10 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             Arayuz.tost(ctx, "Silindi")
         }
 
+        v.findViewById<View>(R.id.taniPaylas).setOnClickListener {
+            Arayuz.taniPaylas(ctx, "viddown tani")
+        }
+
         val ff = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so").isFile
         v.findViewById<TextView>(R.id.hakkinda).text = buildString {
             appendLine("viddown " + BuildConfig.VERSION_NAME)

@@ -96,6 +96,45 @@ object Arayuz {
             .show()
     }
 
+    /** Tek ekranda toplanan teshis bilgisi. */
+    fun taniMetni(c: Context): String {
+        val sb = StringBuilder()
+        sb.appendLine("viddown " + dev.viddown.BuildConfig.VERSION_NAME)
+        sb.appendLine("Android " + android.os.Build.VERSION.SDK_INT +
+            " (" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ")")
+        sb.appendLine("arm64: " + android.os.Build.SUPPORTED_ABIS.joinToString(","))
+        sb.appendLine("ffmpeg: " + (if (Yol.ffmpeg.isNotBlank()) "var" else "yok"))
+        sb.appendLine("cerez: " + (if (Yol.cerez.isNotBlank() &&
+            java.io.File(Yol.cerez).isFile) "var" else "yok"))
+        sb.appendLine()
+        sb.appendLine("--- yakalanan akislar (" + Sniffer.sayi() + ") ---")
+        Sniffer.list().take(40).forEach {
+            sb.appendLine(it.kaynak + " | " + it.url.take(220))
+        }
+        sb.appendLine()
+        sb.appendLine("--- ilgili istekler (" + Sniffer.hamSayi() + ") ---")
+        Sniffer.hamListe().take(80).forEach {
+            sb.appendLine(it.tip + " | " + it.url.take(220))
+        }
+        sb.appendLine()
+        sb.appendLine("--- son hatalar ---")
+        sb.appendLine(Kaza.oku(c).take(3000))
+        return sb.toString()
+    }
+
+    fun taniPaylas(c: Context, konu: String = "viddown tani") {
+        try {
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, konu)
+                putExtra(Intent.EXTRA_TEXT, taniMetni(c))
+            }
+            c.startActivity(Intent.createChooser(i, "Paylas"))
+        } catch (t: Throwable) {
+            tost(c, "Paylasilamadi: " + (t.message ?: ""))
+        }
+    }
+
     fun yukleniyor(c: Context, m: String): ProgressDialog =
         ProgressDialog(c).apply { setMessage(m); setCancelable(false); show() }
 
