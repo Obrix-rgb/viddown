@@ -5,20 +5,171 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.EditText
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
+import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 
 class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
 
+    private val paralelAdlar = arrayOf(1, 2, 3, 4)
+    private val hizAdlar = intArrayOf(0, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 0)
+
     override fun onViewCreated(v: View, s: Bundle?) {
         val ctx = requireContext()
         Yol.kur(ctx)
+        Tercih.yukle(ctx)
+
+        // ---- indirme ----
+        v.findViewById<MaterialSwitch>(R.id.wifi).apply {
+            isChecked = Tercih.wifiOnly
+            setOnCheckedChangeListener { _, a -> Tercih.wifiKaydet(a) }
+        }
+        v.findViewById<MaterialSwitch>(R.id.pil).apply {
+            isChecked = Tercih.pilDostu
+            setOnCheckedChangeListener { _, a -> Tercih.pilKaydet(a) }
+        }
+        val paralelDeger = v.findViewById<TextView>(R.id.paralelDeger)
+        val paralelBar = v.findViewById<SeekBar>(R.id.paralel)
+        paralelBar.progress = (Tercih.paralel - 1).coerceIn(0, 3)
+        fun paralelYenile() {
+            paralelDeger.text = "Ayni anda indirme: " + paralelAdlar[paralelBar.progress]
+        }
+        paralelYenile()
+        paralelBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) = paralelYenile()
+            override fun onStartTrackingTouch(sb: SeekBar?) { }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                Tercih.paralelKaydet(paralelAdlar[paralelBar.progress])
+            }
+        })
+
+        val hizDeger = v.findViewById<TextView>(R.id.hizDeger)
+        val hizBar = v.findViewById<SeekBar>(R.id.hiz)
+        hizBar.progress = hizAdlar.indexOfFirst { it == Tercih.hizSiniriKb }.coerceAtLeast(0)
+        fun hizYenile() {
+            val kb = hizAdlar[hizBar.progress]
+            hizDeger.text = if (kb == 0) "Hiz siniri: yok" else
+                "Hiz siniri: " + (if (kb >= 1024) (kb / 1024).toString() + " MB/s"
+                else kb.toString() + " KB/s")
+        }
+        hizYenile()
+        hizBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) = hizYenile()
+            override fun onStartTrackingTouch(sb: SeekBar?) { }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                Tercih.hizKaydet(hizAdlar[hizBar.progress])
+            }
+        })
+
+        // ---- dosya ----
+        val sablon = v.findViewById<EditText>(R.id.sablon)
+        sablon.setText(Tercih.dosyaSablonu)
+        sablon.setOnFocusChangeListener { _, odak ->
+            if (!odak) Tercih.sablonKaydet(sablon.text.toString())
+        }
+        v.findViewById<MaterialSwitch>(R.id.klasorla).apply {
+            isChecked = Tercih.otomatikKlasor
+            setOnCheckedChangeListener { _, a -> Tercih.klasorKaydet(a) }
+        }
+        v.findViewById<View>(R.id.klasor).setOnClickListener {
+            val d = File(ctx.getExternalFilesDir("Download") ?: ctx.filesDir, "")
+                .apply { mkdirs() }
+            try {
+                val u = FileProvider.getUriForFile(ctx, ctx.packageName + ".fd", d)
+                startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(u, "resource/folder")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+            } catch (e: Throwable) {
+                Arayuz.tost(ctx, d.absolutePath)
+            }
+        }
+
+        // ---- tarayici ----
+        val reklamSayi = v.findViewById<TextView>(R.id.reklamSayi)
+        fun reklamYenile() {
+            reklamSayi.text = if (Engel.acik)
+                "Acik · " + Engel.sayi() + " istek engellendi"
+            else "Kapali"
+        }
+        v.findViewById<MaterialSwitch>(R.id.reklam).apply {
+            isChecked = Engel.acik
+            reklamYenile()
+            setOnCheckedChangeListener { _, a ->
+                Tercih.reklamKaydet(a)
+                reklamYenile()
+            }
+        }
+        v.findViewById<MaterialSwitch>(R.id.gizli).apply {
+            isChecked = Tercih.gizliMod
+            setOnCheckedChangeListener { _, a ->
+                Tercih.gizliKaydet(a)
+                Arayuz.tost(
+                    ctx,
+                    if (a) "Gizli mod: cerez/gecmis tutulmaz" else "Gizli mod kapali"
+                )
+            }
+        }
+
+        val motorDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.motorDegis)
+        fun motorYenile() {
+            val i = Tercih.motorAnahtarlari().indexOf(Tercih.aramaMotoru).coerceAtLeast(0)
+            motorDugme.text = "Arama motoru: " + Tercih.motorAdlari()[i]
+        }
+        motorYenile()
+        motorDugme.setOnClickListener {
+            val adlar = Tercih.motorAdlari()
+            val i = Tercih.motorAnahtarlari().indexOf(Tercih.aramaMotoru).coerceAtLeast(0)
+            AlertDialog.Builder(ctx)
+                .setTitle("Arama motoru")
+                .setSingleChoiceItems(adlar, i) { d, sec ->
+                    Tercih.aramaKaydet(ctx, Tercih.motorAnahtarlari()[sec])
+                    motorYenile()
+                    d.dismiss()
+                }
+                .setNegativeButton("Vazgec", null)
+                .show()
+        }
+
+        // ---- gorunum ----
+        val temaDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.tema)
+        fun temaYenile() {
+            temaDugme.text = "Tema: " + when (Tercih.tema) {
+                "acik" -> "Acik"
+                "amoled" -> "AMOLED siyah"
+                else -> "Koyu"
+            }
+        }
+        temaYenile()
+        temaDugme.setOnClickListener {
+            val adlar = arrayOf("Koyu", "Acik", "AMOLED siyah")
+            val anahtarlar = arrayOf("koyu", "acik", "amoled")
+            val i = anahtarlar.indexOf(Tercih.tema).coerceAtLeast(0)
+            AlertDialog.Builder(ctx)
+                .setTitle("Tema")
+                .setSingleChoiceItems(adlar, i) { d, sec ->
+                    Tercih.temaKaydet(anahtarlar[sec])
+                    temaYenile()
+                    d.dismiss()
+                    Arayuz.tost(ctx, "Tema kaydedildi (uygulama yeniden acilinca tam uygulanir)")
+                }
+                .setNegativeButton("Vazgec", null)
+                .show()
+        }
+        v.findViewById<MaterialSwitch>(R.id.titresim).apply {
+            isChecked = Tercih.titresim
+            setOnCheckedChangeListener { _, a -> Tercih.titresimKaydet(a) }
+        }
+
+        // ---- cerez ----
         val cerez = v.findViewById<EditText>(R.id.cerez)
         val cf = File(ctx.filesDir, "cookies.txt")
         if (cf.isFile) cerez.setText(cf.readText())
-
         v.findViewById<View>(R.id.cerezKaydet).setOnClickListener {
             val t = cerez.text.toString().trim()
             try {
@@ -37,97 +188,118 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             }
         }
 
-        v.findViewById<View>(R.id.klasor).setOnClickListener {
-            val d = File(ctx.getExternalFilesDir("Download") ?: ctx.filesDir, "")
-                .apply { mkdirs() }
-            try {
-                val u = FileProvider.getUriForFile(ctx, ctx.packageName + ".fd", d)
-                startActivity(Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(u, "resource/folder")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                })
-            } catch (e: Throwable) {
-                Arayuz.tost(ctx, d.absolutePath)
-            }
-        }
-
-        val kaza = v.findViewById<TextView>(R.id.kaza)
-        val kazaSil = v.findViewById<View>(R.id.kazaSil)
-        fun kazaYenile() {
-            val k = Kaza.oku(ctx)
-            kaza.text = if (k.isBlank()) "Kayitli hata yok." else k
-            kazaSil.visibility = if (k.isBlank()) View.GONE else View.VISIBLE
-        }
-        kazaYenile()
-        kazaSil.setOnClickListener {
-            Kaza.sil(ctx)
-            kazaYenile()
-            Arayuz.tost(ctx, "Silindi")
-        }
-
-        val motorAd = v.findViewById<TextView>(R.id.motorAd)
-        fun motorYenile() {
-            val ad = when (Tercih.aramaMotoru) {
-                "ddg" -> "DuckDuckGo"
-                "bing" -> "Bing"
-                "yandex" -> "Yandex"
-                else -> "Google"
-            }
-            motorAd.text = "Su an: " + ad + "  ·  kelime yazinca burada aranir."
-        }
-        motorYenile()
-        v.findViewById<View>(R.id.motorDegis).setOnClickListener {
-            val adlar = arrayOf("Google", "DuckDuckGo", "Bing", "Yandex")
-            val anahtarlar = arrayOf("google", "ddg", "bing", "yandex")
-            val secili = anahtarlar.indexOf(Tercih.aramaMotoru).coerceAtLeast(0)
-            AlertDialog.Builder(ctx)
-                .setTitle("Arama motoru")
-                .setSingleChoiceItems(adlar, secili) { d, i ->
-                    Tercih.aramaKaydet(ctx, anahtarlar[i])
-                    motorYenile()
-                    d.dismiss()
-                    Arayuz.tost(ctx, adlar[i] + " secildi")
-                }
-                .setNegativeButton("Vazgec", null)
-                .show()
-        }
-
-        val reklam = v.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.reklam)
-        val reklamSayi = v.findViewById<TextView>(R.id.reklamSayi)
-        reklam.isChecked = Engel.acik
-        fun reklamYenile() {
-            reklamSayi.text = if (Engel.acik)
-                "Acik · " + Engel.sayi() + " istek engellendi"
-            else "Kapali"
-        }
-        reklamYenile()
-        reklam.setOnCheckedChangeListener { _, acik ->
-            Tercih.reklamKaydet(ctx, acik)
-            reklamYenile()
-        }
-
+        // ---- sistem ----
         v.findViewById<View>(R.id.guncelleme).setOnClickListener {
             (activity as? MainActivity)?.guncellemeDenetleElle()
         }
-
+        v.findViewById<View>(R.id.saglik).setOnClickListener { saglik(ctx) }
         v.findViewById<View>(R.id.taniPaylas).setOnClickListener {
             Arayuz.taniPaylas(ctx, "viddown tani")
         }
+        v.findViewById<View>(R.id.yedekle).setOnClickListener { yedekle(ctx) }
+        v.findViewById<View>(R.id.ytGuncelle).setOnClickListener { ytGuncelle(ctx) }
 
-        val ff = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so").isFile
+        v.findViewById<TextView>(R.id.olaylar).text =
+            Kayit.oku(ctx, 14).ifBlank { "Henuz olay yok." }
+
+        val kaza = v.findViewById<TextView>(R.id.kaza)
+        val k = Kaza.oku(ctx)
+        kaza.text = if (k.isBlank()) "" else "COKME:\n" + k.take(700)
+
         v.findViewById<TextView>(R.id.hakkinda).text = buildString {
+            val ff = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so").isFile
             appendLine("viddown " + BuildConfig.VERSION_NAME)
+            appendLine("Android " + android.os.Build.VERSION.SDK_INT +
+                " · " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
+            appendLine("ffmpeg: " + if (ff) "var" else "yok")
+            appendLine("bos alan: " + Arayuz.bosAlanMb(ctx) + " MB")
             appendLine()
-            appendLine("Aktarim: /Android/data/dev.viddown/files/Download")
-            appendLine("Tamamlananlar ayrica Downloads/Viddown klasorune kopyalanir.")
-            appendLine()
-            appendLine(
-                if (ff) "ffmpeg: var (ayri ses birlestirilebilir)"
-                else "ffmpeg: yok - sesi ayri HLS akislari birlestirilemez"
-            )
-            appendLine("yt-dlp: var")
-            appendLine()
-            append("Desteklenmeyen: DRM korumali servisler (Netflix, Exxen, BluTV).")
+            append("Desteklenmeyen: DRM korumali servisler (Netflix, Exxen, BluTV, Disney+).")
         }
+    }
+
+    private fun saglik(ctx: android.content.Context) {
+        val pd = Arayuz.yukleniyor(ctx, "Kontrol ediliyor...")
+        Thread {
+            val r = try {
+                Arayuz.py(ctx, "tani", Yol.ffmpeg)
+            } catch (t: Throwable) {
+                org.json.JSONObject().put("hata", t.message ?: "")
+            }
+            activity?.runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (!isAdded) return@runOnUiThread
+                val mesaj = buildString {
+                    appendLine("Python: " + r.optString("python"))
+                    appendLine("yt-dlp: " + r.optString("yt_dlp"))
+                    appendLine("ffmpeg: " + (if (r.optBoolean("ffmpeg")) "var" else "YOK"))
+                    if (r.optString("ffmpeg_surum").isNotBlank())
+                        appendLine("  " + r.optString("ffmpeg_surum"))
+                    appendLine("cerez: " + (if (r.optBoolean("cerez")) "var" else "yok"))
+                    appendLine("bos alan: " + Arayuz.bosAlanMb(ctx) + " MB")
+                    if (r.has("hata")) appendLine("HATA: " + r.optString("hata"))
+                }
+                Arayuz.hata(ctx, "Saglik kontrolu", mesaj)
+            }
+        }.start()
+    }
+
+    private fun yedekle(ctx: android.content.Context) {
+        val json = Depo.disaAktar(ctx)
+        val f = File(ctx.filesDir, "gecmis-yedek.json")
+        try {
+            f.writeText(json)
+        } catch (t: Throwable) { }
+        AlertDialog.Builder(ctx)
+            .setTitle("Gecmis yedegi")
+            .setMessage(
+                Depo.oku(ctx).size.toString() + " kayit · " +
+                    (json.length / 1024) + " KB\n\nPaylasmak ister misin?"
+            )
+            .setPositiveButton("Paylas") { _, _ ->
+                try {
+                    val i = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(
+                            Intent.EXTRA_STREAM,
+                            FileProvider.getUriForFile(ctx, ctx.packageName + ".fd", f)
+                        )
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(i, "Yedegi paylas"))
+                } catch (t: Throwable) {
+                    Arayuz.tost(ctx, "Paylasilamadi")
+                }
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    private fun ytGuncelle(ctx: android.content.Context) {
+        val pd = Arayuz.yukleniyor(ctx, "yt-dlp indiriliyor...")
+        val hedef = File(ctx.filesDir, "ytdlp").apply { mkdirs() }
+        Thread {
+            val r = try {
+                Arayuz.py(ctx, "guncelle", hedef.absolutePath)
+            } catch (t: Throwable) {
+                org.json.JSONObject().put("hata", t.message ?: "")
+            }
+            activity?.runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (!isAdded) return@runOnUiThread
+                if (r.has("hata")) {
+                    Arayuz.hata(ctx, "yt-dlp guncellenemedi", r.optString("hata"))
+                } else {
+                    Tercih.ytDlpKaydet(r.optString("surum"))
+                    Kayit.ekle(ctx, "guncelleme", "yt-dlp " + r.optString("surum"))
+                    Arayuz.hata(
+                        ctx, "yt-dlp guncellendi",
+                        "Surum: " + r.optString("surum") +
+                            "\nBoyut: " + r.optDouble("boyut") + " MB" +
+                            "\n\nYeni surum bir sonraki indirmede kullanilir."
+                    )
+                }
+            }
+        }.start()
     }
 }

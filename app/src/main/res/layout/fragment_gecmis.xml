@@ -1,13 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/arkaplan">
+    android:background="@color/arkaplan"
+    android:orientation="vertical">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="14dp"
+        android:text="Gecmis"
+        android:textColor="@color/fg"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/istatistik"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:textColor="@color/soluk"
+        android:textSize="11sp" />
+
+    <EditText
+        android:id="@+id/ara"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/kutu"
+        android:hint="Gecmiste ara"
+        android:inputType="text"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:singleLine="true"
+        android:textColor="@color/fg"
+        android:textColorHint="@color/soluk"
+        android:textSize="12.5sp" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/liste"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:clipToPadding="false"
         android:padding="10dp" />
 
@@ -20,4 +58,4 @@
         android:text="Geçmiş boş.&#10;Tamamlanan indirmeler burada birikir."
         android:textColor="@color/soluk"
         android:textSize="13sp" />
-</FrameLayout>
+</LinearLayout>

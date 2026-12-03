@@ -53,8 +53,23 @@ class MainActivity : AppCompatActivity() {
         if (s == null) cokmeSor()
         if (s == null) guncellemeSor()
 
+        // Tema
+        temaUygula()
+
+        // Bekleyen kuyrugu geri yukle
+        DownloadService.geriYukle(this)
+
         // Arka planda yeni surum kontrolu (gunde en fazla bir kez)
         Guncelleme.belkiDenetle(this)
+    }
+
+    /** Koyu / acik / AMOLED tema. */
+    private fun temaUygula() {
+        when (Tercih.tema) {
+            "acik" -> setTheme(R.style.Tema_Viddown_Acik)
+            "amoled" -> setTheme(R.style.Tema_Viddown_Amoled)
+            else -> setTheme(R.style.Tema_Viddown)
+        }
     }
 
     /** Status bar / gezinme cubugu altinda kalmamak icin sistem bosluklari. */
@@ -142,6 +157,11 @@ class MainActivity : AppCompatActivity() {
         val metin = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
         val u = Regex("https?://[^\\s\"']+").find(metin)?.value ?: return
         Istek.baglanti = u
+        // "viddown ses" / "sadece ses" ile paylasildiysa mod
+        val kucuk = metin.lowercase()
+        if (kucuk.contains("ses") || kucuk.contains("audio") || kucuk.contains("mp3")) {
+            Istek.mod = "m4a"
+        }
         altbar.selectedItemId = R.id.nav_indirmeler
         goster(R.id.nav_indirmeler)
         (supportFragmentManager.findFragmentByTag("ind") as? IndirmelerFragment)?.baglantiAl()

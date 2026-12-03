@@ -97,30 +97,7 @@ object Arayuz {
     }
 
     /** Tek ekranda toplanan teshis bilgisi. */
-    fun taniMetni(c: Context): String {
-        val sb = StringBuilder()
-        sb.appendLine("viddown " + dev.viddown.BuildConfig.VERSION_NAME)
-        sb.appendLine("Android " + android.os.Build.VERSION.SDK_INT +
-            " (" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ")")
-        sb.appendLine("arm64: " + android.os.Build.SUPPORTED_ABIS.joinToString(","))
-        sb.appendLine("ffmpeg: " + (if (Yol.ffmpeg.isNotBlank()) "var" else "yok"))
-        sb.appendLine("cerez: " + (if (Yol.cerez.isNotBlank() &&
-            java.io.File(Yol.cerez).isFile) "var" else "yok"))
-        sb.appendLine()
-        sb.appendLine("--- yakalanan akislar (" + Sniffer.sayi() + ") ---")
-        Sniffer.list().take(40).forEach {
-            sb.appendLine(it.kaynak + " | " + it.url.take(220))
-        }
-        sb.appendLine()
-        sb.appendLine("--- ilgili istekler (" + Sniffer.hamSayi() + ") ---")
-        Sniffer.hamListe().take(80).forEach {
-            sb.appendLine(it.tip + " | " + it.url.take(220))
-        }
-        sb.appendLine()
-        sb.appendLine("--- son hatalar ---")
-        sb.appendLine(Kaza.oku(c).take(3000))
-        return sb.toString()
-    }
+    fun taniMetni(c: Context): String = Kayit.tani(c)
 
     fun taniPaylas(c: Context, konu: String = "viddown tani") {
         try {
@@ -133,6 +110,18 @@ object Arayuz {
         } catch (t: Throwable) {
             tost(c, "Paylasilamadi: " + (t.message ?: ""))
         }
+    }
+
+    /** Bos disk alani (MB). */
+    fun bosAlanMb(c: Context): Long = try {
+        val st = android.os.StatFs(c.filesDir.absolutePath)
+        st.availableBytes / 1048576L
+    } catch (t: Throwable) { -1L }
+
+    fun titret(v: android.view.View) {
+        if (!Tercih.titresim) return
+        try { v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+        catch (t: Throwable) { }
     }
 
     fun yukleniyor(c: Context, m: String): ProgressDialog =
@@ -437,8 +426,40 @@ object Arayuz {
         val c2 = f.requireContext()
         val etiket = o.optString("etiket")
         val baslik = info.optString("baslik", "video")
-        val onerilen = (baslik.substringBeforeLast(".").ifBlank { "video" }) +
+        val siteAdi = c?.host ?: ""
+        val hamAd = (baslik.substringBeforeLast(".").ifBlank { "video" }) +
             (if (etiket.isNotBlank()) " " + etiket else "")
+        val onerilen = Tercih.dosyaAdi(hamAd, siteAdi, etiket)
+
+        // Yinelenen kontrolu
+        val eski = Depo.yinelenen(c2, o.optString("url"), onerilen)
+        if (eski != null) {
+            AlertDialog.Builder(c2)
+                .setTitle("Bu video zaten indirilmis")
+                .setMessage(
+                    eski.ad + "\n\n" + Arayuz.meta(eski) +
+                        "\n\nYine de indirmek istiyor musun?"
+                )
+                .setPositiveButton("Yine indir") { _, _ -> adSorVeBasla(f, c, info, o, ses, basOverride, onerilen, siteAdi) }
+                .setNegativeButton("Vazgec", null)
+                .show()
+            return
+        }
+        adSorVeBasla(f, c, info, o, ses, basOverride, onerilen, siteAdi)
+    }
+
+    private fun adSorVeBasla(
+        f: Fragment,
+        c: Cap?,
+        info: JSONObject,
+        o: JSONObject,
+        ses: String?,
+        basOverride: JSONObject?,
+        onerilen: String,
+        siteAdi: String
+    ) {
+        val c2 = f.requireContext()
+        val etiket = o.optString("etiket")
 
         val g = EditText(c2).apply {
             setText(onerilen)
@@ -479,6 +500,7 @@ object Arayuz {
                     put("sure", info.optDouble("sure", 0.0))
                     put("mod", mod)
                     put("kapak", info.optString("kapak"))
+                    put("site", siteAdi)
                 }
                 DownloadService.ekle(c2, job)
                 tost(c2, "Kuyruga eklendi")

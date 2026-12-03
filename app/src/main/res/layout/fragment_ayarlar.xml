@@ -9,29 +9,416 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:paddingStart="16dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="28dp">
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Ayarlar"
+            android:textColor="@color/fg"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <!-- ================= INDIRME ================= -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Çerez (Netscape)"
-            android:textColor="@color/fg"
-            android:textSize="14sp"
+            android:layout_marginTop="20dp"
+            android:text="Indirme"
+            android:textColor="@color/iyi"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/kutu"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Sadece Wi-Fi"
+                        android:textColor="@color/fg"
+                        android:textSize="13.5sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Mobil veride indirme yapilmaz"
+                        android:textColor="@color/soluk"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/wifi"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="10dp"
+                android:background="@color/cizgi" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Pil dostu"
+                        android:textColor="@color/fg"
+                        android:textSize="13.5sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Pil %15 altindaysa sarj bekler"
+                        android:textColor="@color/soluk"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/pil"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="10dp"
+                android:background="@color/cizgi" />
+
+            <TextView
+                android:id="@+id/paralelDeger"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Ayni anda indirme: 1"
+                android:textColor="@color/fg"
+                android:textSize="13.5sp" />
+
+            <SeekBar
+                android:id="@+id/paralel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="3"
+                android:progress="0" />
+
+            <TextView
+                android:id="@+id/hizDeger"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Hiz siniri: yok"
+                android:textColor="@color/fg"
+                android:textSize="13.5sp" />
+
+            <SeekBar
+                android:id="@+id/hiz"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="10"
+                android:progress="0" />
+        </LinearLayout>
+
+        <!-- ================= DOSYA ================= -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Dosya"
+            android:textColor="@color/iyi"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/kutu"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Dosya adi sablonu"
+                android:textColor="@color/fg"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="{ad} {site} {kalite} {tarih}"
+                android:textColor="@color/soluk"
+                android:textSize="10.5sp" />
+
+            <EditText
+                android:id="@+id/sablon"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/kutu"
+                android:hint="{ad}"
+                android:inputType="text"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:singleLine="true"
+                android:textColor="@color/fg"
+                android:textColorHint="@color/soluk"
+                android:textSize="12.5sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Site adina gore klasorle"
+                    android:textColor="@color/fg"
+                    android:textSize="13.5sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/klasorla"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/klasor"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Indirme klasorunu ac"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <!-- ================= TARAYICI ================= -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Tarayici"
+            android:textColor="@color/iyi"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/kutu"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Reklam engelleyici"
+                        android:textColor="@color/fg"
+                        android:textSize="13.5sp" />
+
+                    <TextView
+                        android:id="@+id/reklamSayi"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/soluk"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/reklam"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="10dp"
+                android:background="@color/cizgi" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Gizli mod"
+                        android:textColor="@color/fg"
+                        android:textSize="13.5sp" />
+
+                    <TextView
+                        android:id="@+id/gizliAciklama"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Cerez ve gecmis tutulmaz"
+                        android:textColor="@color/soluk"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/gizli"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/motorDegis"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Arama motoru: Google"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <!-- ================= GORUNUM ================= -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Gorunum"
+            android:textColor="@color/iyi"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/kutu"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/tema"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Tema: Koyu"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Dokunsal geri bildirim"
+                    android:textColor="@color/fg"
+                    android:textSize="13.5sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/titresim"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ================= CEREZ ================= -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Cerez (YouTube icin)"
+            android:textColor="@color/iyi"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:layout_marginBottom="8dp"
-            android:text="YouTube 'bot değilsiniz' hatası için tarayıcıdan aldığın cookies.txt içeriğini yapıştır. Boş bırakıp kaydetmek çerezi siler."
+            android:text="Bot kontrolu icin tarayicidan alinan cookies.txt icerigi. Bos birakip kaydetmek cerezi siler."
             android:textColor="@color/soluk"
-            android:textSize="11.5sp" />
+            android:textSize="10.5sp" />
 
         <EditText
             android:id="@+id/cerez"
             android:layout_width="match_parent"
-            android:layout_height="150dp"
+            android:layout_height="110dp"
+            android:layout_marginTop="6dp"
             android:background="@drawable/kutu"
             android:gravity="top|start"
             android:hint="# Netscape HTTP Cookie File"
@@ -39,125 +426,67 @@
             android:padding="10dp"
             android:textColor="@color/fg"
             android:textColorHint="@color/soluk"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/cerezKaydet"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="8dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="Çerezi kaydet"
-            app:backgroundTint="@color/vurgu" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/klasor"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:layout_marginTop="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="İndirme klasörünü aç"
-            android:textColor="@color/fg"
-            app:backgroundTint="@color/kart"
-            app:strokeColor="@color/cizgi"
-            app:strokeWidth="1dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Reklam engelleyici"
-                    android:textColor="@color/fg"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Tarayicida reklam ve izleyici isteklerini keser."
-                    android:textColor="@color/soluk"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/reklam"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/reklamSayi"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textColor="@color/soluk"
-            android:textSize="11sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:text="Arama motoru"
-            android:textColor="@color/fg"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/motorAd"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="8dp"
-            android:text="Tarayicida adres degil de kelime yazarsan burada aranir."
-            android:textColor="@color/soluk"
-            android:textSize="11.5sp" />
+            android:text="Cerezi kaydet"
+            android:textSize="12.5sp"
+            app:backgroundTint="@color/vurgu" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/motorDegis"
+            android:id="@+id/ytGuncelle"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="Arama motorunu degistir"
+            android:text="yt-dlp'yi guncelle"
             android:textColor="@color/fg"
-            app:backgroundTint="@color/kart"
+            android:textSize="12.5sp"
+            app:backgroundTint="@color/kart2"
             app:strokeColor="@color/cizgi"
             app:strokeWidth="1dp" />
 
+        <!-- ================= SISTEM ================= -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:text="Guncelleme"
-            android:textColor="@color/fg"
-            android:textSize="14sp"
+            android:layout_marginTop="18dp"
+            android:text="Sistem"
+            android:textColor="@color/iyi"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/guncelleme"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:layout_marginTop="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Yeni surum var mi?"
             android:textColor="@color/fg"
+            android:textSize="12.5sp"
+            app:backgroundTint="@color/kart"
+            app:strokeColor="@color/cizgi"
+            app:strokeWidth="1dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/saglik"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Saglik kontrolu"
+            android:textColor="@color/fg"
+            android:textSize="12.5sp"
             app:backgroundTint="@color/kart"
             app:strokeColor="@color/cizgi"
             app:strokeWidth="1dp" />
@@ -165,58 +494,63 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/taniPaylas"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="18dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Tani bilgisini paylas"
             android:textColor="@color/fg"
+            android:textSize="12.5sp"
             app:backgroundTint="@color/kart"
             app:strokeColor="@color/cizgi"
             app:strokeWidth="1dp" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="Son hatalar"
-            android:textColor="@color/fg"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Uygulama coktuyse sebebi burada yazar. Bildirmek icin uzun basip kopyala."
-            android:textColor="@color/soluk"
-            android:textSize="11.5sp" />
-
-        <TextView
-            android:id="@+id/kaza"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/kutu"
-            android:fontFamily="monospace"
-            android:padding="10dp"
-            android:textColor="@color/soluk"
-            android:textIsSelectable="true"
-            android:textSize="10sp" />
-
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/kazaSil"
+            android:id="@+id/yedekle"
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:layout_marginTop="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="Hata kaydini sil"
+            android:text="Gecmisi yedekle (JSON)"
             android:textColor="@color/fg"
-            android:visibility="gone"
+            android:textSize="12.5sp"
             app:backgroundTint="@color/kart"
             app:strokeColor="@color/cizgi"
             app:strokeWidth="1dp" />
+
+        <!-- olay kaydi -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Olay kaydi"
+            android:textColor="@color/fg"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/olaylar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/kutu"
+            android:fontFamily="monospace"
+            android:maxLines="16"
+            android:padding="10dp"
+            android:textColor="@color/soluk"
+            android:textIsSelectable="true"
+            android:textSize="9.5sp" />
+
+        <TextView
+            android:id="@+id/kaza"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:fontFamily="monospace"
+            android:textColor="@color/kotu"
+            android:textIsSelectable="true"
+            android:textSize="9.5sp" />
 
         <TextView
             android:id="@+id/hakkinda"
@@ -225,6 +559,6 @@
             android:layout_marginTop="18dp"
             android:lineSpacingExtra="3dp"
             android:textColor="@color/soluk"
-            android:textSize="11.5sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 </ScrollView>
