@@ -125,7 +125,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     .setNeutralButton("Bu surumu atla") { _, _ ->
-                        Tercih.yokSay(this, s.surum)
+                        Tercih.yokSay(s.surum)
                     }
                     .setNegativeButton("Sonra", null)
                     .show()

@@ -113,7 +113,7 @@ object Tercih {
             .replace("{kalite}", kalite)
             .replace("{tarih}", java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
                 .format(java.util.Date()))
-        s = s.replace(Regex("\s+"), " ").trim().trim('.')
+        s = s.replace(Regex("[ \t]+"), " ").trim().trim('.')
         return s.ifBlank { temiz.ifBlank { "video" } }
     }
 
