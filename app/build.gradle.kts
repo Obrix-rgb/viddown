@@ -6,21 +6,34 @@ plugins {
 
 android {
     namespace = "dev.viddown"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "dev.viddown"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 48
-        versionName = "4.8"
+        targetSdk = 35
+        versionCode = 49
+        versionName = "4.9"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
+    signingConfigs {
+        create("kalici") {
+            storeFile = rootProject.file("keys/viddown.jks")
+            storePassword = "viddown2026"
+            keyAlias = "viddown"
+            keyPassword = "viddown2026"
+        }
+    }
+
     buildTypes {
+        debug {
+            // Her CI kosusunda anahtar degismesin: kalici anahtarla imzala
+            signingConfig = signingConfigs.getByName("kalici")
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("kalici")
         }
     }
 
