@@ -64,6 +64,59 @@
             app:strokeColor="@color/cizgi"
             app:strokeWidth="1dp" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:text="Arama motoru"
+            android:textColor="@color/fg"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/motorAd"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="8dp"
+            android:text="Tarayicida adres degil de kelime yazarsan burada aranir."
+            android:textColor="@color/soluk"
+            android:textSize="11.5sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/motorDegis"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Arama motorunu degistir"
+            android:textColor="@color/fg"
+            app:backgroundTint="@color/kart"
+            app:strokeColor="@color/cizgi"
+            app:strokeWidth="1dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:text="Guncelleme"
+            android:textColor="@color/fg"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/guncelleme"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Yeni surum var mi?"
+            android:textColor="@color/fg"
+            app:backgroundTint="@color/kart"
+            app:strokeColor="@color/cizgi"
+            app:strokeWidth="1dp" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/taniPaylas"
             android:layout_width="match_parent"

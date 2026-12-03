@@ -1,5 +1,6 @@
 package dev.viddown
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -62,6 +63,37 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             Kaza.sil(ctx)
             kazaYenile()
             Arayuz.tost(ctx, "Silindi")
+        }
+
+        val motorAd = v.findViewById<TextView>(R.id.motorAd)
+        fun motorYenile() {
+            val ad = when (Tercih.aramaMotoru) {
+                "ddg" -> "DuckDuckGo"
+                "bing" -> "Bing"
+                "yandex" -> "Yandex"
+                else -> "Google"
+            }
+            motorAd.text = "Su an: " + ad + "  ·  kelime yazinca burada aranir."
+        }
+        motorYenile()
+        v.findViewById<View>(R.id.motorDegis).setOnClickListener {
+            val adlar = arrayOf("Google", "DuckDuckGo", "Bing", "Yandex")
+            val anahtarlar = arrayOf("google", "ddg", "bing", "yandex")
+            val secili = anahtarlar.indexOf(Tercih.aramaMotoru).coerceAtLeast(0)
+            AlertDialog.Builder(ctx)
+                .setTitle("Arama motoru")
+                .setSingleChoiceItems(adlar, secili) { d, i ->
+                    Tercih.aramaKaydet(ctx, anahtarlar[i])
+                    motorYenile()
+                    d.dismiss()
+                    Arayuz.tost(ctx, adlar[i] + " secildi")
+                }
+                .setNegativeButton("Vazgec", null)
+                .show()
+        }
+
+        v.findViewById<View>(R.id.guncelleme).setOnClickListener {
+            (activity as? MainActivity)?.guncellemeDenetleElle()
         }
 
         v.findViewById<View>(R.id.taniPaylas).setOnClickListener {

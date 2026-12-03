@@ -32,6 +32,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(s)
         setContentView(R.layout.activity_main)
         Yol.kur(this)
+        Tercih.yukle(this)
+        kenarBosluk()
         altbar = findViewById(R.id.altbar)
 
         altbar.setOnItemSelectedListener { m ->
@@ -49,6 +51,71 @@ class MainActivity : AppCompatActivity() {
 
         if (s == null) paylasim(intent)
         if (s == null) cokmeSor()
+        if (s == null) guncellemeSor()
+
+        // Arka planda yeni surum kontrolu (gunde en fazla bir kez)
+        Guncelleme.belkiDenetle(this)
+    }
+
+    /** Status bar / gezinme cubugu altinda kalmamak icin sistem bosluklari. */
+    private fun kenarBosluk() {
+        val kok = findViewById<android.view.View>(R.id.kok)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(kok) { v, insets ->
+            val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(0, b.top, 0, 0)
+            (altbar.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let {
+                it.bottomMargin = b.bottom
+                altbar.layoutParams = it
+            }
+            insets
+        }
+    }
+
+    /** Elle "Guncelleme denetle" icin: sonucu diyalogla goster. */
+    fun guncellemeDenetleElle() {
+        val pd = Arayuz.yukleniyor(this, "Guncelleme denetleniyor...")
+        Thread {
+            val s = Guncelleme.denetle(this)
+            runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (s == null) {
+                    Arayuz.hata(this, "Guncelleme", "Yeni surum yok (v" +
+                        BuildConfig.VERSION_NAME + ") ya da sunucuya ulasilamadi.")
+                } else {
+                    Arayuz.hata(this, "Yeni surum: " + s.surum, s.notlar)
+                }
+            }
+        }.start()
+    }
+
+    /** Acilista yeni surum varsa bir kez sor. */
+    private fun guncellemeSor() {
+        Thread {
+            val s = Guncelleme.denetle(this) ?: return@Thread
+            if (s.surum == Tercih.yokSayilanSurum) return@Thread
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                AlertDialog.Builder(this)
+                    .setTitle("Yeni surum: " + s.surum)
+                    .setMessage(
+                        "Su anki: v" + BuildConfig.VERSION_NAME +
+                            (if (s.boyutMb > 0) "\nBoyut: %.1f MB".format(s.boyutMb) else "") +
+                            "\n\n" + s.notlar.take(500)
+                    )
+                    .setPositiveButton("Indir") { _, _ ->
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(s.adres)))
+                        } catch (t: Throwable) {
+                            Arayuz.tost(this, "Tarayici acilamadi")
+                        }
+                    }
+                    .setNeutralButton("Bu surumu atla") { _, _ ->
+                        Tercih.yokSay(this, s.surum)
+                    }
+                    .setNegativeButton("Sonra", null)
+                    .show()
+            }
+        }.start()
     }
 
     /** Onceki oturumda cokme olduysa sebebini goster. */

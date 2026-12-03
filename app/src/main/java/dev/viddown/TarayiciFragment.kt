@@ -116,7 +116,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             }
         }
 
-        if (s == null) web.loadUrl("https://duckduckgo.com") else web.restoreState(s)
+        if (s == null) web.loadUrl(Tercih.anaSayfa()) else web.restoreState(s)
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -197,7 +197,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     // ------------------------------------------------ gezinme
 
     private fun yukle(g: String) {
-        val s = Link.duzelt(g) ?: return
+        val ham = g.trim()
+        if (ham.isEmpty()) return
+        // Gercek adres degilse arama motorunda ara
+        val s = if (Link.adresMi(ham)) Link.duzelt(ham)!! else Tercih.aramaAdresi(ham)
         try { web.loadUrl(s) } catch (t: Throwable) {
             Arayuz.tost(requireContext(), "Adres yuklenemedi")
         }
@@ -304,32 +307,102 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
     // ------------------------------------------------ listeler
 
+    /** Sade akis penceresi: en iyi aday buyuk kart, gerisi tek satir. */
     private fun akisPencere() {
-        val cs = Sniffer.list()
-        if (cs.isEmpty()) { hamPencere(); return }
+        val hepsi = Sniffer.list().filter { !Sniffer.altyaziMi(it.url) }
+        if (hepsi.isEmpty()) { hamPencere(); return }
 
-        val videoAkis = cs.filter { !Sniffer.altyaziMi(it.url) }
-        val altyazi = cs.size - videoAkis.size
-        val goster = if (videoAkis.isEmpty()) cs else videoAkis
-        val etiketler = goster.map {
-            val im = when {
-                it.masterMi -> "[M] "
-                it.kaynak.startsWith("govde") -> "[!] "
-                else -> ""
-            }
-            im + it.host + "  ·  " + it.ad.take(38)
+        // En iyi aday: master > govdeden bulunan > ilk
+        val en = hepsi.firstOrNull { it.masterMi }
+            ?: hepsi.firstOrNull { it.kaynak.startsWith("govde") }
+            ?: hepsi.first()
+
+        val c = requireContext()
+        val govde = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+        }
+
+        govde.addView(TextView(c).apply {
+            text = "Video bulundu"
+            textSize = 17f
+            setTextColor(0xFFE4F2E9.toInt())
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+
+        govde.addView(TextView(c).apply {
+            text = en.host + buAdet(hepsi.size)
+            textSize = 11.5f
+            setTextColor(0xFF8FB39C.toInt())
+            setPadding(0, dp(4), 0, dp(14))
+        })
+
+        val indir = TextView(c).apply {
+            text = "Indir"
+            textSize = 15f
+            setTextColor(0xFF0B120F.toInt())
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = android.view.Gravity.CENTER
+            background = cam(0xFF6FD58C.toInt())
+            isClickable = true
+            setPadding(0, dp(15), 0, dp(15))
+            setOnClickListener { dlgKapat(); coz(en) }
+        }
+        govde.addView(indir)
+
+        if (hepsi.size > 1) {
+            govde.addView(TextView(c).apply {
+                text = "Baska akis dene (" + (hepsi.size - 1) + ")"
+                textSize = 12.5f
+                setTextColor(0xFF8FB39C.toInt())
+                gravity = android.view.Gravity.CENTER
+                isClickable = true
+                setPadding(0, dp(14), 0, dp(8))
+                setOnClickListener { dlgKapat(); digerAkislar(hepsi) }
+            })
+        }
+
+        govde.addView(TextView(c).apply {
+            text = "Sorun mu var? Tum istekleri gor"
+            textSize = 11f
+            setTextColor(0xFF8FB39C.toInt())
+            gravity = android.view.Gravity.CENTER
+            isClickable = true
+            setPadding(0, dp(8), 0, 0)
+            setOnClickListener { dlgKapat(); hamPencere() }
+        })
+
+        val dlg = com.google.android.material.bottomsheet.BottomSheetDialog(c)
+        dlg.setContentView(govde)
+        dlg.setOnDismissListener { }
+        dlgKapat = { try { dlg.dismiss() } catch (t: Throwable) { } }
+        dlg.show()
+    }
+
+    private var dlgKapat: () -> Unit = { }
+
+    private fun buAdet(n: Int): String =
+        if (n > 1) "  ·  $n akis" else ""
+
+    private fun digerAkislar(liste: List<Cap>) {
+        val etiketler = liste.map {
+            (if (it.masterMi) "[M] " else "") + it.ad.take(44)
         }.toTypedArray()
-
         AlertDialog.Builder(requireContext())
-            .setTitle(
-                "Indirilebilir akis (" + goster.size + ")" +
-                    (if (altyazi > 0) "  ·  " + altyazi + " altyazi" else "")
-            )
-            .setItems(etiketler) { _, i -> kart(goster[i]) }
-            .setNeutralButton("Tum istekler") { _, _ -> hamPencere() }
+            .setTitle("Akislar")
+            .setItems(etiketler) { _, i -> coz(liste[i]) }
             .setNegativeButton("Kapat", null)
             .show()
     }
+
+    private fun dp(v: Int): Int =
+        (v * resources.displayMetrics.density).toInt()
+
+    private fun cam(renk: Int): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(renk)
+            cornerRadius = dp(14).toFloat()
+        }
 
     private fun kart(c: Cap) {
         val aciklama = buildString {
