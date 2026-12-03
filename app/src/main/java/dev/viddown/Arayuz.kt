@@ -75,6 +75,27 @@ object Arayuz {
         }
     }
 
+    /** Uzun basinca yapistirilan metni temizleyip adres olarak dondurur. */
+    fun adresSor(c: Context, baslangic: String = "", tamam: (String) -> Unit) {
+        val g = EditText(c).apply {
+            setText(baslangic)
+            hint = "https://..."
+            textSize = 14f
+            setSingleLine()
+            setTextColor(0xFFE4F2E9.toInt())
+            setHintTextColor(0xFF8FB39C.toInt())
+            setPadding(dp(c, 12), dp(c, 12), dp(c, 12), dp(c, 12))
+        }
+        AlertDialog.Builder(c)
+            .setTitle("Baglanti")
+            .setView(g)
+            .setPositiveButton("Tamam") { _, _ ->
+                Link.duzelt(g.text.toString())?.let { tamam(it) }
+            }
+            .setNegativeButton("Vazgec", null)
+            .show()
+    }
+
     fun yukleniyor(c: Context, m: String): ProgressDialog =
         ProgressDialog(c).apply { setMessage(m); setCancelable(false); show() }
 

@@ -28,6 +28,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private lateinit var akis: MaterialButton
     private var masaustu = false
     private var sayfaUrl = ""
+    private val tarayici = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val taranan: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onViewCreated(v: View, s: Bundle?) {
@@ -65,12 +67,16 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     Sniffer.add(u, r.requestHeaders ?: emptyMap(), v.url ?: sayfaUrl)
                 } catch (t: Throwable) { }
 
-                // İçerik denetimi: gövdesinde m3u8 saklanan JSON/API yanıtları
-                if (r.method != "GET") return null
-                val tipTahmin = r.requestHeaders?.entries
-                    ?.firstOrNull { it.key.equals("Accept", true) }?.value
-                if (!Sniffer.inceleMi(u, tipTahmin)) return null
-                return denetle(u, bas, v.url ?: sayfaUrl)
+                // Ic denetim: govdesinde m3u8 saklanan JSON/API yanitlari.
+                // WebView'in islemesini ENGELLEMEYIZ; ayri bir kopya arka planda taranir.
+                if (r.method == "GET") {
+                    val tipTahmin = r.requestHeaders?.entries
+                        ?.firstOrNull { it.key.equals("Accept", true) }?.value
+                    if (Sniffer.inceleMi(u, tipTahmin)) {
+                        arkaTara(u, bas, v.url ?: sayfaUrl)
+                    }
+                }
+                return null
             }
 
             @Deprecated("Deprecated in Java")
@@ -111,21 +117,30 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
     // ------------------------------------------------ ağ denetimi
 
-    /**
-     * İsteği kendimiz yapar, gövdesini tarar ve aynı yanıtı WebView'a geri verir.
-     * Böylece JSON içine gizlenmiş m3u8 adresleri de yakalanır.
-     */
-    private fun denetle(url: String, basliklar: Map<String, String>, sayfa: String):
-        WebResourceResponse? {
+    /** Ayni istegin bir kopyasini indirip govdesini tarar. WebView'i bloklamaz. */
+    private fun arkaTara(url: String, basliklar: Map<String, String>, sayfa: String) {
+        if (!taranan.add(url)) return
+        if (taranan.size > 500) { taranan.clear(); taranan.add(url) }
+        try {
+            tarayici.execute {
+                try { incele(url, basliklar, sayfa) } catch (t: Throwable) { }
+            }
+        } catch (t: Throwable) { }
+    }
+
+    private fun incele(url: String, basliklar: Map<String, String>, sayfa: String) {
         var bag: HttpURLConnection? = null
-        return try {
+        try {
             bag = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 20000
+                connectTimeout = 10000
+                readTimeout = 12000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
+                setRequestProperty("Accept-Encoding", "identity")
                 basliklar.forEach { (k, v) ->
-                    if (!k.equals("Host", true) && !k.equals("Content-Length", true)) {
+                    if (!k.equals("Host", true) && !k.equals("Content-Length", true) &&
+                        !k.equals("Accept-Encoding", true)
+                    ) {
                         try { setRequestProperty(k, v) } catch (t: Throwable) { }
                     }
                 }
@@ -134,29 +149,25 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 }
             }
             val kod = bag.responseCode
-            val tip = bag.contentType ?: "application/octet-stream"
-            val alt = tip.lowercase()
-            val metinMi = alt.contains("json") || alt.startsWith("text/") ||
-                alt.contains("plain") || alt.contains("javascript")
-            if (!metinMi) return null
+            if (kod >= 400) return
+            val tip = bag.contentType ?: ""
+            val metinMi = tip.contains("json", true) || tip.startsWith("text/", true) ||
+                tip.contains("plain", true) || tip.endsWith(".m3u8", true) ||
+                tip.contains("mpegurl", true) || tip.contains("dash", true)
+            if (!metinMi && tip.isNotBlank()) return
 
-            val akis = (if (kod in 200..299) bag.inputStream else bag.errorStream)
-                ?: return null
-            val veri = akis.use { it.readBytes() }
-            if (veri.isEmpty() || veri.size > 4_000_000) return null
-
+            val akis = bag.inputStream ?: return
+            val veri = akis.use { it.readNBytes(1_500_000) }
+            if (veri.isEmpty()) return
             val govde = String(veri, java.nio.charset.Charset.forName(charsetOf(tip)))
             val bulunan = try { Sniffer.govdeTara(url, govde, sayfa) } catch (t: Throwable) { 0 }
             if (bulunan > 0) {
                 activity?.runOnUiThread { if (isAdded) sayac() }
             }
-            WebResourceResponse(tip, charsetOf(tip), ByteArrayInputStream(veri)).apply {
-                if (kod >= 400) setStatusCodeAndReasonPhrase(kod, "OK")
-            }
         } catch (t: Throwable) {
-            null
+            // sessiz: bu sadece teshis taramasi
         } finally {
-            // bağlantıyı kapatmıyoruz: WebResourceResponse akışı okumayı sürdürür
+            try { bag?.disconnect() } catch (t: Throwable) { }
         }
     }
 
@@ -167,14 +178,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     // ------------------------------------------------ gezinme
 
     private fun yukle(g: String) {
-        var s = g.trim()
-        if (s.isEmpty()) return
-        if (!s.contains(".") || s.contains(" ")) {
-            s = "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(s, "UTF-8")
-        } else if (!s.startsWith("http")) {
-            s = "https://" + s
+        val s = Link.duzelt(g) ?: return
+        try { web.loadUrl(s) } catch (t: Throwable) {
+            Arayuz.tost(requireContext(), "Adres yuklenemedi")
         }
-        web.loadUrl(s)
     }
 
     fun geri(): Boolean {

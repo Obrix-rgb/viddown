@@ -9,6 +9,12 @@ import com.chaquo.python.android.PyApplication
 class VdApp : PyApplication() {
     override fun onCreate() {
         super.onCreate()
+        // Yakalanmayan her hatayi dosyaya yaz: uygulama kapansa da kanit kalir
+        val onceki = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { Kaza.yaz(this, "thread:" + (t?.name ?: "?"), e) } catch (x: Throwable) { }
+            onceki?.uncaughtException(t, e)
+        }
         try {
             Yol.kur(this)
         } catch (t: Throwable) {
