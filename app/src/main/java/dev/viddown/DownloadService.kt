@@ -170,13 +170,15 @@ class DownloadService : Service() {
         return true
     }
 
-    private fun wifiMi(): Boolean = try {
-        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-        val n = cm.activeNetwork ?: return false
-        val k = cm.getNetworkCapabilities(n) ?: return false
-        k.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            k.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-    } catch (t: Throwable) { true }
+    private fun wifiMi(): Boolean {
+        return try {
+            val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+            val n = cm.activeNetwork ?: return false
+            val k = cm.getNetworkCapabilities(n) ?: return false
+            k.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                k.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        } catch (t: Throwable) { true }
+    }
 
     private fun sarjdaMi(): Boolean = try {
         val bm = getSystemService(BATTERY_SERVICE) as BatteryManager

@@ -122,7 +122,7 @@ object Guncelleme {
     fun belkiDenetle(c: Context, sessiz: Boolean = true) {
         val simdi = System.currentTimeMillis()
         if (simdi - Tercih.guncellemeSon < 6L * 3600 * 1000) return
-        Tercih.guncellemeZamani(c, simdi)
+        Tercih.guncellemeZamani(simdi)
         val uyg = c.applicationContext
         Thread {
             val s = denetle(uyg) ?: return@Thread
