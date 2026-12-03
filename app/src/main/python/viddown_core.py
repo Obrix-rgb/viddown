@@ -125,25 +125,9 @@ def _mp4_mu(veri):
     return False
 
 
-def hls_info(url, hj="", workdir=""):
-    h = _hdr(hj)
-    try:
-        raw, final = _get(url, h, limit=3000000)
-    except Exception as e:
-        return _j({"hata": "%s: %s" % (type(e).__name__, e)})
-    if _mp4_mu(raw):
-        # Manifest degil, dogrudan medya dosyasi: ffmpeg ile indirilecek
-        return _j({"tur": "dosya", "baslik": final.rsplit("/", 1)[-1][:80],
-                   "sure": None, "drm": False, "live": False,
-                   "secenekler": [{"etiket": "Tek dosya", "kalite": 0,
-                                   "kbps": 0, "hiz": "", "mb": None,
-                                   "ses": "gomulu", "ses_dil": "?",
-                                   "ses_grup": "", "fps": "",
-                                   "url": final}],
-                   "ses_gruplari": []})
-    text = raw.decode("utf-8", "ignore")
-    if "#EXTM3U" not in text.upper():
-        return _j({"hata": "manifest degil"})
+def _hls_govde(text, final, h, istenen_url=""):
+    """m3u8 metninden secenek listesi uretir. Ag erisimi YAPMAZ
+    (ilk segment boyutu disinda, o da denenir ve basarisiz olursa atlanir)."""
     d = parse_m3u8(text, final)
     if d["master"] and d["variants"] and not d["duration"]:
         try:
@@ -204,10 +188,47 @@ def hls_info(url, hj="", workdir=""):
             {"dil": x["lang"], "ad": DIL.get(x["lang"], x["name"] or x["lang"]),
              "varsayilan": x["default"], "url": x["url"]} for x in xs]})
 
-    bas = urllib.parse.urlparse(url).path.rsplit("/", 1)[-1] or "video"
-    return _j({"tur": "hls", "baslik": bas[:80], "sure": sure or None,
-               "drm": d["drm"], "live": d["live"],
-               "secenekler": sec, "ses_gruplari": sg})
+    bas = urllib.parse.urlparse(istenen_url or final).path.rsplit("/", 1)[-1] or "video"
+    return {"tur": "hls", "baslik": bas[:80], "sure": sure or None,
+            "drm": d["drm"], "live": d["live"],
+            "secenekler": sec, "ses_gruplari": sg}
+
+
+
+
+def hls_metin(metin, taban_url, hj="", istenen_url=""):
+    """Disaridan (WebView icinden) alinmis m3u8 metnini cozer."""
+    try:
+        if not metin or "#EXTM3U" not in metin.upper():
+            return _j({"hata": "manifest degil (metin #EXTM3U icermiyor)"})
+        d = _hls_govde(metin, taban_url, _hdr(hj), istenen_url or taban_url)
+        return _j(d)
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:300])})
+
+
+def hls_info(url, hj="", workdir=""):
+    h = _hdr(hj)
+    try:
+        raw, final = _get(url, h, limit=3000000)
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, e)})
+    if _mp4_mu(raw):
+        return _j({"tur": "dosya", "baslik": final.rsplit("/", 1)[-1][:80],
+                   "sure": None, "drm": False, "live": False,
+                   "secenekler": [{"etiket": "Tek dosya", "kalite": 0,
+                                   "kbps": 0, "hiz": "", "mb": None,
+                                   "ses": "gomulu", "ses_dil": "?",
+                                   "ses_grup": "", "fps": "",
+                                   "url": final}],
+                   "ses_gruplari": []})
+    text = raw.decode("utf-8", "ignore")
+    if "#EXTM3U" not in text.upper():
+        return _j({"hata": "manifest degil"})
+    try:
+        return _j(_hls_govde(text, final, h, url))
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:300])})
 
 
 def sayfa_tara(url, hj="", workdir=""):

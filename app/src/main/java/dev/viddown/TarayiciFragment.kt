@@ -81,7 +81,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     val tipTahmin = r.requestHeaders?.entries
                         ?.firstOrNull { it.key.equals("Accept", true) }?.value
                     if (Sniffer.inceleMi(u, tipTahmin)) {
-                        arkaTara(u, bas, sayfaUrl)
+                        if (Sniffer.medyaMi(u)) masterOnbellek(u, bas, sayfaUrl)
+                        else arkaTara(u, bas, sayfaUrl)
                     }
                 }
                 return null
@@ -126,6 +127,13 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     // ------------------------------------------------ ağ denetimi
 
     /** Ayni istegin bir kopyasini indirip govdesini tarar. WebView'i bloklamaz. */
+    /** master.txt / playlist gibi adresleri YAKALANDIGI ANDA indirir.
+     *  Boylece token suresi dolmadan icerik elimizde olur. */
+    private fun masterOnbellek(url: String, basliklar: Map<String, String>, sayfa: String) {
+        if (Sniffer.govde(url) != null) return
+        arkaTara(url, basliklar, sayfa)
+    }
+
     private fun arkaTara(url: String, basliklar: Map<String, String>, sayfa: String) {
         if (!taranan.add(url)) return
         if (taranan.size > 500) { taranan.clear(); taranan.add(url) }
@@ -168,7 +176,9 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             val veri = akis.use { it.readNBytes(1_500_000) }
             if (veri.isEmpty()) return
             val govde = String(veri, java.nio.charset.Charset.forName(charsetOf(tip)))
-            Sniffer.govdeSakla(url, govde)
+            if (govde.contains("#EXTM3U", true) || govde.trimStart().startsWith("{")) {
+                Sniffer.govdeSakla(url, govde)
+            }
             val bulunan = try { Sniffer.govdeTara(url, govde, sayfa, basliklar) } catch (t: Throwable) { 0 }
             if (bulunan > 0) {
                 activity?.runOnUiThread { if (isAdded) sayac() }
@@ -228,6 +238,36 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 try { Sniffer.add(u, emptyMap(), sayfa) } catch (t: Throwable) { }
                 sayac()
             }
+        }
+
+        /** Sayfa icinden alinan m3u8 metni. */
+        @JavascriptInterface
+        fun akisMetni(url: String, taban: String, metin: String) {
+            val act = activity ?: return
+            val ctx = act.applicationContext
+            Thread {
+                val h = JSONObject()
+                try { h.put("Referer", taban) } catch (t: Throwable) { }
+                val r = try {
+                    Arayuz.py(ctx, "hls_metin", metin, url, h.toString(), url)
+                } catch (t: Throwable) {
+                    JSONObject().put("hata", t.message ?: "hata")
+                }
+                act.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    if (r.has("hata")) {
+                        Arayuz.hata(
+                            requireContext(), "Manifest cozulemedi",
+                            Arayuz.anlasilir(r.optString("hata")) +
+                                "\n\nMetnin ilk 400 karakteri: " + metin.take(400)
+                        )
+                    } else {
+                        Arayuz.kaliteSec(this) { sec, ses ->
+                            Arayuz.iseVer(this, null, r, sec, ses, h)
+                        }
+                    }
+                }
+            }.start()
         }
 
         /** Sayfa icinde fetch() ile alinan govde. */
@@ -303,6 +343,24 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             .setNeutralButton("JS ile getir") { _, _ -> jsGetir(c) }
             .setNegativeButton("Kapat", null)
             .show()
+    }
+
+    /** Sayfanin kendi fetch()'i ile m3u8 metnini alir ve cozer.
+     *  Cerez/TLS/HTTP2 tarayiciyla ayni oldugu icin 404/403 almaz. */
+    private fun jsMasterAl(c: Cap) {
+        if (!this::web.isInitialized) return
+        Arayuz.tost(requireContext(), "Sayfa icinden manifest aliniyor...")
+        val u = org.json.JSONObject.quote(c.url)
+        val t = org.json.JSONObject.quote(
+            if (c.sayfa.isNotBlank()) c.sayfa else sayfaUrl
+        )
+        val js = "(function(){var u=$u,t=$t;" +
+            "fetch(u,{credentials:'include'}).then(function(r){" +
+            "return r.text().then(function(x){try{VD.akisMetni(u,t,x)}catch(e){}})}).catch(" +
+            "function(e){try{VD.akisMetni(u,t,'HATA:'+String(e))}catch(x){}});})()"
+        try { web.evaluateJavascript(js, null) } catch (e: Throwable) {
+            Arayuz.tost(requireContext(), "Calistirilamadi")
+        }
     }
 
     /** Sayfanin kendi fetch()'i ile adresi getirir: cerez/TLS/HTTP2 aynen tarayici. */
@@ -498,18 +556,28 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
             var r: JSONObject = JSONObject().put("hata", "denenmedi")
             var sonBas = JSONObject()
-            var sonUrl = ""
+
+            // 1) ONCE yakalanmis govde: ag istegi yok, suresi dolmus olamaz
             for (a in adaylar) {
+                val govde = Sniffer.govde(a.url) ?: continue
+                if (!govde.contains("#EXTM3U", true)) continue
                 r = try {
-                    Arayuz.py(ctx, "hls_info", a.url, a.bas.toString(),
-                        ctx.filesDir.absolutePath)
+                    Arayuz.py(ctx, "hls_metin", govde, a.url, a.bas.toString(), a.url)
                 } catch (t: Throwable) {
-                    JSONObject().put("hata", t.message ?: "hls hatasi")
+                    JSONObject().put("hata", t.message ?: "metin hatasi")
                 }
-                if (!r.has("hata")) {
-                    sonBas = a.bas
-                    sonUrl = a.url
-                    break
+                if (!r.has("hata")) { sonBas = a.bas; break }
+            }
+            // 2) sonra ag uzerinden
+            if (r.has("hata")) {
+                for (a in adaylar) {
+                    r = try {
+                        Arayuz.py(ctx, "hls_info", a.url, a.bas.toString(),
+                            ctx.filesDir.absolutePath)
+                    } catch (t: Throwable) {
+                        JSONObject().put("hata", t.message ?: "hls hatasi")
+                    }
+                    if (!r.has("hata")) { sonBas = a.bas; break }
                 }
             }
             if (r.has("hata")) {
@@ -533,16 +601,16 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 if (!isAdded) return@runOnUiThread
                 if (son.has("hata")) {
                     AlertDialog.Builder(requireContext())
-                        .setTitle("Cozulemedi")
+                        .setTitle("Sunucu reddetti")
                         .setMessage(
                             Arayuz.anlasilir(son.optString("hata")) +
-                                "\n\nDenenen adres: " + adaylar.size +
-                                "\n\nSunucu 404 veriyorsa adres suresi dolmus " +
-                                "demektir. Videoyu OYNATIRKEN Akislar listesini ac ve " +
-                                "en ustteki [M] girdisini sec. Yine olmazsa: " +
-                                "Icerik / JS ile getir ile bana govdeyi gonder."
+                                "\n\nSunucu bu adrese dogrudan erisimi engelliyor " +
+                                "(404/403). Tarayicinin kendi uzerinden deneyelim mi? " +
+                                "Bu yontem cerez ve imzayi birebir kullanir."
                         )
-                        .setPositiveButton("JS ile getir") { _, _ -> jsGetir(c) }
+                        .setPositiveButton("Tarayici uzerinden dene") { _, _ ->
+                            jsMasterAl(c)
+                        }
                         .setNeutralButton("Tum istekler") { _, _ -> hamPencere() }
                         .setNegativeButton("Kapat", null)
                         .show()
