@@ -168,6 +168,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             val veri = akis.use { it.readNBytes(1_500_000) }
             if (veri.isEmpty()) return
             val govde = String(veri, java.nio.charset.Charset.forName(charsetOf(tip)))
+            Sniffer.govdeSakla(url, govde)
             val bulunan = try { Sniffer.govdeTara(url, govde, sayfa, basliklar) } catch (t: Throwable) { 0 }
             if (bulunan > 0) {
                 activity?.runOnUiThread { if (isAdded) sayac() }
@@ -229,6 +230,24 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             }
         }
 
+        /** Sayfa icinde fetch() ile alinan govde. */
+        @JavascriptInterface
+        fun govdeYanit(url: String, durum: String, metin: String) {
+            activity?.runOnUiThread {
+                if (!isAdded) return@runOnUiThread
+                AlertDialog.Builder(requireContext())
+                    .setTitle("JS fetch: " + durum)
+                    .setMessage(metin.take(3000).ifBlank { "(bos)" })
+                    .setPositiveButton("Kopyala") { _, _ -> kopyala(metin.take(20000)) }
+                    .setNeutralButton("Akis olarak dene") { _, _ ->
+                        val c = Cap(url, emptyMap(), "", "", sayfaUrl)
+                        coz(c)
+                    }
+                    .setNegativeButton("Kapat", null)
+                    .show()
+            }
+        }
+
         @JavascriptInterface
         fun topla(liste: String) {
             activity?.runOnUiThread {
@@ -281,9 +300,59 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             .setTitle(c.host)
             .setMessage(aciklama)
             .setPositiveButton("Indir") { _, _ -> coz(c) }
-            .setNeutralButton("yt-dlp ile") { _, _ -> ytdlp(c) }
+            .setNeutralButton("JS ile getir") { _, _ -> jsGetir(c) }
             .setNegativeButton("Kapat", null)
             .show()
+    }
+
+    /** Sayfanin kendi fetch()'i ile adresi getirir: cerez/TLS/HTTP2 aynen tarayici. */
+    private fun jsGetir(c: Cap) {
+        if (!this::web.isInitialized) return
+        Arayuz.tost(requireContext(), "Sayfa icinden aliniyor...")
+        val js = "(function(){var u=" + org.json.JSONObject.quote(c.url) + ";" +
+            "fetch(u,{credentials:'include'}).then(function(r){return r.text().then(function(t){" +
+            "try{VD.govdeYanit(u,String(r.status),t)}catch(e){}})}).catch(function(e){" +
+            "try{VD.govdeYanit(u,'HATA',String(e))}catch(x){}});})()"
+        try { web.evaluateJavascript(js, null) } catch (t: Throwable) {
+            Arayuz.tost(requireContext(), "Calistirilamadi")
+        }
+    }
+
+    /** Yakalanan adresin govdesini indirip gosterir (teshis). */
+    private fun icerikGor(c: Cap) {
+        val ctx = requireContext().applicationContext
+        val pd = Arayuz.yukleniyor(requireContext(), "Icerik aliniyor...")
+        Thread {
+            val sakli = Sniffer.govde(c.url)
+            var metin = sakli ?: ""
+            if (metin.isBlank()) {
+                metin = try {
+                    val u = java.net.URL(c.url).openConnection() as HttpURLConnection
+                    u.connectTimeout = 12000
+                    u.readTimeout = 15000
+                    c.headers.forEach { (k, v) -> try { u.setRequestProperty(k, v) } catch (t: Throwable) { } }
+                    val bag = u
+                    val kod = bag.responseCode
+                    val ak = if (kod in 200..299) bag.inputStream else bag.errorStream
+                    val veri = ak?.use { it.readNBytes(40000) } ?: ByteArray(0)
+                    "HTTP " + kod + "  (" + veri.size + " bayt)\n\n" +
+                        String(veri, java.nio.charset.Charset.forName("UTF-8"))
+                } catch (t: Throwable) {
+                    "Hata: " + (t.message ?: "")
+                }
+            }
+            val son = metin
+            activity?.runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (!isAdded) return@runOnUiThread
+                AlertDialog.Builder(requireContext())
+                    .setTitle("Icerik: " + c.ad)
+                    .setMessage(son.take(3000))
+                    .setPositiveButton("Kopyala") { _, _ -> kopyala(son.take(20000)) }
+                    .setNegativeButton("Kapat", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun hamPencere() {
@@ -395,42 +464,69 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val act = activity ?: return
         val ctx = requireContext().applicationContext
         val pd = Arayuz.yukleniyor(requireContext(), "Cozuluyor...")
+        val ref = if (c.sayfa.isNotBlank()) c.sayfa else sayfaUrl
 
         Thread {
-            val bas = JSONObject()
-            c.headers.forEach { (k, x) -> bas.put(k, x) }
-            val ref = if (c.sayfa.isNotBlank()) c.sayfa else sayfaUrl
-            if (!bas.has("Referer") && ref.isNotBlank()) bas.put("Referer", ref)
-            cerezEkle(bas, c.url, ref)
+            // Aday listesi: her aday KENDI basliklariyla denenir.
+            data class Aday(val url: String, val bas: JSONObject)
 
-            // 1) once yakalanan adres ve kardesleri
-            val adaylar = LinkedHashSet<String>()
-            adaylar.add(c.url)
-            if (Sniffer.segmentMi(c.url) || !c.url.contains(".m3u8")) {
-                adaylar.addAll(Sniffer.manifestAdaylari(c.url))
+            val adaylar = ArrayList<Aday>()
+            fun ekle(cap: Cap) {
+                if (adaylar.any { it.url == cap.url }) return
+                val b = JSONObject()
+                cap.headers.forEach { (k, v) -> b.put(k, v) }
+                if (!b.has("Referer") && ref.isNotBlank()) b.put("Referer", ref)
+                if (!b.has("Origin") && ref.isNotBlank()) {
+                    try { b.put("Origin", android.net.Uri.parse(ref).let {
+                        it.scheme + "://" + it.authority
+                    }) } catch (t: Throwable) { }
+                }
+                cerezEkle(b, cap.url, ref)
+                adaylar.add(Aday(cap.url, b))
             }
-            // 2) ayni sunucudan yakalanmis [M] master adaylari
-            Sniffer.masterBul(c.host).forEach { adaylar.add(it.url) }
+
+            ekle(c)
+            if (Sniffer.segmentMi(c.url) || !c.url.contains(".m3u8")) {
+                Sniffer.manifestAdaylari(c.url).forEach {
+                    ekle(Cap(it, c.headers, c.host, "", ref))
+                }
+            }
+            Sniffer.masterBul(c.host).forEach { ekle(it) }
+            // ayni hosttaki diger adaylar (son yakalanan once)
+            Sniffer.list().filter { it.host == c.host && it.url != c.url }
+                .forEach { ekle(it) }
 
             var r: JSONObject = JSONObject().put("hata", "denenmedi")
-            var sonBas = bas
-            for (u in adaylar) {
+            var sonBas = JSONObject()
+            var sonUrl = ""
+            for (a in adaylar) {
                 r = try {
-                    Arayuz.py(ctx, "hls_info", u, bas.toString(), ctx.filesDir.absolutePath)
+                    Arayuz.py(ctx, "hls_info", a.url, a.bas.toString(),
+                        ctx.filesDir.absolutePath)
                 } catch (t: Throwable) {
                     JSONObject().put("hata", t.message ?: "hls hatasi")
                 }
-                if (!r.has("hata")) break
+                if (!r.has("hata")) {
+                    sonBas = a.bas
+                    sonUrl = a.url
+                    break
+                }
             }
             if (r.has("hata")) {
+                val b = JSONObject()
+                c.headers.forEach { (k, v) -> b.put(k, v) }
+                if (!b.has("Referer") && ref.isNotBlank()) b.put("Referer", ref)
+                cerezEkle(b, c.url, ref)
                 r = try {
-                    Arayuz.py(ctx, "ytdlp_info", c.url, bas.toString(),
+                    Arayuz.py(ctx, "ytdlp_info", c.url, b.toString(),
                         ctx.filesDir.absolutePath, Yol.ffmpeg)
                 } catch (t: Throwable) {
                     JSONObject().put("hata", t.message ?: "hata")
                 }
+                if (!r.has("hata")) { sonBas = b; sonUrl = c.url }
             }
             val son = r
+            val basSon = sonBas
 
             act.runOnUiThread {
                 try { pd.dismiss() } catch (t: Throwable) { }
@@ -440,16 +536,19 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         .setTitle("Cozulemedi")
                         .setMessage(
                             Arayuz.anlasilir(son.optString("hata")) +
-                                "\n\nAkis adresi suresi dolmus olabilir. Videoyu " +
-                                "oynatirken tekrar dene; en ustteki [M] girdisini sec."
+                                "\n\nDenenen adres: " + adaylar.size +
+                                "\n\nSunucu 404 veriyorsa adres suresi dolmus " +
+                                "demektir. Videoyu OYNATIRKEN Akislar listesini ac ve " +
+                                "en ustteki [M] girdisini sec. Yine olmazsa: " +
+                                "Icerik / JS ile getir ile bana govdeyi gonder."
                         )
-                        .setPositiveButton("yt-dlp ile") { _, _ -> ytdlp(c) }
+                        .setPositiveButton("JS ile getir") { _, _ -> jsGetir(c) }
                         .setNeutralButton("Tum istekler") { _, _ -> hamPencere() }
                         .setNegativeButton("Kapat", null)
                         .show()
                 } else {
                     Arayuz.kaliteSec(this, son) { sec, ses ->
-                        Arayuz.iseVer(this, c, son, sec, ses, sonBas)
+                        Arayuz.iseVer(this, c, son, sec, ses, basSon)
                     }
                 }
             }
