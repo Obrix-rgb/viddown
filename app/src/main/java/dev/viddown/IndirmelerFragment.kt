@@ -17,6 +17,8 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
     private lateinit var liste: RecyclerView
     private lateinit var bos: View
     private lateinit var ozet: TextView
+    private lateinit var ara: EditText
+    private var sorgu = ""
 
     private val dinleyici = object : Isler.Dinleyici {
         override fun degisti() = yenile()
@@ -26,13 +28,22 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         liste = v.findViewById(R.id.liste)
         bos = v.findViewById(R.id.bos)
         ozet = v.findViewById(R.id.ozet)
+        ara = v.findViewById(R.id.ara)
+        ara.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) {
+                sorgu = s?.toString()?.trim() ?: ""
+                yenile()
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
+        })
         v.findViewById<TextView>(R.id.surum).text = "v" + BuildConfig.VERSION_NAME
         adapter = IndirmeAdapter(
             { x ->
                 if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
                 else Arayuz.tost(requireContext(), x.asama)
             },
-            { x -> silSor(x) },
+            { x -> islemSor(x) },
             { x -> silOnay(x) }
         )
         liste.layoutManager = LinearLayoutManager(requireContext())
@@ -58,9 +69,12 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
 
     private fun yenile() {
         if (!isAdded || !this::adapter.isInitialized) return
-        val l = Isler.list()
+        val tum = Isler.list()
+        val l = if (sorgu.isBlank()) tum else tum.filter {
+            it.ad.contains(sorgu, true) || it.site.contains(sorgu, true)
+        }
         adapter.guncelle(l)
-        bos.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
+        bos.visibility = if (tum.isEmpty()) View.VISIBLE else View.GONE
         val calisan = l.count { !it.bitti }
         val bitti = l.count { it.bitti && it.hata.isBlank() }
         val hatali = l.count { it.hata.isNotBlank() }
@@ -164,6 +178,47 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                 yenile()
             }
             .setNegativeButton("Vazgec", null)
+            .show()
+    }
+
+    /** Devam eden isi iptal et / hatali isi yeniden dene. */
+    private fun islemSor(x: Is) {
+        val c = requireContext()
+        val secenekler = ArrayList<String>()
+        if (!x.bitti && x.durum == Durum.CALISIYOR) secenekler.add("Iptal et")
+        if (x.durum == Durum.HATA || x.hatali) secenekler.add("Yeniden dene")
+        secenekler.add("Cihazdan sil")
+        if (secenekler.size == 1) { silOnay(x); return }
+
+        AlertDialog.Builder(c)
+            .setTitle(x.ad)
+            .setItems(secenekler.toTypedArray()) { _, i ->
+                when (secenekler[i]) {
+                    "Iptal et" -> {
+                        DownloadService.iptalEt(x.id)
+                        Isler.sil(x.id)
+                        Arayuz.tost(c, "Iptal edildi")
+                        yenile()
+                    }
+                    "Yeniden dene" -> {
+                        val ham = x.isJson
+                        if (ham.isBlank()) {
+                            Arayuz.tost(c, "Bu is yeniden baslatilamaz")
+                        } else {
+                            try {
+                                DownloadService.ekle(c, org.json.JSONObject(ham))
+                                Isler.sil(x.id)
+                                Arayuz.tost(c, "Kuyruga geri eklendi")
+                                yenile()
+                            } catch (t: Throwable) {
+                                Arayuz.tost(c, "Hata: " + (t.message ?: ""))
+                            }
+                        }
+                    }
+                    else -> silOnay(x)
+                }
+            }
+            .setNegativeButton("Kapat", null)
             .show()
     }
 

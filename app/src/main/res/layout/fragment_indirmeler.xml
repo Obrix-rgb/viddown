@@ -59,6 +59,23 @@
                 android:textSize="11.5sp" />
         </LinearLayout>
 
+        <EditText
+            android:id="@+id/ara"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginTop="2dp"
+            android:layout_marginEnd="12dp"
+            android:background="@drawable/kutu"
+            android:hint="Listede ara"
+            android:inputType="text"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:singleLine="true"
+            android:textColor="@color/fg"
+            android:textColorHint="@color/soluk"
+            android:textSize="12.5sp" />
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/liste"
             android:layout_width="match_parent"

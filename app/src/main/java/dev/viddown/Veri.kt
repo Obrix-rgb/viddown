@@ -9,6 +9,16 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
+/** Durumlar */
+object Durum {
+    const val BEKLIYOR = "bekliyor"
+    const val CALISIYOR = "calisiyor"
+    const val DURAKLATILDI = "duraklatildi"
+    const val TAMAM = "tamam"
+    const val HATA = "hata"
+    const val IPTAL = "iptal"
+}
+
 class Is(
     val id: String,
     var ad: String = "video",
@@ -27,15 +37,27 @@ class Is(
     @Volatile var dosya: String = ""
     @Volatile var bitti: Boolean = false
 
+    @Volatile var durum: String = Durum.BEKLIYOR
+    @Volatile var mod: String = "mp4"
+    @Volatile var yildiz: Boolean = false
+    @Volatile var deneme: Int = 0
+    @Volatile var isJson: String = ""          // kuyruk kaliciligi icin ham is
+    @Volatile var site: String = ""
+
+    val yuzuyor: Boolean get() = durum == Durum.CALISIYOR
+    val hatali: Boolean get() = durum == Durum.HATA || hata.isNotBlank()
+
     fun json(): JSONObject = JSONObject().apply {
         put("id", id); put("ad", ad); put("url", url); put("tur", tur)
         put("kalite", kalite); put("resim", resim); put("pct", pct)
         put("mb", mb); put("toplam", toplam); put("asama", asama)
         put("hata", hata); put("dosya", dosya); put("bitti", bitti)
+        put("durum", durum); put("mod", mod); put("yildiz", yildiz)
+        put("deneme", deneme); put("site", site)
+        if (isJson.isNotBlank()) put("is", isJson)
     }
 
-    /** Anlik goruntu: DiffUtil'in degisikligi gormesi icin sart.
-     *  Ayni nesne referansi karsilastirilirsa "degismedi" sanilir. */
+    /** Anlik goruntu: DiffUtil'in degisikligi gormesi icin sart. */
     fun kopya(): Is = Is(id, ad, url, tur, kalite, resim).apply {
         pct = this@Is.pct
         mb = this@Is.mb
@@ -46,6 +68,11 @@ class Is(
         hata = this@Is.hata
         dosya = this@Is.dosya
         bitti = this@Is.bitti
+        durum = this@Is.durum
+        mod = this@Is.mod
+        yildiz = this@Is.yildiz
+        deneme = this@Is.deneme
+        site = this@Is.site
     }
 
     companion object {
@@ -64,6 +91,12 @@ class Is(
             hata = o.optString("hata")
             dosya = o.optString("dosya")
             bitti = o.optBoolean("bitti")
+            durum = o.optString("durum", if (bitti) Durum.TAMAM else Durum.BEKLIYOR)
+            mod = o.optString("mod", "mp4")
+            yildiz = o.optBoolean("yildiz")
+            deneme = o.optInt("deneme", 0)
+            site = o.optString("site")
+            isJson = o.optString("is")
         }
     }
 }
@@ -74,14 +107,29 @@ object Isler {
     private val m = ConcurrentHashMap<String, Is>()
     private val din = CopyOnWriteArrayList<Dinleyici>()
     private val ui = Handler(Looper.getMainLooper())
+    private var sonHaber = 0L
 
     fun ekle(x: Is) { m[x.id] = x; haber() }
     fun al(id: String): Is? = m[id]
     fun sil(id: String) { m.remove(id); haber() }
+    fun temizle() { m.clear(); haber() }
     fun list(): List<Is> = m.values.sortedByDescending { it.id }
     fun dinle(d: Dinleyici) { if (!din.contains(d)) din.add(d) }
     fun birak(d: Dinleyici) { din.remove(d) }
-    fun haber() { ui.post { din.toList().forEach { it.degisti() } } }
+
+    /** Cok sik cagrilir: 120 ms'de bir birlestir. */
+    fun haber() {
+        val t = System.currentTimeMillis()
+        if (t - sonHaber < 120) {
+            ui.removeCallbacks(gonder)
+            ui.postDelayed(gonder, 120)
+            return
+        }
+        sonHaber = t
+        ui.post(gonder)
+    }
+
+    private val gonder = Runnable { din.toList().forEach { it.degisti() } }
 }
 
 object Depo {
@@ -106,21 +154,90 @@ object Depo {
 
     fun ekle(c: Context, x: Is) {
         val l = oku(c).toMutableList()
+        // ayni kayit varsa yildizi koru
+        val eski = l.firstOrNull { it.id == x.id }
+        if (eski != null) x.yildiz = x.yildiz || eski.yildiz
         l.removeAll { it.id == x.id }
         l.add(0, x)
-        kaydet(c, l.take(200))
+        kaydet(c, l.take(300))
     }
 
     fun sil(c: Context, id: String) {
         kaydet(c, oku(c).filter { it.id != id })
     }
+
+    fun yildizla(c: Context, id: String, yildiz: Boolean) {
+        kaydet(c, oku(c).map { if (it.id == id) { it.yildiz = yildiz; it } else it })
+    }
+
+    /** Ayni video daha once indirildi mi? (url veya ad benzerligi) */
+    fun yinelenen(c: Context, url: String, ad: String): Is? {
+        val temizUrl = url.substringBefore("?").lowercase()
+        return oku(c).firstOrNull {
+            it.hata.isBlank() &&
+                (it.url.substringBefore("?").lowercase() == temizUrl ||
+                    (ad.length > 6 && it.ad.equals(ad, true)))
+        }
+    }
+
+    fun disaAktar(c: Context): String = try {
+        val a = JSONArray()
+        oku(c).forEach { a.put(it.json()) }
+        a.toString(2)
+    } catch (t: Throwable) { "[]" }
+
+    /** @return eklenen kayit sayisi */
+    fun iceAktar(c: Context, metin: String): Int {
+        return try {
+            val a = JSONArray(metin)
+            val mevcut = oku(c).toMutableList()
+            var sayi = 0
+            for (i in 0 until a.length()) {
+                val x = Is.coz(a.getJSONObject(i))
+                if (x.id.isBlank()) continue
+                if (mevcut.none { it.id == x.id }) {
+                    mevcut.add(x)
+                    sayi++
+                }
+            }
+            kaydet(c, mevcut.sortedByDescending { it.id }.take(300))
+            sayi
+        } catch (t: Throwable) { 0 }
+    }
+}
+
+/** Kuyruk kaliciligi: uygulama kapaninca bekleyen isler kaybolmaz. */
+object Bekleyen {
+    private fun dosya(c: Context) = File(c.filesDir, "bekleyen.json")
+
+    fun kaydet(c: Context, isler: List<JSONObject>) {
+        try {
+            val a = JSONArray()
+            isler.forEach { a.put(it) }
+            dosya(c).writeText(a.toString())
+        } catch (t: Throwable) { }
+    }
+
+    fun oku(c: Context): List<JSONObject> {
+        val f = dosya(c)
+        if (!f.isFile) return emptyList()
+        return try {
+            val a = JSONArray(f.readText())
+            (0 until a.length()).mapNotNull {
+                try { a.getJSONObject(it) } catch (e: Throwable) { null }
+            }
+        } catch (t: Throwable) { emptyList() }
+    }
+
+    fun temizle(c: Context) {
+        try { dosya(c).delete() } catch (t: Throwable) { }
+    }
 }
 
 object Istek {
-    /** Paylasim/analizden gelen adres (indirmeler sekmesi isler). */
     @Volatile var baglanti: String? = null
-    /** Tarayicida acilacak sayfa. */
     @Volatile var sayfa: String? = null
+    @Volatile var mod: String = ""      // paylasimdan "sadece ses" gibi
 }
 
 object Yol {

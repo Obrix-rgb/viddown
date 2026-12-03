@@ -34,7 +34,8 @@ class IndirmeAdapter(
                     return x.pct == y.pct && x.asama == y.asama &&
                         x.hiz == y.hiz && x.eta == y.eta &&
                         x.mb == y.mb && x.toplam == y.toplam &&
-                        x.bitti == y.bitti && x.hata == y.hata && x.ad == y.ad
+                        x.bitti == y.bitti && x.hata == y.hata && x.ad == y.ad &&
+                        x.yildiz == y.yildiz && x.durum == y.durum
                 }
             }).dispatchUpdatesTo(this)
         } catch (t: Throwable) {
@@ -49,7 +50,7 @@ class IndirmeAdapter(
 
     override fun onBindViewHolder(h: H, pos: Int) {
         val x = veri[pos]
-        h.baslik.text = x.ad
+        h.baslik.text = (if (x.yildiz) "\u2605 " else "") + x.ad
         h.alt.text = Arayuz.meta(x)
 
         if (x.resim.isNotBlank()) {

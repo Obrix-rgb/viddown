@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -362,7 +363,7 @@ def _cerez_yolu(outdir):
 
 
 def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
-              mod="mp4"):
+              mod="mp4", hiz=0):
     ff = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
     o = {"quiet": True, "no_warnings": True, "noplaylist": True,
          "nocheckcertificate": True, "socket_timeout": 30, "retries": 3,
@@ -372,6 +373,8 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
     ck = _cerez_yolu(outdir)
     if ck:
         o["cookiefile"] = ck
+    if int(hiz or 0) > 0:
+        o["ratelimit"] = int(hiz) * 1024
     if probe:
         o["skip_download"] = True
         return o
@@ -649,9 +652,11 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
 
         import yt_dlp
         yh = int(j.get("yukseklik") or 0)
+        hz = int(j.get("hiz") or 0)
         with yt_dlp.YoutubeDL(
                 _ydl_opts(outdir, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
-                          yukseklik=yh, mod=(j.get("mod") or "mp4"))) as y:
+                          yukseklik=yh, mod=(j.get("mod") or "mp4"),
+                          hiz=hz)) as y:
             info = y.extract_info(j["url"], download=True)
         if info.get("_type") == "playlist":
             e = [x for x in (info.get("entries") or []) if x]
@@ -671,3 +676,64 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                    "boyut_mb": round(os.path.getsize(hedef) / 1048576.0, 1)})
     except Exception as e:
         return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:400])})
+
+
+def surum():
+    try:
+        import yt_dlp
+        return _j({"yt_dlp": yt_dlp.version.__version__, "python": sys.version.split()[0]})
+    except Exception as e:
+        return _j({"yt_dlp": "", "python": sys.version.split()[0], "hata": str(e)})
+
+
+def guncelle(hedef_klasor):
+    """yt-dlp'nin son surumunu indirir ve hedef klasore cikarir.
+    APK guncellemesi gerekmeden YouTube degisikliklerini yakalar."""
+    try:
+        import urllib.request
+        import zipfile
+        import io
+        url = "https://pypi.org/pypi/yt-dlp/json"
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            veri = json.loads(r.read().decode("utf-8", "ignore"))
+        surum = veri["info"]["version"]
+        wheel = None
+        for f in veri["urls"]:
+            if f.get("filename", "").endswith(".whl"):
+                wheel = f
+                break
+        if not wheel:
+            return _j({"hata": "wheel bulunamadi"})
+        os.makedirs(hedef_klasor, exist_ok=True)
+        req2 = urllib.request.Request(wheel["url"], headers={"User-Agent": UA})
+        with urllib.request.urlopen(req2, timeout=120) as r:
+            paket = r.read()
+        with zipfile.ZipFile(io.BytesIO(paket)) as z:
+            z.extractall(hedef_klasor)
+        return _j({"ok": True, "surum": surum,
+                   "boyut": round(len(paket) / 1048576.0, 2)})
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:200])})
+
+
+def tani(ffmpeg_bin=""):
+    """Saglik kontrolu: hangi bilesen calisiyor?"""
+    d = {"python": sys.version.split()[0]}
+    try:
+        import yt_dlp
+        d["yt_dlp"] = yt_dlp.version.__version__
+    except Exception as e:
+        d["yt_dlp"] = "yok"
+        d["yt_dlp_hata"] = str(e)[:120]
+    d["ffmpeg"] = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
+    if d["ffmpeg"]:
+        try:
+            r = subprocess.run([ffmpeg_bin, "-version"], capture_output=True,
+                               text=True, timeout=15)
+            d["ffmpeg_surum"] = (r.stdout or "").splitlines()[0][:60] if r.returncode == 0 else ""
+        except Exception as e:
+            d["ffmpeg_hata"] = str(e)[:120]
+    d["cerez"] = bool(_CEREZ and os.path.isfile(_CEREZ))
+    d["yazilabilir"] = os.access("/tmp", os.W_OK)
+    return _j(d)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Tema.Viddown" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Tema.Viddown" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/vurgu</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorSurface">@color/kart</item>
@@ -11,6 +11,32 @@
         <item name="android:colorBackground">@color/arkaplan</item>
         <item name="android:statusBarColor">@color/arkaplan</item>
         <item name="android:navigationBarColor">@color/kart</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Tema.Viddown.Acik" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#2E7D4F</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#13231A</item>
+        <item name="colorOutline">#C6D6CB</item>
+        <item name="android:colorBackground">#F3F7F4</item>
+        <item name="android:statusBarColor">#F3F7F4</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <style name="Tema.Viddown.Amoled" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/vurgu</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">#000000</item>
+        <item name="colorSurfaceVariant">#0A0A0A</item>
+        <item name="colorOnSurface">#E4F2E9</item>
+        <item name="colorOnSurfaceVariant">#8FB39C</item>
+        <item name="colorOutline">#1E1E1E</item>
+        <item name="android:colorBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

@@ -43,6 +43,18 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         akis.setOnClickListener { akisPencere() }
         akis.setOnLongClickListener { hamPencere(); true }
 
+        v.findViewById<View>(R.id.masaustu).setOnClickListener {
+            masaustu = !masaustu
+            web.settings.userAgentString =
+                if (masaustu) Arayuz.UA_MASAUSTU else Arayuz.UA_MOBIL
+            web.settings.useWideViewPort = true
+            web.reload()
+            Arayuz.tost(requireContext(), if (masaustu) "Masaustu site" else "Mobil site")
+        }
+        v.findViewById<View>(R.id.bul).setOnClickListener { sayfadaBul() }
+        v.findViewById<View>(R.id.topla).setOnClickListener { bolumleriTopla() }
+        if (Tercih.gizliMod) v.findViewById<View>(R.id.gizliEtiket).visibility = View.VISIBLE
+
         with(web.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -124,6 +136,14 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 try { startActivity(Intent(Intent.ACTION_VIEW, r.url)) } catch (t: Throwable) { }
                 return true
             }
+        }
+
+        if (Tercih.gizliMod) {
+            try {
+                android.webkit.CookieManager.getInstance().setAcceptCookie(false)
+                web.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                web.clearHistory()
+            } catch (t: Throwable) { }
         }
 
         if (s == null) web.loadUrl(Tercih.anaSayfa()) else web.restoreState(s)
@@ -221,6 +241,70 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         if (!this::web.isInitialized) return
         val s = Link.duzelt(u) ?: return
         try { web.loadUrl(s) } catch (t: Throwable) { }
+    }
+
+    /** Sayfa icinde metin ara (basit find-in-page). */
+    private fun sayfadaBul() {
+        val c = requireContext()
+        val g = EditText(c).apply {
+            hint = "Sayfada ara"
+            textSize = 14f
+            setSingleLine()
+            setTextColor(0xFFE4F2E9.toInt())
+            setHintTextColor(0xFF8FB39C.toInt())
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        AlertDialog.Builder(c)
+            .setTitle("Sayfada bul")
+            .setView(g)
+            .setPositiveButton("Ara") { _, _ ->
+                val q = g.text.toString().trim()
+                if (q.isNotEmpty()) {
+                    web.findAllAsync(q)
+                    Arayuz.tost(c, "Araniyor: " + q)
+                }
+            }
+            .setNeutralButton("Temizle") { _, _ -> web.clearMatches() }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    /** Sayfadaki bolum/video baglantilarini toplayip kuyruga ekleme secenegi sunar. */
+    private fun bolumleriTopla() {
+        if (!this::web.isInitialized) return
+        Arayuz.tost(requireContext(), "Baglantilar toplaniyor...")
+        web.evaluateJavascript(JS_BAGLANTI) { sonuc ->
+            if (!isAdded) return@evaluateJavascript
+            val liste = try {
+                org.json.JSONArray(sonuc ?: "[]").let { a ->
+                    (0 until a.length()).map { a.getString(it) }
+                }
+            } catch (t: Throwable) { emptyList() }
+            if (liste.isEmpty()) {
+                Arayuz.tost(requireContext(), "Baglanti bulunamadi")
+                return@evaluateJavascript
+            }
+            val etiketler = liste.take(60).map {
+                it.substringAfterLast("/").take(50).ifBlank { it.take(50) }
+            }.toTypedArray()
+            AlertDialog.Builder(requireContext())
+                .setTitle("Bolum baglantilari (" + liste.size + ")")
+                .setItems(etiketler) { _, i ->
+                    web.loadUrl(liste[i])
+                }
+                .setNeutralButton("Hepsini kopyala") { _, _ ->
+                    val cm = requireContext()
+                        .getSystemService(android.content.ClipboardManager::class.java)
+                    cm.setPrimaryClip(
+                        android.content.ClipData.newPlainText(
+                            "viddown", liste.joinToString("\n")
+                        )
+                    )
+                    Arayuz.tost(requireContext(), liste.size.toString() + " baglanti kopyalandi")
+                }
+                .setNegativeButton("Kapat", null)
+                .show()
+        }
     }
 
     fun geri(): Boolean {
@@ -780,6 +864,24 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     }
 
     companion object {
+        /** Sayfadaki bolum/video baglantilarini toplar. */
+        const val JS_BAGLANTI = """
+        (function(){
+          var out = [];
+          try{
+            document.querySelectorAll('a[href]').forEach(function(a){
+              var h = a.href || '';
+              if(!/^https?:/i.test(h)) return;
+              if(/bolum|episode|sezon|season|izle|watch|video/i.test(h)) out.push(h);
+            });
+          }catch(e){}
+          var uniq = [];
+          var gor = {};
+          for(var i=0;i<out.length;i++){ if(!gor[out[i]]){ gor[out[i]]=1; uniq.push(out[i]); } }
+          return JSON.stringify(uniq.slice(0,200));
+        })();
+        """
+
         /** SPA gezinmesini yakalar: pushState/replaceState/popstate/hashchange. */
         const val JS_ADRES = """
         (function(){
