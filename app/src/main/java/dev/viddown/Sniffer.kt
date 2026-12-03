@@ -275,7 +275,7 @@ object Sniffer {
     fun altyaziMi(url: String): Boolean {
         val u = url.lowercase()
         return u.contains("sublist") || u.contains("subtitle") ||
-            Regex("(^|[/._-])sub([._-]|s?\d)").containsMatchIn(u) ||
+            Regex("(^|[/._-])sub([._-]|s?[0-9])").containsMatchIn(u) ||
             u.endsWith(".vtt") || u.endsWith(".srt")
     }
 
