@@ -157,6 +157,9 @@ class DownloadService : Service() {
         val ek = when {
             a.contains("bot") || a.contains("sign in") || a.contains("cookies") ->
                 "\n\nIpucu: Ayarlar > Cerez bolumune cookies.txt icerigini ekle."
+            a.contains("postprocessing") || a.contains("stream #") ->
+                "\n\nIpucu: Ses/video kodegi konteynere uymadi. Baska bir " +
+                "kalite (ornegin 720p) secmeyi dene."
             a.contains("ffmpeg") ->
                 "\n\nIpucu: Bu akista ses ayri geliyor; ffmpeg ikilisi gerekiyor."
             a.contains("403") || a.contains("forbidden") ->
