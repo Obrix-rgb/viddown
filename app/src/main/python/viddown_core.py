@@ -109,12 +109,38 @@ def parse_m3u8(text, base):
     return d
 
 
+def _mp4_mu(veri):
+    """Baytlarda MP4/ftyp imzasi var mi?"""
+    try:
+        bas = veri[:64]
+        if b"ftyp" in bas:
+            return True
+        if bas[:4] in (b"\x00\x00\x00\x18", b"\x00\x00\x00\x20",
+                       b"\x00\x00\x00\x1c", b"\x00\x00\x00\x14"):
+            return True
+        if b"moov" in veri[:4096] or b"mdat" in veri[:4096]:
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def hls_info(url, hj="", workdir=""):
     h = _hdr(hj)
     try:
-        raw, final = _get(url, h)
+        raw, final = _get(url, h, limit=3000000)
     except Exception as e:
         return _j({"hata": "%s: %s" % (type(e).__name__, e)})
+    if _mp4_mu(raw):
+        # Manifest degil, dogrudan medya dosyasi: ffmpeg ile indirilecek
+        return _j({"tur": "dosya", "baslik": final.rsplit("/", 1)[-1][:80],
+                   "sure": None, "drm": False, "live": False,
+                   "secenekler": [{"etiket": "Tek dosya", "kalite": 0,
+                                   "kbps": 0, "hiz": "", "mb": None,
+                                   "ses": "gomulu", "ses_dil": "?",
+                                   "ses_grup": "", "fps": "",
+                                   "url": final}],
+                   "ses_gruplari": []})
     text = raw.decode("utf-8", "ignore")
     if "#EXTM3U" not in text.upper():
         return _j({"hata": "manifest degil"})
@@ -475,6 +501,21 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
 
     cb = CB()
     try:
+        if j.get("kind") == "dosya":
+            sure = float(j.get("sure") or 0)
+            cikti = os.path.join(outdir, ad + ".mp4")
+            if ffmpeg_bin and os.path.isfile(ffmpeg_bin):
+                _ffmpeg_hls(j["url"], None, h, ffmpeg_bin, cikti, cb, sure)
+            else:
+                # ffmpeg yok: duz indirme
+                raw, _ = _get(j["url"], h, limit=2 * 1024 * 1024 * 1024,
+                              timeout=1800)
+                with open(cikti, "wb") as f:
+                    f.write(raw)
+            cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+            return _j({"dosya": cikti, "boyut_mb":
+                       round(os.path.getsize(cikti) / 1048576.0, 1)})
+
         if j.get("kind") == "hls":
             sure = float(j.get("sure") or 0)
             cikti = os.path.join(outdir, ad + ".mp4")

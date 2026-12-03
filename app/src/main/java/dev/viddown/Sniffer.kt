@@ -221,7 +221,12 @@ object Sniffer {
      * Yanıt gövdesini tarar; m3u8/mpd/mp4 adreslerini çıkarır.
      * @return bulunan adres sayısı
      */
-    fun govdeTara(url: String, govde: String, sayfa: String): Int {
+    fun govdeTara(
+        url: String,
+        govde: String,
+        sayfa: String,
+        basliklar: Map<String, String> = emptyMap()
+    ): Int {
         if (govde.isEmpty()) return 0
         val anahtar = url + "#" + govde.length
         if (!alinan.add(anahtar)) return 0
@@ -249,7 +254,7 @@ object Sniffer {
         if (metin.contains("#EXTM3U", true)) bulunan.add(url)
 
         for (a in bulunan.take(12)) {
-            ekleCap(a, emptyMap(), sayfa, "govde:" + Uri.parse(url).host)
+            ekleCap(a, basliklar, sayfa, "govde:" + Uri.parse(url).host)
             sayi++
         }
         return sayi
@@ -260,6 +265,18 @@ object Sniffer {
             val u = Uri.parse(taban)
             "${u.scheme}://${u.authority}$yol"
         } catch (t: Throwable) { yol }
+    }
+
+    /** Belirli host icin manifest olma ihtimali en yuksek adaylar. */
+    fun masterBul(host: String): List<Cap> =
+        m.values.filter { it.host == host && it.masterMi }
+
+    /** Altyazi/segment listesi gibi video olmayan girdiler. */
+    fun altyaziMi(url: String): Boolean {
+        val u = url.lowercase()
+        return u.contains("sublist") || u.contains("subtitle") ||
+            Regex("(^|[/._-])sub([._-]|s?\d)").containsMatchIn(u) ||
+            u.endsWith(".vtt") || u.endsWith(".srt")
     }
 
     fun list(): List<Cap> = m.values.sortedByDescending { it.kaynak.startsWith("govde") }
