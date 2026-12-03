@@ -79,10 +79,21 @@ object Sniffer {
     private val m = ConcurrentHashMap<String, Cap>()
     private val ham = CopyOnWriteArrayList<Ham>()
     private val alinan = HashSet<String>()      // yanıtı işlenmiş URL'ler
-    private val tut = setOf(
-        "referer", "origin", "user-agent", "cookie",
-        "authorization", "x-requested-with", "accept", "accept-language"
+    /** Indirmeye tasinmamasi gereken basliklar. Digerleri AYNEN korunur. */
+    private val at = setOf(
+        "host", "content-length", "accept-encoding", "connection",
+        "transfer-encoding", "content-type"
     )
+
+    /** Yakalanan yanit govdelerinin ilk parcasi (teshis icin). */
+    private val govdeler = ConcurrentHashMap<String, String>()
+
+    fun govde(url: String): String? = govdeler[url]
+
+    fun govdeSakla(url: String, metin: String) {
+        if (govdeler.size > 120) govdeler.clear()
+        govdeler[url] = metin.take(6000)
+    }
 
     // ------------------------------------------------ sınıflandırma
 
@@ -163,7 +174,7 @@ object Sniffer {
         val anahtar = host + "|" + yol
         val yeni = Cap(
             url,
-            headers.filterKeys { it.lowercase() in tut },
+            headers.filterKeys { it.lowercase() !in at },
             host, yol, sayfa, kaynak
         )
         val eski = m[anahtar]
