@@ -208,7 +208,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     }
 
     private fun sayac() {
-        if (!android.os.Looper.myLooper().equals(android.os.Looper.getMainLooper())) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             activity?.runOnUiThread { if (isAdded) sayac() }
             return
         }
