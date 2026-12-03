@@ -31,6 +31,7 @@ object Tercih {
     fun yukle(c: Context) {
         ANLIK.aramaMotoru = p(c).getString("arama", "google") ?: "google"
         guncellemeSon = p(c).getLong("guncelleme_son", 0L)
+        Engel.acik = p(c).getBoolean("reklam", true)
         yokSayilanSurum = p(c).getString("yok_say", "") ?: ""
     }
 
@@ -41,6 +42,11 @@ object Tercih {
 
     @Volatile var guncellemeSon: Long = 0L
     @Volatile var yokSayilanSurum: String = ""
+
+    fun reklamKaydet(c: Context, acik: Boolean) {
+        Engel.acik = acik
+        p(c).edit().putBoolean("reklam", acik).apply()
+    }
 
     fun guncellemeZamani(c: Context, t: Long) {
         guncellemeSon = t
