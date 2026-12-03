@@ -400,11 +400,14 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0):
                     tot = (d.get("total_bytes")
                            or d.get("total_bytes_estimate") or 0)
                     dn = d.get("downloaded_bytes") or 0
+                    etap = "Indiriliyor"
+                    if not tot:
+                        etap = "Indiriliyor %.1f MB" % (dn / 1048576.0)
                     cb.onProgress(dn * 100.0 / tot if tot else 0.0,
                                   dn / 1048576.0,
                                   (tot / 1048576.0) if tot else 0.0,
                                   (d.get("speed") or 0) / 1048576.0,
-                                  int(d.get("eta") or 0), "Indiriliyor")
+                                  int(d.get("eta") or 0), etap)
                 elif d.get("status") == "finished":
                     cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
             except Exception:
@@ -478,12 +481,22 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0):
     try:
         for satir in p.stdout:
             s = (satir or "").strip()
-            if s.startswith("out_time_us=") and sure:
+            if s.startswith("out_time_us=") or s.startswith("out_time_ms="):
                 try:
-                    us = int(s.split("=", 1)[1])
-                    pct = max(0.0, min(99.0, us / 1000000.0 / sure * 100.0))
-                    cb.onProgress(round(pct, 1), 0.0, sure / 60.0, 0.0, 0,
-                                  "Indiriliyor")
+                    deger = int(s.split("=", 1)[1])
+                    # ffmpeg 3.x out_time_us, 4+ out_time_ms (mikrosaniye) verir
+                    sn = deger / 1000000.0
+                    if s.startswith("out_time_ms=") and sn > 100000:
+                        sn = deger / 1000.0
+                    if sure:
+                        pct = max(0.0, min(99.0, sn / sure * 100.0))
+                        cb.onProgress(round(pct, 1), 0.0, sure / 60.0, 0.0,
+                                      max(0, int(sure - sn)),
+                                      "Indiriliyor %d:%02d" % (int(sn) // 60, int(sn) % 60))
+                    else:
+                        # sure bilinmiyor: en azindan gecen sure gorunsun
+                        cb.onProgress(0.0, 0.0, 0.0, 0.0, 0,
+                                      "Indiriliyor %d:%02d" % (int(sn) // 60, int(sn) % 60))
                 except Exception:
                     pass
             elif s.startswith("progress=") and s.endswith("end"):

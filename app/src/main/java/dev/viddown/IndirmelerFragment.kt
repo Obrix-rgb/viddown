@@ -32,7 +32,8 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                 if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
                 else Arayuz.tost(requireContext(), x.asama)
             },
-            { x -> silSor(x) }
+            { x -> silSor(x) },
+            { x -> silOnay(x) }
         )
         liste.layoutManager = LinearLayoutManager(requireContext())
         liste.adapter = adapter
@@ -141,6 +142,29 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                 }
             }
         }.start()
+    }
+
+    /** Cihazdan sil: dosya + MediaStore kaydi + liste kaydi. */
+    private fun silOnay(x: Is) {
+        val c = requireContext()
+        AlertDialog.Builder(c)
+            .setTitle("Silinsin mi?")
+            .setMessage(
+                x.ad + "\n\n" + (if (x.bitti && x.hata.isBlank())
+                    "Video cihazdan silinecek." else "Indirme iptal edilip kayit silinecek.")
+            )
+            .setPositiveButton("Sil") { _, _ ->
+                val silindi = Medya.sil(c, x.dosya, x.ad)
+                Isler.sil(x.id)
+                Depo.sil(c, x.id)
+                Arayuz.tost(
+                    c,
+                    if (silindi) "Cihazdan silindi" else "Kayit silindi (dosya bulunamadi)"
+                )
+                yenile()
+            }
+            .setNegativeButton("Vazgec", null)
+            .show()
     }
 
     private fun silSor(x: Is) {

@@ -22,7 +22,8 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
                 if (x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
                 else Arayuz.hata(requireContext(), "Hata", x.hata)
             },
-            { x -> silSor(x) }
+            { x -> silSor(x) },
+            { x -> silOnay(x) }
         )
         liste.layoutManager = LinearLayoutManager(requireContext())
         liste.adapter = adapter
@@ -33,6 +34,23 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
         val l = Depo.oku(requireContext())
         adapter.guncelle(l)
         bos.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun silOnay(x: Is) {
+        val c = requireContext()
+        AlertDialog.Builder(c)
+            .setTitle("Silinsin mi?")
+            .setMessage(x.ad + "\n\nVideo cihazdan silinecek.")
+            .setPositiveButton("Sil") { _, _ ->
+                val silindi = Medya.sil(c, x.dosya, x.ad)
+                Depo.sil(c, x.id)
+                Arayuz.tost(
+                    c, if (silindi) "Cihazdan silindi" else "Kayit silindi"
+                )
+                onResume()
+            }
+            .setNegativeButton("Vazgec", null)
+            .show()
     }
 
     private fun silSor(x: Is) {

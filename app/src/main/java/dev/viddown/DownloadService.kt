@@ -112,10 +112,12 @@ class DownloadService : Service() {
                 islem.eta = eta
                 if (asama.isNotBlank()) islem.asama = asama
                 val t = System.currentTimeMillis()
-                if (t - sonT > 700) {
+                // Liste her zaman guncellensin (once yalnizca bildirimde cagriliyordu
+                // -> kart %0'da takili kaliyordu)
+                Isler.haber()
+                if (t - sonT > 800) {
                     sonT = t
                     bildirGuncelle(islem.asama, islem.ad, pct)
-                    Isler.haber()
                 }
             }
             val r = JSONObject(
