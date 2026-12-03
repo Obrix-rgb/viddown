@@ -168,7 +168,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             val veri = akis.use { it.readNBytes(1_500_000) }
             if (veri.isEmpty()) return
             val govde = String(veri, java.nio.charset.Charset.forName(charsetOf(tip)))
-            val bulunan = try { Sniffer.govdeTara(url, govde, sayfa) } catch (t: Throwable) { 0 }
+            val bulunan = try { Sniffer.govdeTara(url, govde, sayfa, basliklar) } catch (t: Throwable) { 0 }
             if (bulunan > 0) {
                 activity?.runOnUiThread { if (isAdded) sayac() }
             }
@@ -248,7 +248,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val cs = Sniffer.list()
         if (cs.isEmpty()) { hamPencere(); return }
 
-        val etiketler = cs.map {
+        val videoAkis = cs.filter { !Sniffer.altyaziMi(it.url) }
+        val altyazi = cs.size - videoAkis.size
+        val goster = if (videoAkis.isEmpty()) cs else videoAkis
+        val etiketler = goster.map {
             val im = when {
                 it.masterMi -> "[M] "
                 it.kaynak.startsWith("govde") -> "[!] "
@@ -258,8 +261,11 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         }.toTypedArray()
 
         AlertDialog.Builder(requireContext())
-            .setTitle("Indirilebilir akis (" + cs.size + ")")
-            .setItems(etiketler) { _, i -> kart(cs[i]) }
+            .setTitle(
+                "Indirilebilir akis (" + goster.size + ")" +
+                    (if (altyazi > 0) "  ·  " + altyazi + " altyazi" else "")
+            )
+            .setItems(etiketler) { _, i -> kart(goster[i]) }
             .setNeutralButton("Tum istekler") { _, _ -> hamPencere() }
             .setNegativeButton("Kapat", null)
             .show()
@@ -372,6 +378,19 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
     // ------------------------------------------------ indirme
 
+    /** WebView oturumunun cerezlerini basliklara ekler. */
+    private fun cerezEkle(bas: JSONObject, url: String, sayfa: String) {
+        try {
+            val cm = android.webkit.CookieManager.getInstance()
+            val c1 = cm.getCookie(url)
+            if (!c1.isNullOrBlank() && !bas.has("Cookie")) bas.put("Cookie", c1)
+            if (sayfa.isNotBlank()) {
+                val c2 = cm.getCookie(sayfa)
+                if (!c2.isNullOrBlank() && !bas.has("Cookie")) bas.put("Cookie", c2)
+            }
+        } catch (t: Throwable) { }
+    }
+
     private fun coz(c: Cap) {
         val act = activity ?: return
         val ctx = requireContext().applicationContext
@@ -380,41 +399,52 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         Thread {
             val bas = JSONObject()
             c.headers.forEach { (k, x) -> bas.put(k, x) }
-            if (!bas.has("Referer")) {
-                val ref = if (c.sayfa.isNotBlank()) c.sayfa else sayfaUrl
-                if (ref.isNotBlank()) bas.put("Referer", ref)
-            }
-            val adaylar = ArrayList<String>()
+            val ref = if (c.sayfa.isNotBlank()) c.sayfa else sayfaUrl
+            if (!bas.has("Referer") && ref.isNotBlank()) bas.put("Referer", ref)
+            cerezEkle(bas, c.url, ref)
+
+            // 1) once yakalanan adres ve kardesleri
+            val adaylar = LinkedHashSet<String>()
             adaylar.add(c.url)
             if (Sniffer.segmentMi(c.url) || !c.url.contains(".m3u8")) {
                 adaylar.addAll(Sniffer.manifestAdaylari(c.url))
             }
+            // 2) ayni sunucudan yakalanmis [M] master adaylari
+            Sniffer.masterBul(c.host).forEach { adaylar.add(it.url) }
+
             var r: JSONObject = JSONObject().put("hata", "denenmedi")
-            var bulunanBas: JSONObject = bas
+            var sonBas = bas
             for (u in adaylar) {
                 r = try {
                     Arayuz.py(ctx, "hls_info", u, bas.toString(), ctx.filesDir.absolutePath)
                 } catch (t: Throwable) {
                     JSONObject().put("hata", t.message ?: "hls hatasi")
                 }
-                if (!r.has("hata")) {
-                    bulunanBas = bas
-                    break
+                if (!r.has("hata")) break
+            }
+            if (r.has("hata")) {
+                r = try {
+                    Arayuz.py(ctx, "ytdlp_info", c.url, bas.toString(),
+                        ctx.filesDir.absolutePath, Yol.ffmpeg)
+                } catch (t: Throwable) {
+                    JSONObject().put("hata", t.message ?: "hata")
                 }
             }
             val son = r
-            val sonBas = bulunanBas
 
             act.runOnUiThread {
                 try { pd.dismiss() } catch (t: Throwable) { }
                 if (!isAdded) return@runOnUiThread
                 if (son.has("hata")) {
                     AlertDialog.Builder(requireContext())
-                        .setTitle("HLS cozulemedi")
-                        .setMessage(Arayuz.anlasilir(son.optString("hata")) +
-                            "\n\nSitede oynatilan video baska bir yontemle geliyor " +
-                            "olabilir. 'yt-dlp ile' secenegini dene.")
+                        .setTitle("Cozulemedi")
+                        .setMessage(
+                            Arayuz.anlasilir(son.optString("hata")) +
+                                "\n\nAkis adresi suresi dolmus olabilir. Videoyu " +
+                                "oynatirken tekrar dene; en ustteki [M] girdisini sec."
+                        )
                         .setPositiveButton("yt-dlp ile") { _, _ -> ytdlp(c) }
+                        .setNeutralButton("Tum istekler") { _, _ -> hamPencere() }
                         .setNegativeButton("Kapat", null)
                         .show()
                 } else {
@@ -439,6 +469,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             val bas = JSONObject()
             c.headers.forEach { (k, x) -> bas.put(k, x) }
             bas.put("Referer", hedef)
+            cerezEkle(bas, hedef, hedef)
             val r = try {
                 Arayuz.py(
                     ctx, "ytdlp_info", hedef, bas.toString(),

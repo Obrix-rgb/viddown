@@ -412,7 +412,14 @@ object Arayuz {
                     }
                 }
                 val job = JSONObject().apply {
-                    put("kind", if (info.optString("tur") == "hls") "hls" else "yt")
+                    put(
+                        "kind",
+                        when (info.optString("tur")) {
+                            "hls" -> "hls"
+                            "dosya" -> "dosya"
+                            else -> "yt"
+                        }
+                    )
                     put("url", o.optString("url"))
                     put("audio", ses ?: "")
                     put("headers", bas.toString())
