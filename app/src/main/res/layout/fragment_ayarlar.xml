@@ -65,6 +65,49 @@
             app:strokeWidth="1dp" />
 
         <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Son hatalar"
+            android:textColor="@color/fg"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Uygulama coktuyse sebebi burada yazar. Bildirmek icin uzun basip kopyala."
+            android:textColor="@color/soluk"
+            android:textSize="11.5sp" />
+
+        <TextView
+            android:id="@+id/kaza"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/kutu"
+            android:fontFamily="monospace"
+            android:padding="10dp"
+            android:textColor="@color/soluk"
+            android:textIsSelectable="true"
+            android:textSize="10sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/kazaSil"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Hata kaydini sil"
+            android:textColor="@color/fg"
+            android:visibility="gone"
+            app:backgroundTint="@color/kart"
+            app:strokeColor="@color/cizgi"
+            app:strokeWidth="1dp" />
+
+        <TextView
             android:id="@+id/hakkinda"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

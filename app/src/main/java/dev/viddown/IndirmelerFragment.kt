@@ -88,9 +88,12 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
             .setTitle("Baglantidan indir")
             .setView(g)
             .setPositiveButton("Analiz et") { _, _ ->
-                val u = g.text.toString().trim()
-                if (u.startsWith("http")) analiz(u)
-                else Arayuz.tost(c, "Gecerli bir adres gir")
+                val ham = g.text.toString()
+                if (!Link.adresMi(ham)) {
+                    Arayuz.tost(c, "Gecerli bir adres gir (ornek: site.com/video/123)")
+                    return@setPositiveButton
+                }
+                Link.duzelt(ham)?.let { analiz(it) }
             }
             .setNegativeButton("Vazgec", null)
             .show()

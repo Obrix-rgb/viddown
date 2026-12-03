@@ -50,9 +50,23 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             }
         }
 
+        val kaza = v.findViewById<TextView>(R.id.kaza)
+        val kazaSil = v.findViewById<View>(R.id.kazaSil)
+        fun kazaYenile() {
+            val k = Kaza.oku(ctx)
+            kaza.text = if (k.isBlank()) "Kayitli hata yok." else k
+            kazaSil.visibility = if (k.isBlank()) View.GONE else View.VISIBLE
+        }
+        kazaYenile()
+        kazaSil.setOnClickListener {
+            Kaza.sil(ctx)
+            kazaYenile()
+            Arayuz.tost(ctx, "Silindi")
+        }
+
         val ff = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so").isFile
         v.findViewById<TextView>(R.id.hakkinda).text = buildString {
-            appendLine("viddown 4.1")
+            appendLine("viddown " + BuildConfig.VERSION_NAME)
             appendLine()
             appendLine("Aktarim: /Android/data/dev.viddown/files/Download")
             appendLine("Tamamlananlar ayrica Downloads/Viddown klasorune kopyalanir.")
