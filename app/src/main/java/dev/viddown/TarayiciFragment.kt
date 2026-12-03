@@ -262,8 +262,9 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                                 "\n\nMetnin ilk 400 karakteri: " + metin.take(400)
                         )
                     } else {
-                        Arayuz.kaliteSec(this) { sec, ses ->
-                            Arayuz.iseVer(this, null, r, sec, ses, h)
+                        val f = this@TarayiciFragment
+                        Arayuz.kaliteSec(f, r) { sec, ses ->
+                            Arayuz.iseVer(f, null, r, sec, ses, h)
                         }
                     }
                 }
@@ -591,7 +592,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 } catch (t: Throwable) {
                     JSONObject().put("hata", t.message ?: "hata")
                 }
-                if (!r.has("hata")) { sonBas = b; sonUrl = c.url }
+                if (!r.has("hata")) { sonBas = b }
             }
             val son = r
             val basSon = sonBas
