@@ -12,24 +12,28 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 
 class IndirmeAdapter(
     private val tikla: (Is) -> Unit,
-    private val uzun: (Is) -> Unit
+    private val uzun: (Is) -> Unit,
+    private val sil: (Is) -> Unit
 ) : RecyclerView.Adapter<IndirmeAdapter.H>() {
 
+    /** ANLIK GORUNTU: Is nesneleri degisebilir oldugu icin ayni referansla
+     *  DiffUtil "degismedi" sanip hic yenilemiyordu (sayac takilmasinin sebebi). */
     private var veri: List<Is> = emptyList()
 
     fun guncelle(yeni: List<Is>) {
         val eski = veri
-        veri = yeni
+        veri = yeni.map { it.kopya() }
         try {
             DiffUtil.calculateDiff(object : DiffUtil.Callback() {
                 override fun getOldListSize() = eski.size
-                override fun getNewListSize() = yeni.size
-                override fun areItemsTheSame(a: Int, b: Int) = eski[a].id == yeni[b].id
+                override fun getNewListSize() = veri.size
+                override fun areItemsTheSame(a: Int, b: Int) = eski[a].id == veri[b].id
                 override fun areContentsTheSame(a: Int, b: Int): Boolean {
                     val x = eski[a]
-                    val y = yeni[b]
+                    val y = veri[b]
                     return x.pct == y.pct && x.asama == y.asama &&
                         x.hiz == y.hiz && x.eta == y.eta &&
+                        x.mb == y.mb && x.toplam == y.toplam &&
                         x.bitti == y.bitti && x.hata == y.hata && x.ad == y.ad
                 }
             }).dispatchUpdatesTo(this)
@@ -83,9 +87,13 @@ class IndirmeAdapter(
             }
         }
 
-        h.kok.setOnClickListener { tikla(x) }
-        h.kok.setOnLongClickListener { uzun(x); true }
+        h.kok.setOnClickListener { tikla(gercek(x)) }
+        h.kok.setOnLongClickListener { uzun(gercek(x)); true }
+        h.sil.setOnClickListener { sil(gercek(x)) }
     }
+
+    /** Kopya yerine canli nesneyi ver (işlemler guncel durumu gorsun). */
+    private fun gercek(k: Is): Is = Isler.al(k.id) ?: k
 
     class H(v: View) : RecyclerView.ViewHolder(v) {
         val kok: View = v
@@ -95,5 +103,6 @@ class IndirmeAdapter(
         val yuzde: TextView = v.findViewById(R.id.yuzde)
         val ilerleme: LinearProgressIndicator = v.findViewById(R.id.ilerleme)
         val resim: ImageView = v.findViewById(R.id.resim)
+        val sil: TextView = v.findViewById(R.id.sil)
     }
 }

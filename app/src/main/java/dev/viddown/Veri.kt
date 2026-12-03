@@ -34,6 +34,20 @@ class Is(
         put("hata", hata); put("dosya", dosya); put("bitti", bitti)
     }
 
+    /** Anlik goruntu: DiffUtil'in degisikligi gormesi icin sart.
+     *  Ayni nesne referansi karsilastirilirsa "degismedi" sanilir. */
+    fun kopya(): Is = Is(id, ad, url, tur, kalite, resim).apply {
+        pct = this@Is.pct
+        mb = this@Is.mb
+        toplam = this@Is.toplam
+        hiz = this@Is.hiz
+        eta = this@Is.eta
+        asama = this@Is.asama
+        hata = this@Is.hata
+        dosya = this@Is.dosya
+        bitti = this@Is.bitti
+    }
+
     companion object {
         fun coz(o: JSONObject): Is = Is(
             o.optString("id"),

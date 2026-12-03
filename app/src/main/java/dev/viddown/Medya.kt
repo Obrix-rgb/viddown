@@ -2,6 +2,7 @@ package dev.viddown
 
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -30,6 +31,46 @@ object Medya {
             c.contentResolver.update(uri, son, null, null)
             uri.toString()
         } catch (t: Throwable) { "" }
+    }
+
+    /** Dosyayi cihazdan siler: content:// ise MediaStore, degilse disk. */
+    fun sil(c: Context, yol: String, ad: String = ""): Boolean {
+        var oldu = false
+        try {
+            if (yol.startsWith("content://")) {
+                val n = c.contentResolver.delete(Uri.parse(yol), null, null)
+                oldu = n > 0
+            } else if (yol.isNotBlank()) {
+                val f = File(yol)
+                if (f.isFile) oldu = f.delete()
+            }
+        } catch (t: Throwable) { }
+        // aktarim klasorundeki kopya
+        try {
+            val d = c.getExternalFilesDir("Download")
+            if (d != null && ad.isNotBlank()) {
+                val guvenli = ad.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()
+                d.listFiles()?.forEach { f ->
+                    if (f.isFile && (f.name == guvenli || f.nameWithoutExtension == guvenli ||
+                            f.name.startsWith(guvenli.take(40)))
+                    ) {
+                        if (f.delete()) oldu = true
+                    }
+                }
+            }
+        } catch (t: Throwable) { }
+        // MediaStore kaydini da temizle (yetim dosya kalmasin)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29 && ad.isNotBlank()) {
+                val sec = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                c.contentResolver.delete(
+                    sec,
+                    MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?",
+                    arrayOf("%" + ad.take(40) + "%")
+                )
+            }
+        } catch (t: Throwable) { }
+        return oldu
     }
 
     fun mime(ad: String): String = when (ad.substringAfterLast(".").lowercase()) {
