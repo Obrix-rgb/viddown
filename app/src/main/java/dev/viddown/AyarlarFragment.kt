@@ -14,6 +14,30 @@ import java.io.File
 
 class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
 
+    private val yedekSecici = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { u -> if (u != null) yedekGeriYukle(u) }
+
+    /** #34: JSON yedegini geri yukle. */
+    private fun yedekGeriYukle(u: android.net.Uri) {
+        val ctx = requireContext()
+        val metin = try {
+            ctx.contentResolver.openInputStream(u)?.use {
+                it.readBytes().toString(Charsets.UTF_8)
+            } ?: ""
+        } catch (t: Throwable) { "" }
+        if (metin.isBlank()) {
+            Arayuz.tost(ctx, "Dosya okunamadi")
+            return
+        }
+        val n = Depo.iceAktar(ctx, metin)
+        Arayuz.tost(
+            ctx,
+            if (n > 0) n.toString() + " kayit geri yuklendi"
+            else "Yeni kayit yok (hepsi zaten var)"
+        )
+    }
+
     private val paralelAdlar = arrayOf(1, 2, 3, 4)
     private val hizAdlar = intArrayOf(0, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 0)
 
@@ -268,6 +292,25 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             }
         }
 
+        // ---- #3: tarayici cerezlerini ice aktar ----
+        v.findViewById<View>(R.id.cerezTarayici).setOnClickListener {
+            try {
+                val n = Cerez.kaydet(ctx)
+                if (n > 0) {
+                    if (cf.isFile) cerez.setText(cf.readText())
+                    Yol.kur(ctx)
+                    Arayuz.tost(ctx, n.toString() + " cerez cookies.txt'ye eklendi")
+                } else {
+                    Arayuz.tost(
+                        ctx,
+                        "Aktarilacak cerez yok. Once Tarayici sekmesinde siteye gir."
+                    )
+                }
+            } catch (t: Throwable) {
+                Arayuz.tost(ctx, "Aktarilamadi: " + (t.message ?: ""))
+            }
+        }
+
         // ---- SAF klasor ----
         val safDugme =
             v.findViewById<com.google.android.material.button.MaterialButton>(R.id.saf)
@@ -340,7 +383,7 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         v.findViewById<View>(R.id.ytGuncelle).setOnClickListener { ytGuncelle(ctx) }
 
         v.findViewById<TextView>(R.id.olaylar).text =
-            Kayit.oku(ctx, 14).ifBlank { "Henuz olay yok." }
+            Kayit.oku(ctx, 50).ifBlank { "Henuz olay yok." }
 
         val kaza = v.findViewById<TextView>(R.id.kaza)
         val k = Kaza.oku(ctx)
@@ -424,6 +467,13 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                     startActivity(Intent.createChooser(i, "Yedegi paylas"))
                 } catch (t: Throwable) {
                     Arayuz.tost(ctx, "Paylasilamadi")
+                }
+            }
+            .setNeutralButton("Geri yukle") { _, _ ->
+                try {
+                    yedekSecici.launch(arrayOf("application/json", "text/plain", "*/*"))
+                } catch (t: Throwable) {
+                    Arayuz.tost(ctx, "Secici acilamadi")
                 }
             }
             .setNegativeButton("Kapat", null)

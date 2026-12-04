@@ -434,6 +434,7 @@ class DownloadService : Service() {
             islem.durum = Durum.TAMAM
             Profil.basarili(job.optString("url"))
             Depo.ekle(this, islem)
+            titret()
             bildirGuncelle("Tamamlandi: " + islem.ad, Arayuz.meta(islem), 100.0, bitti = true)
             Kayit.ekle(this, "indirme", "bitti: " + islem.ad + " (" +
                 "%.1f".format(f.length() / 1048576.0) + " MB)")
@@ -452,6 +453,17 @@ class DownloadService : Service() {
         Widget.yenile(this)
         calisan.decrementAndGet()
         Bekleyen.kaydet(this, hepsi())
+    }
+
+    /** #30: indirme bitince kisa titresim (ayarda kapali olabilir). */
+    private fun titret() {
+        if (!Tercih.titresim) return
+        try {
+            val v = getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator
+            if (Build.VERSION.SDK_INT >= 26) {
+                v.vibrate(android.os.VibrationEffect.createOneShot(60, 90))
+            }
+        } catch (t: Throwable) { }
     }
 
     private fun yenidenDenenir(h: String): Boolean {
