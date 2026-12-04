@@ -219,7 +219,9 @@ object Arayuz {
         val c = f.requireContext()
         val dizi = info.optJSONArray("secenekler") ?: JSONArray()
         if (dizi.length() == 0) { hata(c, "Kalite", "Secenek bulunamadi."); return }
-        mod = "mp4"
+        // #35: paylasimdan "sadece ses" geldiyse m4a secili baslar
+        mod = if (Istek.mod.isNotBlank()) Istek.mod else "mp4"
+        Istek.mod = ""
 
         val dlg = BottomSheetDialog(c)
         dlg.setContentView(kaliteGovde(f, info, dizi, sec) { dlg.dismiss() })

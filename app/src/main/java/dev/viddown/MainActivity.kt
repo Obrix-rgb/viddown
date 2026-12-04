@@ -13,6 +13,7 @@ import com.google.android.material.navigation.NavigationBarView
 class MainActivity : AppCompatActivity() {
 
     private lateinit var altbar: NavigationBarView
+    private var yatayMi = false
 
     private fun etiket(id: Int): String = when (id) {
         R.id.nav_tarayici -> "tar"
@@ -32,6 +33,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(s)
         setContentView(R.layout.activity_main)
         altbar = findViewById(R.id.altbar)
+        yatayMi = resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
         Yol.kur(this)
         Tercih.yukle(this)
         Profil.yukle(this)
@@ -63,6 +66,23 @@ class MainActivity : AppCompatActivity() {
 
         // Arka planda yeni surum kontrolu (gunde en fazla bir kez)
         Guncelleme.belkiDenetle(this)
+
+        // #23: filtre listesini haftada bir sessizce tazele
+        filtreyiTazele()
+    }
+
+    private fun filtreyiTazele() {
+        val eski = Engel.guncelleme
+        val hafta = 7L * 24 * 60 * 60 * 1000
+        if (eski > 0 && System.currentTimeMillis() - eski < hafta) return
+        Thread {
+            val r = try { Engel.guncelle(this) } catch (t: Throwable) {
+                org.json.JSONObject().put("hata", t.message ?: "")
+            }
+            if (!r.has("hata")) {
+                Kayit.ekle(this, "filtre", "guncellendi: " + r.optString("surum"))
+            }
+        }.start()
     }
 
     /** Koyu / acik / AMOLED tema. */
@@ -91,6 +111,17 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             insets
+        }
+    }
+
+    /** #29: yon degisince layout-land (dikey ray) devreye girsin. */
+    override fun onConfigurationChanged(yeni: android.content.res.Configuration) {
+        super.onConfigurationChanged(yeni)
+        val simdi = yeni.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (simdi != yatayMi) {
+            yatayMi = simdi
+            recreate()
         }
     }
 
@@ -167,9 +198,12 @@ class MainActivity : AppCompatActivity() {
         Istek.baglanti = u
         // #35: "viddown: sadece ses" paylasim hedefinden geldiyse
         if (i.getBooleanExtra("viddown_ses", false)) Istek.mod = "m4a"
-        // "viddown ses" / "sadece ses" ile paylasildiysa mod
+        // Metinde net bir "sadece ses" isareti varsa (URL icindeki rastgele
+        // "session" gibi kelimeler yuzunden yanlis tetiklenmesin).
         val kucuk = metin.lowercase()
-        if (kucuk.contains("ses") || kucuk.contains("audio") || kucuk.contains("mp3")) {
+        if (kucuk.contains("sadece ses") || kucuk.contains("viddown ses") ||
+            kucuk.contains("ses olarak") || kucuk.contains("audio only")
+        ) {
             Istek.mod = "m4a"
         }
         altbar.selectedItemId = R.id.nav_indirmeler

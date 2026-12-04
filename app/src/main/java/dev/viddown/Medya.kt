@@ -61,6 +61,22 @@ object Medya {
         } catch (t: Throwable) { "" }
     }
 
+    /** Gorunen dosya adi: content:// ise DISPLAY_NAME, degilse yolun son parcasi. */
+    fun gorunenAd(c: Context, yol: String): String {
+        if (yol.isBlank()) return ""
+        if (!yol.startsWith("content://")) {
+            return try { File(yol).name } catch (t: Throwable) { "" }
+        }
+        return try {
+            c.contentResolver.query(
+                Uri.parse(yol), arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                null, null, null
+            )?.use { im ->
+                if (im.moveToFirst()) im.getString(0) ?: "" else ""
+            } ?: ""
+        } catch (t: Throwable) { "" }
+    }
+
     /** content:// kaydini yerel gecici dosyaya cevirir. */
     fun yerelKopya(c: Context, yol: String): File? {
         if (!yol.startsWith("content://")) {
