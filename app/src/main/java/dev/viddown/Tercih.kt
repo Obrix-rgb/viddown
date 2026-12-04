@@ -16,7 +16,7 @@ object Tercih {
     @Volatile var aramaMotoru: String = "google"
     @Volatile var reklam: Boolean = true
     @Volatile var wifiOnly: Boolean = false
-    @Volatile var paralel: Int = 1
+    @Volatile var paralel: Int = 3
     @Volatile var hizSiniriKb: Int = 0          // 0 = sinirsiz
     @Volatile var tema: String = "koyu"          // koyu | acik | amoled
     @Volatile var dosyaSablonu: String = "{ad}"
@@ -30,7 +30,7 @@ object Tercih {
     @Volatile var gizliMod: Boolean = false
     @Volatile var varsayilanMod: String = "mp4"      // mp4 | mkv | m4a
     @Volatile var varsayilanYukseklik: Int = 0        // 0 = en iyi
-    @Volatile var hostParalel: Int = 1                // ayni siteden eszamanli indirme
+    @Volatile var hostParalel: Int = 0                // ayni siteden eszamanli: 0 = sinirsiz
     @Volatile var diziTut: Int = 0                    // 0 = kapali; N = son N bolum
     @Volatile var bosEsikMb: Int = 0                  // 0 = kapali; altina dusunce temizle
 
@@ -39,7 +39,7 @@ object Tercih {
         aramaMotoru = sp.getString("arama", "google") ?: "google"
         reklam = sp.getBoolean("reklam", true)
         wifiOnly = sp.getBoolean("wifi", false)
-        paralel = sp.getInt("paralel", 1).coerceIn(1, 4)
+        paralel = sp.getInt("paralel", 3).coerceIn(1, 4)
         hizSiniriKb = sp.getInt("hiz", 0)
         tema = sp.getString("tema", "koyu") ?: "koyu"
         dosyaSablonu = sp.getString("sablon", "{ad}") ?: "{ad}"
@@ -53,7 +53,7 @@ object Tercih {
         gizliMod = sp.getBoolean("gizli", false)
         varsayilanMod = sp.getString("vars_mod", "mp4") ?: "mp4"
         varsayilanYukseklik = sp.getInt("vars_yuk", 0)
-        hostParalel = sp.getInt("host_par", 1).coerceIn(1, 4)
+        hostParalel = sp.getInt("host_par", 0).coerceIn(0, 4)
         diziTut = sp.getInt("dizi_tut", 0)
         bosEsikMb = sp.getInt("bos_esik", 0)
         Engel.acik = reklam
@@ -96,7 +96,7 @@ object Tercih {
         yaz { putInt("vars_yuk", varsayilanYukseklik) }
     }
     fun hostParalelKaydet(n: Int) {
-        hostParalel = n.coerceIn(1, 4)
+        hostParalel = n.coerceIn(0, 4)
         yaz { putInt("host_par", hostParalel) }
     }
     fun diziTutKaydet(n: Int) {

@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -19,18 +20,15 @@ DIL = {"tr": "Turkce", "en": "Ingilizce", "de": "Almanca", "fr": "Fransizca",
 
 # ---------------------------------------------------------------- yt-dlp yolu
 _YT_DIZIN = ""
+_YT_KILIT = threading.RLock()        # paralel indirmelerde sys.modules yarisi
+_YT_HAZIR = [False]
 
 
-def yt_dizin(yol=""):
-    """Uygulama icinden guncellenen yt-dlp klasorunu kaydeder.
-    APK guncellemesi olmadan yeni yt-dlp kullanilir."""
-    global _YT_DIZIN
-    if yol:
-        _YT_DIZIN = yol
+def _yt_kur():
+    """Kilit TUTULURKEN cagrilir: yolu sys.path'e ekler, eski modulleri birakir."""
     if _YT_DIZIN and os.path.isdir(_YT_DIZIN):
         if _YT_DIZIN not in sys.path:
             sys.path.insert(0, _YT_DIZIN)
-        # eski modulleri birak
         for ad in list(sys.modules):
             if ad == "yt_dlp" or ad.startswith("yt_dlp."):
                 try:
@@ -42,14 +40,35 @@ def yt_dizin(yol=""):
             importlib.invalidate_caches()
         except Exception:
             pass
-    return _YT_DIZIN
+    _YT_HAZIR[0] = True
+
+
+def yt_dizin(yol="", zorla=False):
+    """Uygulama icinden guncellenen yt-dlp klasorunu kaydeder.
+    APK guncellemesi olmadan yeni yt-dlp kullanilir.
+
+    NOT: paralel indirmelerde iki is ayni anda buraya girerse biri digerinin
+    yt_dlp modullerini siliyordu. Artik kilitli ve yalnizca gerektiginde
+    (yol degisti ya da zorla=True) calisir."""
+    global _YT_DIZIN
+    with _YT_KILIT:
+        if yol:
+            if _YT_DIZIN != yol:
+                zorla = True
+            _YT_DIZIN = yol
+        if _YT_HAZIR[0] and not zorla:
+            return _YT_DIZIN
+        _yt_kur()
+        return _YT_DIZIN
 
 
 def _yt():
     """yt_dlp modulunu (guncellenmis surum varsa onu) dondurur."""
-    yt_dizin()
-    import yt_dlp
-    return yt_dlp
+    with _YT_KILIT:
+        if not _YT_HAZIR[0]:
+            _yt_kur()
+        import yt_dlp
+        return yt_dlp
 
 
 def _j(x):
@@ -739,7 +758,9 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 son = "hiz siniri icin segment yolu" if ff_var else "ffmpeg yok"
 
             # 2) Python segment indiricisi (hiz sinirini uygular)
-            klasor = os.path.join(outdir, ".tmp_%d" % int(time.time()))
+            # Paralel indirmelerde ayni saniye -> ayni klasor -> bozuk dosya.
+            # Her is kendi benzersiz klasorunu alir.
+            klasor = tempfile.mkdtemp(prefix=".tmp_", dir=outdir)
             ses_var = bool(j.get("audio"))
             try:
                 v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,

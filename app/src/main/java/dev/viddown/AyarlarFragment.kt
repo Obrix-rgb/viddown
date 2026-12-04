@@ -129,19 +129,20 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         val hostDugme =
             v.findViewById<com.google.android.material.button.MaterialButton>(R.id.hostParalel)
         fun hostYenile() {
-            hostDugme.text = "Ayni siteden eszamanli: " + Tercih.hostParalel
+            hostDugme.text = "Ayni siteden eszamanli: " +
+                (if (Tercih.hostParalel == 0) "sinir yok" else Tercih.hostParalel.toString())
         }
         hostYenile()
         hostDugme.setOnClickListener {
-            val degerler = arrayOf("1", "2", "3", "4")
+            val degerler = arrayOf("Sinir yok (genel ayarla ayni)", "1", "2", "3", "4")
             AlertDialog.Builder(ctx)
                 .setTitle("Ayni siteden eszamanli indirme")
                 .setMessage(
-                    "Dizi siteleri cok istekte 429/ban verir. 1 en guvenli, " +
-                        "4 en hizli."
+                    "Dizi siteleri cok istekte 429/ban verir. Sinir koymak " +
+                        "guvenli olabilir; 'sinir yok' ise en hizlisi."
                 )
-                .setSingleChoiceItems(degerler, Tercih.hostParalel - 1) { d, i ->
-                    Tercih.hostParalelKaydet(i + 1)
+                .setSingleChoiceItems(degerler, Tercih.hostParalel) { d, i ->
+                    Tercih.hostParalelKaydet(i)
                     hostYenile()
                     d.dismiss()
                 }

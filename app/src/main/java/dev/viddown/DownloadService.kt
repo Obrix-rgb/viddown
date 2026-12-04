@@ -210,51 +210,31 @@ class DownloadService : Service() {
                     continue
                 }
                 if (!izinVar()) {
-                    Thread.sleep(5000)
+                    Thread.sleep(4000)
                     if (kuyruk.isEmpty() && acil.isEmpty() && calisan.get() == 0) break
                     continue
                 }
-                val job = acil.poll() ?: kuyruk.poll() ?: break
 
-                // kalici duraklatma isareti varsa ayri listede tut
-                if (job.optInt("__duraklat", 0) == 1) {
-                    if (duraklat) {
-                        duran.add(job)
+                // Baslatilabilecek isi sec. Host siniri dolu olan isler ATLANIR,
+                // boylece baska siteden gelen is beklemeden baslar. (Eskiden
+                // burada Thread.sleep ile bekleniyordu: tek dagitici kilitlenip
+                // butun indirmeler siraya giriyordu.)
+                val secim = uygunIs()
+                if (secim == null) {
+                    if (kuyruk.isEmpty() && acil.isEmpty() && duran.isEmpty() &&
+                        calisan.get() >= Tercih.paralel.coerceIn(1, 4)
+                    ) {
+                        // Tum yuvalar dolu: biten is olmali, bekle
+                        Thread.sleep(400)
                         continue
                     }
-                    try { job.remove("__duraklat") } catch (t: Throwable) { }
-                    kuyruk.add(job)
-                    continue
-                }
-
-                var bekle = 0
-                while (calisan.get() >= Tercih.paralel.coerceIn(1, 4) && bekle < 240) {
-                    Thread.sleep(500)
-                    bekle++
-                }
-                if (calisan.get() >= 4) {
-                    kuyruk.add(job)
-                    Thread.sleep(2000)
-                    continue
-                }
-                // #H: ayni siteden fazla is acma (429/ban riski)
-                val h = hostAl(job)
-                var alindi = hostAlindiMi(h)
-                var hb = 0
-                while (!alindi && hb < 240) {
-                    if (duraklat) break
-                    Thread.sleep(500)
-                    hb++
-                    alindi = hostAlindiMi(h)
-                }
-                if (!alindi) {
-                    kuyruk.add(job)
-                    Thread.sleep(2000)
+                    if (kuyruk.isEmpty() && acil.isEmpty() && calisan.get() == 0) break
+                    Thread.sleep(300)
                     continue
                 }
                 calisan.incrementAndGet()
                 havuz.execute {
-                    try { isYap(job) } finally { hostBirak(h) }
+                    try { isYap(secim.job) } finally { hostBirak(secim.host) }
                 }
             }
         } catch (t: Throwable) {
@@ -274,6 +254,41 @@ class DownloadService : Service() {
         }
     }
 
+    private class Secim(val job: JSONObject, val host: String)
+
+    /** Genel ve host sinirlarina uyan ilk isi kuyruktan cikarir. */
+    private fun uygunIs(): Secim? {
+        val genel = Tercih.paralel.coerceIn(1, 4)
+        if (calisan.get() >= genel) return null
+        val siteTavan = Tercih.hostParalel        // 0 = sinirsiz
+
+        for (q in arrayOf(acil, kuyruk)) {
+            val it = q.iterator()
+            while (it.hasNext()) {
+                val job = it.next()
+
+                // kalici duraklatma isareti
+                if (job.optInt("__duraklat", 0) == 1) {
+                    if (duraklat) {
+                        try { it.remove() } catch (t: Throwable) { }
+                        duran.add(job)
+                        continue
+                    }
+                    // duraklatma kapandi: isareti sil, isi normal degerlendir
+                    try { job.remove("__duraklat") } catch (t: Throwable) { }
+                }
+
+                val h = hostAl(job)
+                if (siteTavan > 0 && !hostYerVar(h, siteTavan)) continue
+
+                try { it.remove() } catch (t: Throwable) { continue }
+                if (siteTavan > 0) hostAlSlot(h, siteTavan)
+                return Secim(job, h)
+            }
+        }
+        return null
+    }
+
     // ------------------------------------------------ #H host siniri
 
     private fun hostAl(job: JSONObject): String {
@@ -285,15 +300,21 @@ class DownloadService : Service() {
         } catch (t: Throwable) { "" }
     }
 
-    /** Bu host icin yer var mi? (yoksa sayaç artirmaz) */
-    private fun hostAlindiMi(h: String): Boolean {
+    /** Bu hostta bos yer var mi? (sayaç degismez) */
+    private fun hostYerVar(h: String, tavan: Int): Boolean {
         if (h.isBlank()) return true
-        val tavan = Tercih.hostParalel.coerceIn(1, 4)
+        val c = hostSayac[h] ?: return true
+        return c.get() < tavan
+    }
+
+    /** Host yuvasini ayirir. */
+    private fun hostAlSlot(h: String, tavan: Int) {
+        if (h.isBlank()) return
         val c = hostSayac.getOrPut(h) { AtomicInteger(0) }
         while (true) {
             val n = c.get()
-            if (n >= tavan) return false
-            if (c.compareAndSet(n, n + 1)) return true
+            if (n >= tavan) return
+            if (c.compareAndSet(n, n + 1)) return
         }
     }
 
@@ -407,7 +428,9 @@ class DownloadService : Service() {
                 val t = System.currentTimeMillis()
                 if (t - sonT > 900) {
                     sonT = t
-                    bildirGuncelle(islem.asama, islem.ad, pct)
+                    val n = calisan.get()
+                    val ek = if (n > 1) "  ·  " + n + " paralel" else ""
+                    bildirGuncelle(islem.asama, islem.ad + ek, pct)
                 }
             }
 
@@ -574,7 +597,7 @@ class DownloadService : Service() {
         return h + ek
     }
 
-    private var sonT = 0L
+    @Volatile private var sonT = 0L
 
     // ------------------------------------------------ bildirim
 
