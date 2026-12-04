@@ -57,7 +57,14 @@ class PlayerActivity : Activity() {
             val h = hizlar[hizIndeks]
             hizDugme.text = if (h == h.toInt().toFloat()) "${h.toInt()}x" else "${h}x"
             try {
-                video.playbackParams.setSpeed(h)
+                val alan = VideoView::class.java.getDeclaredField("mMediaPlayer")
+                alan.isAccessible = true
+                val mp = alan.get(video) as? android.media.MediaPlayer
+                if (mp != null) {
+                    mp.playbackParams = mp.playbackParams.setSpeed(h)
+                } else {
+                    Arayuz.tost(this, "Hiz desteklenmiyor")
+                }
             } catch (t: Throwable) {
                 Arayuz.tost(this, "Hiz desteklenmiyor")
             }
