@@ -22,7 +22,10 @@ object Profil {
         var referer: String = "",
         var cerez: String = "",
         var son: Long = 0L,
-        var sayi: Int = 0
+        var sayi: Int = 0,
+        var mod: String = "",
+        var yukseklik: Int = 0,
+        var etiket: String = ""
     )
 
     private const val DOSYA = "profiller.json"
@@ -50,7 +53,10 @@ object Profil {
                     o.optString("referer"),
                     o.optString("cerez"),
                     o.optLong("son"),
-                    o.optInt("sayi")
+                    o.optInt("sayi"),
+                    o.optString("mod"),
+                    o.optInt("yukseklik"),
+                    o.optString("etiket")
                 )
             }
         } catch (t: Throwable) { }
@@ -71,6 +77,9 @@ object Profil {
                     put("cerez", k.cerez.take(6000))
                     put("son", k.son)
                     put("sayi", k.sayi)
+                    put("mod", k.mod)
+                    put("yukseklik", k.yukseklik)
+                    put("etiket", k.etiket)
                 })
             }
             File(c.filesDir, DOSYA).writeText(a.toString())
@@ -153,6 +162,36 @@ object Profil {
     }
 
     fun liste(): List<Kayit> = m.values.sortedByDescending { it.son }
+
+    // ---------------- #C: site basina son kalite ----------------
+
+    /** Bu sitede son secilen dosya bicimi (yoksa bos). */
+    fun mod(url: String): String = try { m[host(url)]?.mod ?: "" } catch (t: Throwable) { "" }
+
+    /** Bu sitede son secilen kalite etiketi (yoksa bos). */
+    fun etiket(url: String): String = try {
+        m[host(url)]?.etiket ?: ""
+    } catch (t: Throwable) { "" }
+
+    /** Bu sitede son secilen yukseklik (0 = en iyi). */
+    fun yukseklik(url: String): Int = try {
+        m[host(url)]?.yukseklik ?: 0
+    } catch (t: Throwable) { 0 }
+
+    /** Kalite secimini siteye baglar; sonraki bolum otomatik ayni gelir. */
+    fun kaliteKaydet(url: String, mod: String, yukseklik: Int, etiket: String) {
+        try {
+            val h = host(url)
+            if (h.isBlank()) return
+            val k = m[h] ?: Kayit(h)
+            k.mod = mod
+            k.yukseklik = yukseklik
+            k.etiket = etiket
+            k.son = System.currentTimeMillis()
+            m[h] = k
+            yaz(true)
+        } catch (t: Throwable) { }
+    }
 
     fun sil(host: String) {
         m.remove(host)

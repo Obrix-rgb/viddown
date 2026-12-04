@@ -30,7 +30,22 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private lateinit var akis: MaterialButton
     private var masaustu = false
     @Volatile private var sayfaUrl = ""
-    private val sekmeListesi = ArrayList<String>()
+    /** #19: sekme + kendi geri/ileri gecmisi. */
+    private class Sekme(var url: String) {
+        val gecmis = ArrayList<String>()
+        var indeks = -1
+
+        fun git(u: String) {
+            if (u.isBlank()) return
+            if (indeks >= 0 && indeks < gecmis.size && gecmis[indeks] == u) return
+            while (gecmis.size > indeks + 1) gecmis.removeAt(gecmis.size - 1)
+            gecmis.add(u)
+            indeks = gecmis.size - 1
+            while (gecmis.size > 60) { gecmis.removeAt(0); indeks-- }
+        }
+    }
+
+    private val sekmeListesi = ArrayList<Sekme>()
     private var sekmeIndeks = 0
     private val tarayici = java.util.concurrent.Executors.newFixedThreadPool(2)
     private val taranan: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -60,6 +75,13 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         v.findViewById<View>(R.id.sekme).setOnClickListener { sekmeler() }
         v.findViewById<View>(R.id.bul).setOnClickListener { sayfadaBul() }
         v.findViewById<View>(R.id.topla).setOnClickListener { bolumleriTopla() }
+        v.findViewById<View>(R.id.takip).setOnClickListener {
+            if (sayfaUrl.isBlank()) {
+                Arayuz.tost(requireContext(), "Once bir dizi sayfasi ac")
+            } else {
+                Takip.eklePenceresi(this, sayfaUrl)
+            }
+        }
         if (Tercih.gizliMod) v.findViewById<View>(R.id.gizliEtiket).visibility = View.VISIBLE
 
         with(web.settings) {
@@ -357,61 +379,122 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             .show()
     }
 
-    /** Basit sekmeler: URL listesi, 5 taneye kadar. */
+    /** Sekmeler: her sekme kendi geri/ileri gecmisini tutar (5 taneye kadar). */
     private fun sekmeler() {
-        val dlg = AlertDialog.Builder(requireContext())
-        .setTitle("Sekmeler")
-        .setItems(arrayOf()) { _, _ -> }
-        .setNegativeButton("Kapat", null)
-        .create()
-        // Dialog'u elle dolduracagiz
-        val govde = LinearLayout(requireContext()).apply {
+        val c = requireContext()
+        val dlg = AlertDialog.Builder(c)
+            .setTitle("Sekmeler")
+            .setNegativeButton("Kapat", null)
+            .create()
+        val govde = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(10))
         }
-        if (sekmeListesi.isEmpty()) sekmeListesi.add(sayfaUrl)
-        sekmeListesi.forEachIndexed { i, u ->
-            val tv = TextView(requireContext()).apply {
-                text = (if (i == sekmeIndeks) "● " else "○ ") + u.takeLast(46)
+        if (sekmeListesi.isEmpty()) {
+            val k = Sekme(sayfaUrl)
+            k.git(sayfaUrl)
+            sekmeListesi.add(k)
+        }
+        sekmeListesi.forEachIndexed { i, k ->
+            val satir = LinearLayout(c).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val tv = TextView(c).apply {
+                text = (if (i == sekmeIndeks) "● " else "○ ") + k.url.takeLast(40)
                 textSize = 12f
                 setTextColor(if (i == sekmeIndeks) 0xFF6FD58C.toInt() else 0xFFE4F2E9.toInt())
                 setPadding(0, dp(10), 0, dp(10))
                 isClickable = true
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                contentDescription = "Sekme " + (i + 1) + ": " + k.url
                 setOnClickListener {
                     gecisYap(i)
                     dlg.dismiss()
                 }
             }
-            govde.addView(tv)
+            fun oku(m: String, islev: () -> Unit): TextView = TextView(c).apply {
+                text = m
+                textSize = 15f
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setTextColor(if (islevGecerli(m, i)) 0xFF6FD58C.toInt() else 0xFF3A4F42.toInt())
+                isClickable = true
+                contentDescription = if (m == "◀") "Sekmede geri" else "Sekmede ileri"
+                setOnClickListener {
+                    if (!islevGecerli(m, i)) return@setOnClickListener
+                    val kk = sekmeListesi.getOrNull(i) ?: return@setOnClickListener
+                    val yeni = if (m == "◀") kk.indeks - 1 else kk.indeks + 1
+                    if (yeni in kk.gecmis.indices) {
+                        kk.indeks = yeni
+                        kk.url = kk.gecmis[yeni]
+                        if (i == sekmeIndeks) web.loadUrl(kk.url) else gecisYap(i)
+                        dlg.dismiss()
+                    }
+                }
+            }
+            satir.addView(tv)
+            satir.addView(oku("◀") { })
+            satir.addView(oku("▶") { })
+            val kapat = TextView(c).apply {
+                text = "✕"
+                textSize = 13f
+                setPadding(dp(10), dp(8), dp(4), dp(8))
+                setTextColor(0xFFE88A8A.toInt())
+                isClickable = true
+                contentDescription = "Sekmeyi kapat"
+                setOnClickListener {
+                    if (sekmeListesi.size <= 1) {
+                        Arayuz.tost(c, "Son sekme kapatilamaz")
+                    } else {
+                        sekmeListesi.removeAt(i)
+                        if (sekmeIndeks >= sekmeListesi.size) sekmeIndeks = sekmeListesi.size - 1
+                        web.loadUrl(sekmeListesi[sekmeIndeks].url)
+                        dlg.dismiss()
+                        sekmeler()
+                    }
+                }
+            }
+            satir.addView(kapat)
+            govde.addView(satir)
         }
-        val ekle = TextView(requireContext()).apply {
+        val ekle = TextView(c).apply {
             text = "+ Yeni sekme"
             textSize = 12.5f
             setTextColor(0xFF8FB39C.toInt())
             setPadding(0, dp(12), 0, dp(6))
             isClickable = true
+            contentDescription = "Yeni sekme ac"
             setOnClickListener {
                 if (sekmeListesi.size >= 5) {
-                    Arayuz.tost(requireContext(), "En fazla 5 sekme")
+                    Arayuz.tost(c, "En fazla 5 sekme")
                 } else {
-                    sekmeListesi.add(Tercih.anaSayfa())
+                    val u = Tercih.anaSayfa()
+                    val k = Sekme(u)
+                    k.git(u)
+                    sekmeListesi.add(k)
                     sekmeIndeks = sekmeListesi.size - 1
-                    web.loadUrl(sekmeListesi[sekmeIndeks])
+                    web.loadUrl(u)
                     dlg.dismiss()
                 }
             }
         }
         govde.addView(ekle)
-        val sc = android.widget.ScrollView(requireContext()).apply { addView(govde) }
+        val sc = android.widget.ScrollView(c).apply { addView(govde) }
         dlg.setView(sc)
         dlg.show()
     }
 
+    /** Bu sekmede ◀ / ▶ mumkun mu? */
+    private fun islevGecerli(m: String, i: Int): Boolean {
+        val k = sekmeListesi.getOrNull(i) ?: return false
+        return if (m == "◀") k.indeks > 0 else k.indeks < k.gecmis.size - 1
+    }
+
     private fun gecisYap(i: Int) {
         if (i !in sekmeListesi.indices) return
-        if (sekmeIndeks in sekmeListesi.indices) sekmeListesi[sekmeIndeks] = sayfaUrl
+        if (sekmeIndeks in sekmeListesi.indices) sekmeListesi[sekmeIndeks].url = sayfaUrl
         sekmeIndeks = i
-        web.loadUrl(sekmeListesi[i])
+        web.loadUrl(sekmeListesi[i].url)
     }
 
     fun geri(): Boolean {
@@ -432,8 +515,15 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val yeniYol = yol(yeni)
         sayfaUrl = yeni
         if (this::adres.isInitialized && adres.text.toString() != yeni) adres.setText(yeni)
-        if (sekmeIndeks in sekmeListesi.indices) sekmeListesi[sekmeIndeks] = yeni
-        else if (sekmeListesi.isEmpty()) sekmeListesi.add(yeni)
+        if (sekmeIndeks in sekmeListesi.indices) {
+            val k = sekmeListesi[sekmeIndeks]
+            k.url = yeni
+            k.git(yeni)
+        } else if (sekmeListesi.isEmpty()) {
+            val k = Sekme(yeni)
+            k.git(yeni)
+            sekmeListesi.add(k)
+        }
 
         if (eskiYol.isNotEmpty() && yeniYol.isNotEmpty() && eskiYol != yeniYol) {
             // farkli sayfa: eski akislari at
@@ -855,14 +945,11 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             Arayuz.tost(requireContext(), "En fazla 5 sekme")
             return
         }
-        if (sekmeIndeks in sekmeListesi.indices) sekmeListesi[sekmeIndeks] = sayfaUrl
-        if (sekmeListesi.isEmpty()) {
-            sekmeListesi.add(u)
-            sekmeIndeks = 0
-        } else {
-            sekmeListesi.add(u)
-            sekmeIndeks = sekmeListesi.size - 1
-        }
+        if (sekmeIndeks in sekmeListesi.indices) sekmeListesi[sekmeIndeks].url = sayfaUrl
+        val k = Sekme(u)
+        k.git(u)
+        sekmeListesi.add(k)
+        sekmeIndeks = sekmeListesi.size - 1
         web.loadUrl(u)
     }
 
@@ -919,6 +1006,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val ctx = requireContext().applicationContext
         val pd = Arayuz.yukleniyor(requireContext(), "Cozuluyor...")
         val ref = if (c.sayfa.isNotBlank()) c.sayfa else sayfaUrl
+        Istek.site = c.host.ifBlank { uriHost(ref) }
         val sayfaHedef = when {
             c.sayfa.isNotBlank() && !Sniffer.medyaMi(c.sayfa) -> c.sayfa
             ref.isNotBlank() && !Sniffer.medyaMi(ref) -> ref
@@ -1183,6 +1271,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val hedef = if (c.sayfa.isNotBlank()) c.sayfa else
             (if (c.url.startsWith("http") && !Sniffer.medyaMi(c.url)) c.url else sayfaUrl)
         if (hedef.isBlank()) { Arayuz.tost(requireContext(), "Sayfa adresi yok"); return }
+        Istek.site = uriHost(hedef).ifBlank { c.host }
 
         val pd = Arayuz.yukleniyor(requireContext(), "yt-dlp deneniyor...")
         Thread {
@@ -1207,6 +1296,13 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         requireContext(), "yt-dlp cozemedi",
                         Arayuz.anlasilir(r.optString("hata"))
                     )
+                } else if (r.optBoolean("playlist")) {
+                    Arayuz.listeSor(this, hedef, bas, r) {
+                        Profil.basarili(hedef)
+                        Arayuz.kaliteSec(this, r) { sec, ses ->
+                            Arayuz.iseVer(this, c, r, sec, ses, bas)
+                        }
+                    }
                 } else {
                     Profil.basarili(hedef)
                     Arayuz.kaliteSec(this, r) { sec, ses ->

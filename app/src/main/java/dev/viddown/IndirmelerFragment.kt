@@ -124,20 +124,31 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
     private fun baglantiSor() {
         val c = requireContext()
         val g = EditText(c).apply {
-            hint = "https://..."
+            hint = "https://...  (birden fazla baglanti yapistirabilirsin)"
             textSize = 14f
-            setSingleLine()
+            minLines = 2
+            maxLines = 6
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            setPadding(10, 10, 10, 10)
         }
         AlertDialog.Builder(c)
             .setTitle("Baglantidan indir")
             .setView(g)
             .setPositiveButton("Analiz et") { _, _ ->
-                val ham = g.text.toString()
-                if (!Link.adresMi(ham)) {
+                val ham = g.text.toString().trim()
+                val linkler = Regex("https?://[^\\s\"'<>]+")
+                    .findAll(ham).map { it.value }.toList()
+                if (linkler.size > 1) {
+                    // #B: coklu baglanti
+                    Arayuz.cokluKuyruk(this, linkler)
+                    return@setPositiveButton
+                }
+                val tek = linkler.firstOrNull() ?: ham
+                if (!Link.adresMi(tek)) {
                     Arayuz.tost(c, "Gecerli bir adres gir (ornek: site.com/video/123)")
                     return@setPositiveButton
                 }
-                Link.duzelt(ham)?.let { analiz(it) }
+                Link.duzelt(tek)?.let { analiz(it) }
             }
             .setNegativeButton("Vazgec", null)
             .show()
@@ -146,6 +157,9 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
     private fun analiz(link: String) {
         val act = activity ?: return
         val ctx = requireContext().applicationContext
+        Istek.site = try {
+            (android.net.Uri.parse(link).host ?: "").lowercase()
+        } catch (t: Throwable) { "" }
         val pd = Arayuz.yukleniyor(requireContext(), "Analiz ediliyor...")
 
         Thread {
@@ -177,6 +191,13 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                         }
                         .setNegativeButton("Kapat", null)
                         .show()
+                } else if (r.optBoolean("playlist")) {
+                    // #A: playlist ise tumunu ekleme secenegi
+                    Arayuz.listeSor(this, link, org.json.JSONObject(), r) {
+                        Arayuz.kaliteSec(this, r) { sec, ses ->
+                            Arayuz.iseVer(this, null, r, sec, ses)
+                        }
+                    }
                 } else {
                     Arayuz.kaliteSec(this, r) { sec, ses ->
                         Arayuz.iseVer(this, null, r, sec, ses)
@@ -277,6 +298,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         val l = Isler.list()
         val hatali = l.count { it.hatali }
         val secenekler = ArrayList<String>()
+        secenekler.add("Takip listesi (" + Takip.liste().size + ")")
         secenekler.add("Toplu sec")
         if (hatali > 0) secenekler.add("Hatalilari yeniden dene (" + hatali + ")")
         if (l.any { it.bitti }) secenekler.add("Bitenleri listeden kaldir")
@@ -289,21 +311,23 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         AlertDialog.Builder(requireContext())
             .setTitle("Islemler")
             .setItems(secenekler.toTypedArray()) { _, i ->
-                when (secenekler[i]) {
-                    "Toplu sec" -> topluSec()
-                    "Kuyrugu duraklat" -> {
+                val sec = secenekler[i]
+                when {
+                    sec.startsWith("Takip listesi") -> Takip.pencere(this)
+                    sec == "Toplu sec" -> topluSec()
+                    sec.startsWith("Kuyrugu duraklat") -> {
                         DownloadService.eylem(requireContext(), DownloadService.EYLEM_DURAKLAT)
                         Arayuz.tost(requireContext(), "Kuyruk duraklatildi")
                     }
-                    "Kuyrugu devam ettir" -> {
+                    sec == "Kuyrugu devam ettir" -> {
                         DownloadService.eylem(requireContext(), DownloadService.EYLEM_DEVAM)
                         Arayuz.tost(requireContext(), "Kuyruk devam ediyor")
                     }
-                    "Bitenleri listeden kaldir" -> {
+                    sec.startsWith("Bitenleri") -> {
                         l.filter { it.bitti }.forEach { Isler.sil(it.id) }
                         yenile()
                     }
-                    "Kuyrugu bosalt" -> {
+                    sec == "Kuyrugu bosalt" -> {
                         DownloadService.listeyiTemizle(requireContext())
                         Isler.temizle()
                         yenile()

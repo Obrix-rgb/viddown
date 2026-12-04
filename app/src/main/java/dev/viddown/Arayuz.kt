@@ -219,8 +219,12 @@ object Arayuz {
         val c = f.requireContext()
         val dizi = info.optJSONArray("secenekler") ?: JSONArray()
         if (dizi.length() == 0) { hata(c, "Kalite", "Secenek bulunamadi."); return }
-        // #35: paylasimdan "sadece ses" geldiyse m4a secili baslar
-        mod = if (Istek.mod.isNotBlank()) Istek.mod else "mp4"
+        // #35: paylasimdan "sadece ses" geldiyse m4a secili baslar.
+        // #C: yoksa bu sitede son secilen bicim, o da yoksa genel varsayilan.
+        mod = when {
+            Istek.mod.isNotBlank() -> Istek.mod
+            else -> Tercih.bicim(Istek.site)
+        }
         Istek.mod = ""
 
         val dlg = BottomSheetDialog(c)
@@ -564,10 +568,218 @@ object Arayuz {
                     put("bas", saniye(kesitBas.text.toString()))
                     put("son", saniye(kesitSon.text.toString()))
                 }
+                // #C: bu site icin secimi hatirla (sonraki bolum ayni gelir)
+                run {
+                    val hedef = siteAdi.ifBlank { Istek.site }
+                    if (hedef.isNotBlank()) {
+                        try {
+                            Profil.kaliteKaydet(
+                                hedef, mod, o.optInt("kalite", 0), etiket
+                            )
+                        } catch (t: Throwable) { }
+                    }
+                }
                 DownloadService.ekle(c2, job)
                 tost(c2, "Kuyruga eklendi")
             }
             .setNegativeButton("Vazgec", null)
+            .show()
+    }
+
+    // ------------------------------------------------ #A / #B / #F kuyruk
+
+    private fun host(u: String): String = try {
+        (android.net.Uri.parse(u).host ?: "").lowercase()
+    } catch (t: Throwable) { "" }
+
+    /** Tek bir isi (indirme talebi) hazirlar. Kalite site hafizasindan gelir. */
+    fun otoJob(
+        url: String,
+        ad: String,
+        site: String,
+        mod: String = "",
+        yuk: Int = -1,
+        etiket: String = ""
+    ): JSONObject {
+        val s = site.ifBlank { host(url) }
+        val bicim = mod.ifBlank { Tercih.bicim(url) }
+        val y2 = if (yuk >= 0) yuk else Tercih.kalite(url)
+        val ad2 = Tercih.dosyaAdi(ad, s, etiket)
+        return JSONObject().apply {
+            put("kind", "yt")
+            put("url", url)
+            put("audio", "")
+            put("headers", JSONObject().apply {
+                Profil.tamamla(this, url, "")
+            }.toString())
+            put("ad", ad2)
+            put("kalite", etiket)
+            put("yukseklik", y2)
+            put("sure", 0.0)
+            put("mod", bicim)
+            put("kapak", "")
+            put("site", s)
+            put("bas", 0.0)
+            put("son", 0.0)
+            // yt-dlp sayfayi cozmezse sayfadaki akisi ara (dizi siteleri)
+            put("sayfa_tara", 1)
+        }
+    }
+
+    /** Basliksiz (takip / toplu) tek bir baglantiyi kuyruga atar. */
+    fun otoKuyruk(c: Context, url: String, ad: String, site: String = ""): Boolean {
+        return try {
+            DownloadService.ekle(c.applicationContext, otoJob(url, ad, site))
+            true
+        } catch (t: Throwable) { false }
+    }
+
+    /** #A: oynatma listesinin tum girdilerini ayri isler olarak kuyruga ekler. */
+    fun listeKuyruk(f: Fragment, link: String, bas: JSONObject, sinir: Int = 0) {
+        val c = f.requireContext()
+        val app = c.applicationContext
+        val pd = yukleniyor(c, "Liste aliniyor...")
+        Thread {
+            val r = try {
+                py(app, "liste_info", link, bas.toString(),
+                    app.filesDir.absolutePath, Yol.ffmpeg)
+            } catch (t: Throwable) {
+                JSONObject().put("hata", t.message ?: "hata")
+            }
+            var n = 0
+            if (!r.has("hata")) {
+                val ogeler = r.optJSONArray("ogeler") ?: JSONArray()
+                val site = host(link)
+                for (i in 0 until ogeler.length()) {
+                    if (sinir > 0 && n >= sinir) break
+                    val o = ogeler.optJSONObject(i) ?: continue
+                    val u = o.optString("url")
+                    val ad = o.optString("ad").ifBlank { "bolum " + (i + 1) }
+                    if (u.isBlank()) continue
+                    if (otoKuyruk(app, u, ad, site)) n++
+                }
+            }
+            val hata = r.optString("hata")
+            val adet = n
+            f.activity?.runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (!f.isAdded) return@runOnUiThread
+                if (hata.isNotBlank()) {
+                    hataDlg(f.requireContext(), "Liste alinamadi", anlasilir(hata))
+                } else {
+                    tost(c, adet.toString() + " oge kuyruga eklendi")
+                }
+            }
+        }.start()
+    }
+
+    /** #B: metindeki tum baglantilari tek tek cozup kuyruga ekler. */
+    fun cokluKuyruk(f: Fragment, linkler: List<String>) {
+        val c = f.requireContext()
+        val app = c.applicationContext
+        val dur = java.util.concurrent.atomic.AtomicBoolean(false)
+        val pd = yukleniyor(c, "0/" + linkler.size + " cozuluyor...")
+        try {
+            pd.setButton(AlertDialog.BUTTON_NEGATIVE, "Durdur") { _, _ -> dur.set(true) }
+        } catch (t: Throwable) { }
+        Thread {
+            var eklenen = 0
+            var hatali = 0
+            for ((i, ham) in linkler.withIndex()) {
+                if (dur.get()) break
+                f.activity?.runOnUiThread {
+                    try { pd.setMessage("${i + 1}/${linkler.size} · $eklenen eklendi") }
+                    catch (t: Throwable) { }
+                }
+                val link = Link.duzelt(ham) ?: ham
+                val site = host(link)
+                val r = try {
+                    py(app, "ytdlp_info", link, "{}", app.filesDir.absolutePath, Yol.ffmpeg)
+                } catch (t: Throwable) {
+                    JSONObject().put("hata", t.message ?: "hata")
+                }
+                if (r.has("hata")) {
+                    // yt-dlp tanimadi: sayfadaki akisi bulmayi dene
+                    if (otoKuyruk(app, link, sayfaAdi(app, link), site)) eklenen++
+                    else hatali++
+                    continue
+                }
+                if (r.optBoolean("playlist")) {
+                    val lr = try {
+                        py(app, "liste_info", link, "{}", app.filesDir.absolutePath, Yol.ffmpeg)
+                    } catch (t: Throwable) {
+                        JSONObject().put("hata", t.message ?: "hata")
+                    }
+                    val ogeler = lr.optJSONArray("ogeler")
+                    if (ogeler != null && ogeler.length() > 0) {
+                        for (j in 0 until ogeler.length()) {
+                            val o = ogeler.optJSONObject(j) ?: continue
+                            val u = o.optString("url")
+                            if (u.isBlank()) continue
+                            if (otoKuyruk(app, u, o.optString("ad"), site)) eklenen++
+                        }
+                    } else {
+                        if (otoKuyruk(app, link, r.optString("baslik"), site)) eklenen++
+                        else hatali++
+                    }
+                } else {
+                    if (otoKuyruk(app, link, r.optString("baslik"), site)) eklenen++
+                    else hatali++
+                }
+            }
+            val e2 = eklenen
+            val h2 = hatali
+            val d2 = dur.get()
+            f.activity?.runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (!f.isAdded) return@runOnUiThread
+                tost(
+                    c,
+                    (if (d2) "Durduruldu · " else "") + e2 + " baglanti kuyruga eklendi" +
+                        (if (h2 > 0) " · " + h2 + " eklenemedi" else "")
+                )
+            }
+        }.start()
+    }
+
+    /** #A: analiz playlist ciktiysa "hepsi / sadece bu" sorar. */
+    fun listeSor(
+        f: Fragment,
+        link: String,
+        bas: JSONObject,
+        info: JSONObject,
+        ilkSec: () -> Unit
+    ) {
+        val c = f.requireContext()
+        val adet = info.optInt("adet", 0)
+        val ad = info.optString("liste_baslik").ifBlank {
+            info.optString("baslik", "Liste")
+        }
+        AlertDialog.Builder(c)
+            .setTitle("Oynatma listesi · " + adet + " oge")
+            .setMessage(
+                ad + "\n\nHer oge ayri bir is olarak eklenir: kendi ilerlemesi, " +
+                    "iptali ve " + Tercih.kaliteMetni() + " kalitesi olur."
+            )
+            .setPositiveButton("Tumunu ekle (" + adet + ")") { _, _ ->
+                listeKuyruk(f, link, bas)
+            }
+            .setNeutralButton("Ilk 10") { _, _ ->
+                listeKuyruk(f, link, bas, 10)
+            }
+            .setNegativeButton("Sadece bu video") { _, _ -> ilkSec() }
+            .show()
+    }
+
+    /** Sayfa basligini alir (yalnizca ad tahmini icin). */
+    private fun sayfaAdi(c: Context, link: String): String =
+        link.substringAfter("//").substringAfter("/").ifBlank { "video" }.take(60)
+
+    private fun hataDlg(c: Context, bas: String, mesaj: String) {
+        AlertDialog.Builder(c)
+            .setTitle(bas)
+            .setMessage(mesaj)
+            .setNegativeButton("Kapat", null)
             .show()
     }
 }
