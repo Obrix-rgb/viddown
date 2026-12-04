@@ -157,6 +157,11 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 web.settings.cacheMode = WebSettings.LOAD_NO_CACHE
                 web.clearHistory()
             } catch (t: Throwable) { }
+        } else {
+            // gizli moddan cikilinca cerezler yeniden kabul edilsin
+            try {
+                android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+            } catch (t: Throwable) { }
         }
 
         if (s == null) web.loadUrl(Tercih.anaSayfa()) else web.restoreState(s)

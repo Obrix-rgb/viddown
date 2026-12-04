@@ -493,6 +493,20 @@
             android:textSize="10sp" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/cerezTarayici"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Tarayici cerezlerini ice aktar"
+            android:textColor="@color/fg"
+            android:textSize="12.5sp"
+            app:backgroundTint="@color/kart2"
+            app:strokeColor="@color/cizgi"
+            app:strokeWidth="1dp" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/cerezKaydet"
             android:layout_width="match_parent"
             android:layout_height="44dp"
