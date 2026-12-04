@@ -16,9 +16,11 @@ object Medya {
     fun safKopyala(c: Context, f: File): String {
         if (agac.isBlank()) return ""
         return try {
+            val agacUri = Uri.parse(agac) ?: return ""
+            val docId = android.provider.DocumentsContract.getTreeDocumentId(agacUri)
+                ?: return ""
             val kok = android.provider.DocumentsContract
-                .buildDocumentUriUsingTree(Uri.parse(agac),
-                    android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(agac)))
+                .buildDocumentUriUsingTree(agacUri, docId) ?: return ""
             val yeni = android.provider.DocumentsContract.createDocument(
                 c.contentResolver, kok, "video/*", f.name
             )

@@ -47,24 +47,30 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
-        val geri = dugme("‹ Kapat") { finish() }
+        val geri = dugme("‹ Kapat", { finish() })
         ust.addView(geri, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         val spat = View(this)
         ust.addView(spat, LinearLayout.LayoutParams(0, 1, 1f))
-        hizDugme = dugme("1x")
+        hizDugme = dugme("1x", { })
         hizDugme.setOnClickListener {
             hizIndeks = (hizIndeks + 1) % hizlar.size
             val h = hizlar[hizIndeks]
             hizDugme.text = if (h == h.toInt().toFloat()) "${h.toInt()}x" else "${h}x"
             try {
-                video.playbackParams = video.playbackParams.setSpeed(h)
-            } catch (t: Throwable) { }
+                video.playbackParams.setSpeed(h)
+            } catch (t: Throwable) {
+                Arayuz.tost(this, "Hiz desteklenmiyor")
+            }
             if (!video.isPlaying) video.start()
         }
         ust.addView(hizDugme, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
 
-        val geri10 = dugme("−10 sn") { video.seekTo((video.currentPosition - 10000).coerceAtLeast(0)) }
-        val ileri10 = dugme("+10 sn") { video.seekTo((video.currentPosition + 10000).coerceAtMost(video.duration)) }
+        val geri10 = dugme("−10 sn", {
+            video.seekTo((video.currentPosition - 10000).coerceAtLeast(0))
+        })
+        val ileri10 = dugme("+10 sn", {
+            video.seekTo((video.currentPosition + 10000).coerceAtMost(video.duration))
+        })
         ust.addView(geri10, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         ust.addView(ileri10, LinearLayout.LayoutParams(-2, -2))
         kok.addView(ust, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
