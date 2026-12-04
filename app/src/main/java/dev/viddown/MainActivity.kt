@@ -39,13 +39,23 @@ class MainActivity : AppCompatActivity() {
         Tercih.yukle(this)
         Profil.yukle(this)
         Engel.yukle(this)
+        Oturum.yukle(this)
+        TarayiciGecmisi.yukle(this)
         kenarBosluk()
 
         altbar.setOnItemSelectedListener { m ->
             goster(m.itemId)
             true
         }
-        if (s == null) altbar.selectedItemId = R.id.nav_indirmeler
+        if (s == null) {
+            // Oturum: uygulama kaldigi sekmede acilir (varsayilan: Indirmeler)
+            altbar.selectedItemId = when (Oturum.sonSekme()) {
+                "tar" -> R.id.nav_tarayici
+                "gec" -> R.id.nav_gecmis
+                "aya" -> R.id.nav_ayarlar
+                else -> R.id.nav_indirmeler
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -270,6 +280,14 @@ class MainActivity : AppCompatActivity() {
         (supportFragmentManager.findFragmentByTag("ind") as? IndirmelerFragment)?.baglantiAl()
     }
 
+    /** Indirmeler sekmesini acar; Istek.baglanti doluysa analizi baslatir. */
+    fun indirmelereGit() {
+        altbar.selectedItemId = R.id.nav_indirmeler
+        goster(R.id.nav_indirmeler)
+        (supportFragmentManager.findFragmentByTag("ind") as? IndirmelerFragment)
+            ?.baglantiAl()
+    }
+
     /** Tarayici sekmesini acar; Istek.sayfa doluysa o adresi yukler. */
     fun tarayiciAc() {
         altbar.selectedItemId = R.id.nav_tarayici
@@ -284,6 +302,7 @@ class MainActivity : AppCompatActivity() {
     private fun goster(id: Int) {
         val fm = supportFragmentManager
         val e = etiket(id)
+        Oturum.sekmeKaydet(e)
         val tr = fm.beginTransaction()
         fm.fragments.forEach { if (it.tag != e) tr.hide(it) }
         val olan = fm.findFragmentByTag(e)

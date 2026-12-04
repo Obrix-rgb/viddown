@@ -35,6 +35,8 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Site başına eşzamanlılık sınırı** — 429/ban riskini azaltır
 - **Depolama kuralları** — dizi başına son N bölüm, boş alan eşiğinde temizlik
 - **Tek kopya** — dosya yalnızca `Downloads/Viddown` (veya seçtiğin klasörde) tutulur; uygulama içinde kopya bırakılmaz
+- **Tarayıcı geçmişi** — gezilen sayfalar diske yazılır; Geçmiş sekmesinde "Tarayıcı" bölümünde listelenir, adres çubuğuna uzun basınca son sayfalar çıkar
+- **Oturum hatırlama** — uygulama son açık sekmede ve tarayıcıdaki sekmelerle açılır
 - **Çerez desteği** — YouTube "bot değilsiniz" hatası için Netscape formatı `cookies.txt`
 - **Tanı aracı** — yakalanan adresler + çökme kaydı, tek düğmeyle paylaşılabilir
 - **Karanlık tema**, Material 3, tek elle kullanım
