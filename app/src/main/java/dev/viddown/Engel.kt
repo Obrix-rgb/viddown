@@ -52,6 +52,91 @@ object Engel {
 
     @Volatile var acik: Boolean = true
 
+    // ---------------- uzaktan guncellenebilen ek liste ----------------
+
+    /** Depodaki filtre.json (varsa) buradan okunur. */
+    @Volatile private var ekAlan: Set<String> = emptySet()
+    @Volatile private var ekYol: Set<String> = emptySet()
+    @Volatile var surum: String = "yerlesik"
+    @Volatile var guncelleme: Long = 0L
+
+    const val FILTRE_URL =
+        "https://raw.githubusercontent.com/Obrix-rgb/viddown/main/filtre.json"
+
+    /** Uygulama acilisinda cihazdaki filtre dosyasini yukler. */
+    fun yukle(c: android.content.Context) {
+        try {
+            val f = java.io.File(c.filesDir, "filtre.json")
+            if (!f.isFile) return
+            uygula(org.json.JSONObject(f.readText()))
+            guncelleme = f.lastModified()
+        } catch (t: Throwable) { }
+    }
+
+    private fun uygula(o: org.json.JSONObject) {
+        val a = HashSet<String>()
+        val y = HashSet<String>()
+        val aa = o.optJSONArray("alanadlari")
+        if (aa != null) {
+            for (i in 0 until aa.length()) {
+                val s = aa.optString(i).trim().lowercase()
+                if (s.isNotBlank()) a.add(s)
+            }
+        }
+        val yy = o.optJSONArray("yollar")
+        if (yy != null) {
+            for (i in 0 until yy.length()) {
+                val s = yy.optString(i).trim().lowercase()
+                if (s.isNotBlank()) y.add(s)
+            }
+        }
+        ekAlan = a
+        ekYol = y
+        val s = o.optString("surum")
+        if (s.isNotBlank()) surum = s
+        guncelleme = System.currentTimeMillis()
+    }
+
+    /** filter.json'u indirir, dogrular ve cihaza yazar. */
+    fun guncelle(
+        c: android.content.Context,
+        adres: String = FILTRE_URL
+    ): org.json.JSONObject {
+        var kapat: java.net.HttpURLConnection? = null
+        try {
+            val b = (java.net.URL(adres).openConnection()
+                as java.net.HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 20000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "viddown/" + BuildConfig.VERSION_NAME)
+                setRequestProperty("Accept", "application/json")
+            }
+            kapat = b
+            val kod = b.responseCode
+            if (kod !in 200..299) {
+                return org.json.JSONObject().put("hata", "HTTP " + kod)
+            }
+            val metin = b.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            val o = org.json.JSONObject(metin)
+            uygula(o)
+            java.io.File(c.filesDir, "filtre.json").writeText(metin)
+            return org.json.JSONObject()
+                .put("surum", surum)
+                .put("alan", ekAlan.size)
+                .put("yol", ekYol.size)
+        } catch (t: Throwable) {
+            return org.json.JSONObject().put(
+                "hata", (t.message ?: t.javaClass.simpleName).take(200)
+            )
+        } finally {
+            try { kapat?.disconnect() } catch (t: Throwable) { }
+        }
+    }
+
+    /** Ek liste kac kayit iceriyor? */
+    fun ekSayi(): Int = ekAlan.size + ekYol.size
+
     private val adet = java.util.concurrent.atomic.AtomicInteger(0)
 
     fun sayi(): Int = adet.get()
@@ -77,9 +162,19 @@ object Engel {
             if (host == d || host.endsWith("." + d)) { engel = true; break }
         }
         if (!engel) {
+            for (d in ekAlan) {
+                if (host == d || host.endsWith("." + d)) { engel = true; break }
+            }
+        }
+        if (!engel) {
             val yol = u.substringAfter(host, "")
             for (y in yollar) {
                 if (yol.contains(y)) { engel = true; break }
+            }
+            if (!engel) {
+                for (y in ekYol) {
+                    if (yol.contains(y)) { engel = true; break }
+                }
             }
         }
         if (engel) adet.incrementAndGet()

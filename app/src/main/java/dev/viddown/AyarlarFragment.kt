@@ -21,6 +21,8 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         val ctx = requireContext()
         Yol.kur(ctx)
         Tercih.yukle(ctx)
+        Profil.yukle(ctx)
+        Engel.yukle(ctx)
 
         // ---- indirme ----
         v.findViewById<MaterialSwitch>(R.id.wifi).apply {
@@ -132,6 +134,84 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                     d.dismiss()
                 }
                 .setNegativeButton("Vazgec", null)
+                .show()
+        }
+
+        // ---- #23: uzak filtre listesi ----
+        val filtreDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.filtre)
+        val filtreBilgi = v.findViewById<TextView>(R.id.filtreBilgi)
+        fun filtreYenile() {
+            val zaman = if (Engel.guncelleme > 0) {
+                java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.US)
+                    .format(java.util.Date(Engel.guncelleme))
+            } else "hic guncellenmedi"
+            filtreBilgi.text = "surum: " + Engel.surum + " · ek kural: " +
+                Engel.ekSayi() + " · " + zaman
+        }
+        filtreYenile()
+        filtreDugme.setOnClickListener {
+            val pd = Arayuz.yukleniyor(ctx, "Filtre indiriliyor...")
+            Thread {
+                val r = Engel.guncelle(ctx)
+                activity?.runOnUiThread {
+                    try { pd.dismiss() } catch (t: Throwable) { }
+                    if (!isAdded) return@runOnUiThread
+                    if (r.has("hata")) {
+                        Arayuz.hata(ctx, "Filtre guncellenemedi", r.optString("hata"))
+                    } else {
+                        filtreYenile()
+                        Arayuz.tost(
+                            ctx,
+                            "Filtre " + r.optString("surum") + " · " +
+                                r.optInt("alan") + " alan adi · " + r.optInt("yol") + " yol"
+                        )
+                    }
+                }
+            }.start()
+        }
+
+        // ---- #2: site profilleri ----
+        val profilDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.profiller)
+        fun profilYenile() {
+            profilDugme.text = "Site profilleri (" + Profil.liste().size + ")"
+        }
+        profilYenile()
+        profilDugme.setOnClickListener {
+            val l = Profil.liste()
+            if (l.isEmpty()) {
+                Arayuz.tost(ctx, "Henuz profil yok. Tarayicida bir video ac, kendiliginden ogrenir.")
+                return@setOnClickListener
+            }
+            val adlar = l.map {
+                it.host + "  ·  " + (if (it.sayi > 0) it.sayi.toString() + " indirme" else "gozlem")
+            }.toTypedArray()
+            AlertDialog.Builder(ctx)
+                .setTitle("Site profilleri")
+                .setItems(adlar) { _, i ->
+                    val k = l[i]
+                    AlertDialog.Builder(ctx)
+                        .setTitle(k.host)
+                        .setMessage(
+                            "User-Agent: " + (if (k.ua.isBlank()) "yok" else "var") +
+                                "\nReferer: " + k.referer.ifBlank { "yok" } +
+                                "\nCerez: " + (if (k.cerez.isBlank()) "yok" else k.cerez.length.toString() + " bayt") +
+                                "\nBasarili indirme: " + k.sayi
+                        )
+                        .setPositiveButton("Sil") { _, _ ->
+                            Profil.sil(k.host)
+                            profilYenile()
+                        }
+                        .setNegativeButton("Kapat", null)
+                        .show()
+                }
+                .setNeutralButton("Tumunu temizle") { _, _ ->
+                    Profil.temizle()
+                    profilYenile()
+                    Arayuz.tost(ctx, "Profiller temizlendi")
+                }
+                .setNegativeButton("Kapat", null)
                 .show()
         }
 

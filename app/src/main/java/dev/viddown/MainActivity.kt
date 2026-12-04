@@ -8,11 +8,11 @@ import android.os.Bundle
 import android.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
-import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.navigation.NavigationBarView
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var altbar: BottomNavigationView
+    private lateinit var altbar: NavigationBarView
 
     private fun etiket(id: Int): String = when (id) {
         R.id.nav_tarayici -> "tar"
@@ -31,10 +31,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         setContentView(R.layout.activity_main)
+        altbar = findViewById(R.id.altbar)
         Yol.kur(this)
         Tercih.yukle(this)
+        Profil.yukle(this)
+        Engel.yukle(this)
         kenarBosluk()
-        altbar = findViewById(R.id.altbar)
 
         altbar.setOnItemSelectedListener { m ->
             goster(m.itemId)
@@ -74,13 +76,19 @@ class MainActivity : AppCompatActivity() {
 
     /** Status bar / gezinme cubugu altinda kalmamak icin sistem bosluklari. */
     private fun kenarBosluk() {
-        val kok = findViewById<android.view.View>(R.id.kok)
+        val kok = findViewById<android.view.ViewGroup>(R.id.kok)
+        val yatay = (kok as? android.widget.LinearLayout)?.orientation ==
+            android.widget.LinearLayout.HORIZONTAL
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(kok) { v, insets ->
             val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            v.setPadding(0, b.top, 0, 0)
-            (altbar.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let {
-                it.bottomMargin = b.bottom
-                altbar.layoutParams = it
+            if (yatay) {
+                v.setPadding(b.left, b.top, 0, 0)
+            } else {
+                v.setPadding(0, b.top, 0, 0)
+                (altbar.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let {
+                    it.bottomMargin = b.bottom
+                    altbar.layoutParams = it
+                }
             }
             insets
         }
@@ -157,6 +165,8 @@ class MainActivity : AppCompatActivity() {
         val metin = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
         val u = Regex("https?://[^\\s\"']+").find(metin)?.value ?: return
         Istek.baglanti = u
+        // #35: "viddown: sadece ses" paylasim hedefinden geldiyse
+        if (i.getBooleanExtra("viddown_ses", false)) Istek.mod = "m4a"
         // "viddown ses" / "sadece ses" ile paylasildiysa mod
         val kucuk = metin.lowercase()
         if (kucuk.contains("ses") || kucuk.contains("audio") || kucuk.contains("mp3")) {

@@ -16,19 +16,64 @@ object Medya {
     fun safKopyala(c: Context, f: File): String {
         if (agac.isBlank()) return ""
         return try {
-            val agacUri = Uri.parse(agac) ?: return ""
+            safKopyalaTo(c, Uri.parse(agac), f, f.name)
+        } catch (t: Throwable) { "" }
+    }
+
+    /** Verilen SAF agacina kopyalar; yeni content:// adresini dondurur. */
+    fun safKopyalaTo(c: Context, agacUri: Uri, f: File, ad: String = ""): String {
+        return try {
             val docId = android.provider.DocumentsContract.getTreeDocumentId(agacUri)
                 ?: return ""
             val kok = android.provider.DocumentsContract
                 .buildDocumentUriUsingTree(agacUri, docId) ?: return ""
+            val isim = if (ad.isNotBlank()) ad else f.name
             val yeni = android.provider.DocumentsContract.createDocument(
-                c.contentResolver, kok, "video/*", f.name
+                c.contentResolver, kok, mime(isim), isim
             ) ?: return ""
             c.contentResolver.openOutputStream(yeni)?.use { out ->
                 f.inputStream().use { it.copyTo(out) }
             }
             yeni.toString()
         } catch (t: Throwable) { "" }
+    }
+
+    /** Dosyayi yeniden adlandirir; yeni yolu (veya ayni content:// adresini) dondurur. */
+    fun yenidenAdlandir(c: Context, yol: String, yeniAd: String): String {
+        if (yol.isBlank()) return ""
+        val ad = yeniAd.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()
+        if (ad.isBlank()) return ""
+        return try {
+            if (yol.startsWith("content://")) {
+                val v = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, ad)
+                }
+                c.contentResolver.update(Uri.parse(yol), v, null, null)
+                yol
+            } else {
+                val f = File(yol)
+                if (!f.isFile) return ""
+                val hedef = File(f.parentFile, ad)
+                if (f.absolutePath == hedef.absolutePath) return yol
+                if (hedef.exists()) hedef.delete()
+                if (f.renameTo(hedef)) hedef.absolutePath else ""
+            }
+        } catch (t: Throwable) { "" }
+    }
+
+    /** content:// kaydini yerel gecici dosyaya cevirir. */
+    fun yerelKopya(c: Context, yol: String): File? {
+        if (!yol.startsWith("content://")) {
+            val f = File(yol)
+            return if (f.isFile) f else null
+        }
+        return try {
+            val f = File(c.cacheDir, "tasi-" + System.currentTimeMillis() + ".tmp")
+            c.contentResolver.openInputStream(Uri.parse(yol))?.use { g ->
+                f.outputStream().use { g.copyTo(it) }
+            }
+            if (f.isFile && f.length() > 0) f else null
+        } catch (t: Throwable) { null }
     }
 
     fun yayinla(c: Context, f: File): String {

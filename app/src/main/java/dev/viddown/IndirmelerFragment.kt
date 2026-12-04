@@ -1,15 +1,18 @@
 package dev.viddown
 
 import android.app.AlertDialog
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.EditText
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import org.json.JSONObject
+import java.io.File
 
 class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
 
@@ -19,6 +22,13 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
     private lateinit var ozet: TextView
     private lateinit var ara: EditText
     private var sorgu = ""
+    private var tasinacakId: String? = null
+
+    /** #14: dosyayi baska klasore tasima (SAF). */
+    private val klasorSecici =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
+            if (u != null) tasi(u)
+        }
 
     private val dinleyici = object : Isler.Dinleyici {
         override fun degisti() = yenile()
@@ -47,7 +57,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
             { x -> islemSor(x) },
             { x -> silOnay(x) }
         )
-        liste.layoutManager = LinearLayoutManager(requireContext())
+        liste.layoutManager = duzen()
         liste.adapter = adapter
         v.findViewById<ExtendedFloatingActionButton>(R.id.ekle)
             .setOnClickListener { baglantiSor() }
@@ -66,6 +76,23 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
     override fun onDestroyView() {
         Isler.birak(dinleyici)
         super.onDestroyView()
+    }
+
+    /** #29: yatay modda iki sutun. */
+    private fun duzen(): RecyclerView.LayoutManager {
+        val yatay = resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val genis = resources.configuration.screenWidthDp >= 600
+        return if (yatay || genis) {
+            androidx.recyclerview.widget.GridLayoutManager(requireContext(), 2)
+        } else {
+            LinearLayoutManager(requireContext())
+        }
+    }
+
+    override fun onConfigurationChanged(yeni: android.content.res.Configuration) {
+        super.onConfigurationChanged(yeni)
+        if (::liste.isInitialized) liste.layoutManager = duzen()
     }
 
     private fun yenile() {
@@ -189,6 +216,10 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         if (!x.bitti && x.durum == Durum.CALISIYOR) secenekler.add("Iptal et")
         if (x.durum == Durum.HATA || x.hatali) secenekler.add("Yeniden dene")
         if (!x.bitti && x.isJson.isNotBlank()) secenekler.add("One al")
+        if (x.bitti && x.hata.isBlank() && x.dosya.isNotBlank()) {
+            secenekler.add("Yeniden adlandir")
+            secenekler.add("Baska klasore tasi")
+        }
         secenekler.add("Cihazdan sil")
         if (secenekler.size == 1) { silOnay(x); return }
 
@@ -208,6 +239,15 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                             Arayuz.tost(c, "Siranin basina alindi")
                         } catch (t: Throwable) {
                             Arayuz.tost(c, "Alinamadi")
+                        }
+                    }
+                    "Yeniden adlandir" -> adDegistir(x)
+                    "Baska klasore tasi" -> {
+                        tasinacakId = x.id
+                        try {
+                            klasorSecici.launch(null)
+                        } catch (t: Throwable) {
+                            Arayuz.tost(c, "Klasor secici acilamadi")
                         }
                     }
                     "Yeniden dene" -> {
@@ -240,6 +280,10 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         secenekler.add("Toplu sec")
         if (hatali > 0) secenekler.add("Hatalilari yeniden dene (" + hatali + ")")
         if (l.any { it.bitti }) secenekler.add("Bitenleri listeden kaldir")
+        secenekler.add(
+            if (DownloadService.duraklatildiMi()) "Kuyrugu devam ettir"
+            else "Kuyrugu duraklat"
+        )
         secenekler.add("Kuyrugu bosalt")
 
         AlertDialog.Builder(requireContext())
@@ -247,6 +291,14 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
             .setItems(secenekler.toTypedArray()) { _, i ->
                 when (secenekler[i]) {
                     "Toplu sec" -> topluSec()
+                    "Kuyrugu duraklat" -> {
+                        DownloadService.eylem(requireContext(), DownloadService.EYLEM_DURAKLAT)
+                        Arayuz.tost(requireContext(), "Kuyruk duraklatildi")
+                    }
+                    "Kuyrugu devam ettir" -> {
+                        DownloadService.eylem(requireContext(), DownloadService.EYLEM_DEVAM)
+                        Arayuz.tost(requireContext(), "Kuyruk devam ediyor")
+                    }
                     "Bitenleri listeden kaldir" -> {
                         l.filter { it.bitti }.forEach { Isler.sil(it.id) }
                         yenile()
@@ -310,27 +362,92 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
             .show()
     }
 
-    private fun silSor(x: Is) {
-        val secenekler = if (x.bitti && x.hata.isBlank()) {
-            arrayOf("Ac / oynat", "Listeden kaldir")
-        } else if (x.bitti) {
-            arrayOf("Hata detayi", "Listeden kaldir")
-        } else {
-            arrayOf("Durum", "Listeden kaldir")
+    /** #14: indirilen dosyayi yeniden adlandir. */
+    private fun adDegistir(x: Is) {
+        val c = requireContext()
+        val g = EditText(c).apply {
+            setText(x.ad)
+            setSelectAllOnFocus(true)
+            textSize = 14f
+            setSingleLine()
         }
-        AlertDialog.Builder(requireContext())
-            .setTitle(x.ad)
-            .setItems(secenekler) { _, i ->
-                if (i == 0) {
-                    if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
-                    else if (x.bitti) Arayuz.hata(requireContext(), "Hata", x.hata)
-                    else Arayuz.tost(requireContext(), x.asama)
+        AlertDialog.Builder(c)
+            .setTitle("Yeniden adlandir")
+            .setMessage("Uzanti yazmazsan dosyanin mevcut uzantisi korunur.")
+            .setView(g)
+            .setPositiveButton("Kaydet") { _, _ ->
+                val yeni = g.text.toString().trim()
+                if (yeni.isBlank()) return@setPositiveButton
+                val uzanti = x.dosya.substringAfterLast('.', "")
+                val tam = if (uzanti.isNotBlank() && uzanti.length <= 5 &&
+                    !yeni.lowercase().endsWith("." + uzanti.lowercase())
+                ) yeni + "." + uzanti else yeni
+                val yol = Medya.yenidenAdlandir(c, x.dosya, tam)
+                if (yol.isBlank()) {
+                    Arayuz.tost(c, "Yeniden adlandirilamadi (dosya bulunamadi)")
                 } else {
-                    Isler.sil(x.id)
-                    Depo.sil(requireContext(), x.id)
+                    x.ad = if (tam.contains('.')) tam.substringBeforeLast('.') else tam
+                    x.dosya = yol
+                    Depo.ekle(c, x)
+                    Isler.haber()
+                    Arayuz.tost(c, "Yeniden adlandirildi")
+                    yenile()
                 }
             }
-            .setNegativeButton("Kapat", null)
+            .setNegativeButton("Vazgec", null)
             .show()
     }
+
+    /** #14: dosyayi secilen SAF klasorune tasir (kopyalar, sonra eskiyi siler). */
+    private fun tasi(agac: Uri) {
+        val id = tasinacakId ?: return
+        tasinacakId = null
+        val c = requireContext()
+        val app = c.applicationContext
+        val x = Isler.list().firstOrNull { it.id == id }
+            ?: Depo.oku(c).firstOrNull { it.id == id }
+        if (x == null) {
+            Arayuz.tost(c, "Kayit bulunamadi")
+            return
+        }
+        val eski = x.dosya
+        if (eski.isBlank()) {
+            Arayuz.tost(c, "Dosya yolu bos")
+            return
+        }
+        val pd = Arayuz.yukleniyor(c, "Tasinıyor...")
+        Thread {
+            val yerel = Medya.yerelKopya(app, eski)
+            var yeni = ""
+            if (yerel != null) {
+                val ad = if (x.ad.contains('.')) x.ad else x.ad + "." +
+                    eski.substringAfterLast('.', "mp4")
+                yeni = Medya.safKopyalaTo(app, agac, yerel, ad)
+            }
+            if (yeni.isNotBlank()) {
+                try {
+                    if (eski.startsWith("content://")) {
+                        app.contentResolver.delete(Uri.parse(eski), null, null)
+                    } else {
+                        File(eski).delete()
+                    }
+                } catch (t: Throwable) { }
+            }
+            val sonuc = yeni
+            activity?.runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (!isAdded) return@runOnUiThread
+                if (sonuc.isBlank()) {
+                    Arayuz.tost(requireContext(), "Tasinamadi (klasor yazma izni?)")
+                } else {
+                    x.dosya = sonuc
+                    Depo.ekle(requireContext(), x)
+                    Isler.haber()
+                    Arayuz.tost(requireContext(), "Yeni klasore tasindi")
+                    yenile()
+                }
+            }
+        }.start()
+    }
 }
+

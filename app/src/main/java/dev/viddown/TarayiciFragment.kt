@@ -35,6 +35,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private val tarayici = java.util.concurrent.Executors.newFixedThreadPool(2)
     private val taranan: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** #5: sayfa ici fetch adimini senkron beklemek icin. */
+    @Volatile private var jsKap: java.util.concurrent.atomic.AtomicReference<String>? = null
+    @Volatile private var jsKilit: java.util.concurrent.CountDownLatch? = null
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onViewCreated(v: View, s: Bundle?) {
         adres = v.findViewById(R.id.adres)
@@ -96,6 +100,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 // metotlarini burada cagirmak "A WebView method was called on
                 // thread" hatasi firlatir ve tum yakalama olur.
                 Sniffer.add(u, r.requestHeaders ?: emptyMap(), sayfaUrl)
+                // #2: site profili ogren (UA / Referer / Cookie)
+                if (Sniffer.medyaMi(u)) {
+                    Profil.ogren(u, r.requestHeaders ?: emptyMap(), sayfaUrl)
+                }
 
                 // Ic denetim: govdesinde m3u8 saklanan JSON/API yanitlari.
                 // WebView'in islemesini ENGELLEMEYIZ; ayri bir kopya arka planda taranir.
@@ -122,6 +130,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 }
                 v?.evaluateJavascript(JS_KANCA, null)
                 v?.evaluateJavascript(JS_ADRES, null)
+                v?.evaluateJavascript(JS_UZUN, null)
             }
 
             override fun onPageFinished(v: WebView?, u: String?) {
@@ -130,6 +139,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 }
                 v?.evaluateJavascript(JS_KANCA, null)
                 v?.evaluateJavascript(JS_ADRES, null)
+                v?.evaluateJavascript(JS_UZUN, null)
                 sayac()
             }
 
@@ -503,6 +513,37 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             }
         }
 
+        /** #21: sayfadaki baglantiya uzun basildi. */
+        @JavascriptInterface
+        fun uzunBas(url: String) {
+            if (url.isBlank() || !url.startsWith("http")) return
+            activity?.runOnUiThread {
+                if (isAdded) baglantiMenusu(url)
+            }
+        }
+
+        /** #5: sayfa ici fetch'in ham yaniti (senkron zincir icin). */
+        @JavascriptInterface
+        fun jsHam(url: String, durum: String, metin: String) {
+            val k = jsKap
+            val l = jsKilit
+            if (k != null && l != null) {
+                k.set(if (durum.equals("HATA", true)) "" else metin)
+                try { l.countDown() } catch (t: Throwable) { }
+            } else {
+                // zincir beklemiyorsa eski davranis: icerigi goster
+                activity?.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    AlertDialog.Builder(requireContext())
+                        .setTitle("JS fetch: " + durum)
+                        .setMessage(metin.take(3000).ifBlank { "(bos)" })
+                        .setPositiveButton("Kopyala") { _, _ -> kopyala(metin.take(20000)) }
+                        .setNegativeButton("Kapat", null)
+                        .show()
+                }
+            }
+        }
+
         /** SPA gezinmesi: history.pushState / replaceState / popstate. */
         @JavascriptInterface
         fun sayfaDegisti(yeniAdres: String) {
@@ -798,6 +839,61 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         }, 2500)
     }
 
+    // ------------------------------------------------ uzun bas menusu (#21)
+
+    private fun uriHost(u: String): String = try {
+        android.net.Uri.parse(u).host ?: ""
+    } catch (t: Throwable) { "" }
+
+    private fun yeniSekme(u: String) {
+        if (sekmeListesi.size >= 5) {
+            Arayuz.tost(requireContext(), "En fazla 5 sekme")
+            return
+        }
+        if (sekmeIndeks in sekmeListesi.indices) sekmeListesi[sekmeIndeks] = sayfaUrl
+        if (sekmeListesi.isEmpty()) {
+            sekmeListesi.add(u)
+            sekmeIndeks = 0
+        } else {
+            sekmeListesi.add(u)
+            sekmeIndeks = sekmeListesi.size - 1
+        }
+        web.loadUrl(u)
+    }
+
+    /** Bir baglantiya uzun basilinca cikan menu. */
+    private fun baglantiMenusu(url: String) {
+        val c = requireContext()
+        val medya = Sniffer.medyaMi(url)
+        val secenekler = ArrayList<String>()
+        secenekler.add(if (medya) "Bu akisi indir" else "Bu baglantiyi indir")
+        if (!medya) secenekler.add("yt-dlp ile sayfayi coz")
+        secenekler.add("Yeni sekmede ac")
+        secenekler.add("Baglantiyi kopyala")
+        AlertDialog.Builder(c)
+            .setTitle(if (medya) "Akis baglantisi" else "Baglanti")
+            .setMessage(url.take(220))
+            .setItems(secenekler.toTypedArray()) { _, i ->
+                val sec = secenekler[i]
+                when {
+                    sec.startsWith("Bu akisi") -> {
+                        Sniffer.elle(url, sayfaUrl)
+                        coz(Cap(url, emptyMap(), uriHost(url), yol(url), sayfaUrl, "elle"))
+                    }
+                    sec.startsWith("Bu baglantiyi") -> {
+                        Sniffer.elle(url, sayfaUrl)
+                        ytdlp(Cap(url, emptyMap(), uriHost(url), yol(url), url, "elle"))
+                    }
+                    sec.startsWith("yt-dlp") ->
+                        ytdlp(Cap(url, emptyMap(), uriHost(url), yol(url), url, "elle"))
+                    sec.startsWith("Yeni sekmede") -> yeniSekme(url)
+                    else -> kopyala(url)
+                }
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
     // ------------------------------------------------ indirme
 
     /** WebView oturumunun cerezlerini basliklara ekler. */
@@ -818,26 +914,19 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val ctx = requireContext().applicationContext
         val pd = Arayuz.yukleniyor(requireContext(), "Cozuluyor...")
         val ref = if (c.sayfa.isNotBlank()) c.sayfa else sayfaUrl
+        val sayfaHedef = when {
+            c.sayfa.isNotBlank() && !Sniffer.medyaMi(c.sayfa) -> c.sayfa
+            ref.isNotBlank() && !Sniffer.medyaMi(ref) -> ref
+            else -> ""
+        }
 
         Thread {
-            // Aday listesi: her aday KENDI basliklariyla denenir.
-            data class Aday(val url: String, val bas: JSONObject)
-
-            val adaylar = ArrayList<Aday>()
+            // Aday listesi: ayni akisin farkli adlari tek tek denenir.
+            val adaylar = ArrayList<Cap>()
             fun ekle(cap: Cap) {
                 if (adaylar.any { it.url == cap.url }) return
-                val b = JSONObject()
-                cap.headers.forEach { (k, v) -> b.put(k, v) }
-                if (!b.has("Referer") && ref.isNotBlank()) b.put("Referer", ref)
-                if (!b.has("Origin") && ref.isNotBlank()) {
-                    try { b.put("Origin", android.net.Uri.parse(ref).let {
-                        it.scheme + "://" + it.authority
-                    }) } catch (t: Throwable) { }
-                }
-                cerezEkle(b, cap.url, ref)
-                adaylar.add(Aday(cap.url, b))
+                adaylar.add(cap)
             }
-
             ekle(c)
             if (Sniffer.segmentMi(c.url) || !c.url.contains(".m3u8")) {
                 Sniffer.manifestAdaylari(c.url).forEach {
@@ -845,63 +934,200 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 }
             }
             Sniffer.masterBul(c.host).forEach { ekle(it) }
-            // ayni hosttaki diger adaylar (son yakalanan once)
-            Sniffer.list().filter { it.host == c.host && it.url != c.url }
-                .forEach { ekle(it) }
+            Sniffer.list().filter { it.host == c.host && it.url != c.url }.forEach { ekle(it) }
 
-            var r: JSONObject = JSONObject().put("hata", "denenmedi")
+            /** Adayin basliklari: yakalanan + site profili + cerez. */
+            fun basliklarOf(cap: Cap): JSONObject {
+                val b = JSONObject()
+                cap.headers.forEach { (k, v) -> b.put(k, v) }
+                Profil.tamamla(b, cap.url, ref)
+                if (!b.has("Referer") && ref.isNotBlank()) b.put("Referer", ref)
+                if (!b.has("Origin") && ref.isNotBlank()) {
+                    try {
+                        b.put("Origin", android.net.Uri.parse(ref).let {
+                            it.scheme + "://" + it.authority
+                        })
+                    } catch (t: Throwable) { }
+                }
+                cerezEkle(b, cap.url, ref)
+                return b
+            }
+
+            var sonuc: JSONObject? = null
             var sonBas = JSONObject()
+            var sonHata = ""
+            var denenen = ""
+            var adim = ""
+
+            fun asama(ad: String) {
+                adim = ad
+                act.runOnUiThread {
+                    try { pd.setMessage("Deneniyor: " + ad) } catch (t: Throwable) { }
+                }
+            }
+
+            fun notAl(r: JSONObject) {
+                val h = r.optString("hata")
+                if (h.isNotBlank()) {
+                    sonHata = h
+                    denenen = (denenen + "\n· " + adim + ": " + h.take(80)).take(600)
+                }
+            }
 
             // 1) ONCE yakalanmis govde: ag istegi yok, suresi dolmus olamaz
+            asama("onbellekten manifest")
             for (a in adaylar) {
                 val govde = Sniffer.govde(a.url) ?: continue
                 if (!govde.contains("#EXTM3U", true)) continue
-                r = try {
-                    Arayuz.py(ctx, "hls_metin", govde, a.url, a.bas.toString(), a.url)
+                val b = basliklarOf(a)
+                val r = try {
+                    Arayuz.py(ctx, "hls_metin", govde, a.url, b.toString(), a.url)
                 } catch (t: Throwable) {
                     JSONObject().put("hata", t.message ?: "metin hatasi")
                 }
-                if (!r.has("hata")) { sonBas = a.bas; break }
+                if (!r.has("hata")) { sonuc = r; sonBas = b; break }
+                notAl(r)
             }
+
             // 2) sonra ag uzerinden
-            if (r.has("hata")) {
+            if (sonuc == null) {
+                asama("HLS (ag)")
                 for (a in adaylar) {
-                    r = try {
-                        Arayuz.py(ctx, "hls_info", a.url, a.bas.toString(),
-                            ctx.filesDir.absolutePath)
+                    val b = basliklarOf(a)
+                    val r = try {
+                        Arayuz.py(
+                            ctx, "hls_info", a.url, b.toString(),
+                            ctx.filesDir.absolutePath
+                        )
                     } catch (t: Throwable) {
                         JSONObject().put("hata", t.message ?: "hls hatasi")
                     }
-                    if (!r.has("hata")) { sonBas = a.bas; break }
+                    if (!r.has("hata")) { sonuc = r; sonBas = b; break }
+                    notAl(r)
                 }
             }
-            if (r.has("hata")) {
-                val b = JSONObject()
-                c.headers.forEach { (k, v) -> b.put(k, v) }
-                if (!b.has("Referer") && ref.isNotBlank()) b.put("Referer", ref)
-                cerezEkle(b, c.url, ref)
-                r = try {
-                    Arayuz.py(ctx, "ytdlp_info", c.url, b.toString(),
-                        ctx.filesDir.absolutePath, Yol.ffmpeg)
+
+            // 3) akis adresini dogrudan yt-dlp'ye ver
+            if (sonuc == null) {
+                asama("yt-dlp (akis)")
+                val b = basliklarOf(c)
+                val r = try {
+                    Arayuz.py(
+                        ctx, "ytdlp_info", c.url, b.toString(),
+                        ctx.filesDir.absolutePath, Yol.ffmpeg
+                    )
                 } catch (t: Throwable) {
                     JSONObject().put("hata", t.message ?: "hata")
                 }
-                if (!r.has("hata")) { sonBas = b }
+                if (!r.has("hata")) { sonuc = r; sonBas = b } else notAl(r)
             }
-            val son = r
+
+            // 4) sayfanin kendi fetch()'i: cerez/TLS tarayiciyla birebir ayni
+            if (sonuc == null) {
+                asama("sayfa ici fetch")
+                val metin = jsMetinAl(c.url, ref)
+                if (metin.contains("#EXTM3U", true)) {
+                    val b = basliklarOf(c)
+                    val r = try {
+                        Arayuz.py(ctx, "hls_metin", metin, c.url, b.toString(), c.url)
+                    } catch (t: Throwable) {
+                        JSONObject().put("hata", t.message ?: "hata")
+                    }
+                    if (!r.has("hata")) { sonuc = r; sonBas = b } else notAl(r)
+                } else if (metin.isNotBlank()) {
+                    val bulunan = Regex(
+                        "https?://[^\\s\"'<>\\\\]+?\\.m3u8[^\\s\"'<>\\\\]*"
+                    ).find(metin)?.value
+                    if (bulunan != null) {
+                        val b = basliklarOf(Cap(bulunan, c.headers, uriHost(bulunan), "", ref))
+                        val r = try {
+                            Arayuz.py(
+                                ctx, "hls_info", bulunan, b.toString(),
+                                ctx.filesDir.absolutePath
+                            )
+                        } catch (t: Throwable) {
+                            JSONObject().put("hata", t.message ?: "hata")
+                        }
+                        if (!r.has("hata")) { sonuc = r; sonBas = b } else notAl(r)
+                    } else {
+                        sonHata = "sayfa ici fetch: manifest bulunamadi"
+                        denenen += "\n· sayfa ici fetch: manifest yok"
+                    }
+                } else {
+                    sonHata = "sayfa ici fetch yanit vermedi"
+                    denenen += "\n· sayfa ici fetch: bos"
+                }
+            }
+
+            // 5) sayfanin kendisini yt-dlp'ye ver
+            if (sonuc == null && sayfaHedef.isNotBlank()) {
+                asama("yt-dlp (sayfa)")
+                val b = basliklarOf(
+                    Cap(sayfaHedef, c.headers, uriHost(sayfaHedef), "", sayfaHedef)
+                )
+                val r = try {
+                    Arayuz.py(
+                        ctx, "ytdlp_info", sayfaHedef, b.toString(),
+                        ctx.filesDir.absolutePath, Yol.ffmpeg
+                    )
+                } catch (t: Throwable) {
+                    JSONObject().put("hata", t.message ?: "hata")
+                }
+                if (!r.has("hata")) { sonuc = r; sonBas = b } else notAl(r)
+            }
+
+            // 6) sayfanin HTML'ini tara (python)
+            if (sonuc == null && sayfaHedef.isNotBlank()) {
+                asama("sayfa HTML taramasi")
+                val b = basliklarOf(Cap(sayfaHedef, emptyMap(), "", "", sayfaHedef))
+                val tarama = try {
+                    Arayuz.py(
+                        ctx, "sayfa_tara", sayfaHedef, b.toString(),
+                        ctx.filesDir.absolutePath
+                    )
+                } catch (t: Throwable) {
+                    JSONObject().put("hata", t.message ?: "hata")
+                }
+                val adresler = tarama.optJSONArray("adresler")
+                if (adresler != null) {
+                    for (i in 0 until adresler.length()) {
+                        if (sonuc != null) break
+                        val u = adresler.optString(i)
+                        if (u.isBlank()) continue
+                        val bb = basliklarOf(Cap(u, emptyMap(), uriHost(u), "", sayfaHedef))
+                        val r = try {
+                            Arayuz.py(
+                                ctx, "hls_info", u, bb.toString(),
+                                ctx.filesDir.absolutePath
+                            )
+                        } catch (t: Throwable) {
+                            JSONObject().put("hata", t.message ?: "")
+                        }
+                        if (!r.has("hata")) { sonuc = r; sonBas = bb }
+                    }
+                }
+                if (sonuc == null) {
+                    denenen += "\n· sayfa taramasi: akis bulunamadi"
+                    if (sonHata.isBlank()) sonHata = "sayfada akis bulunamadi"
+                }
+            }
+
+            val son = sonuc
             val basSon = sonBas
+            val hataMetni = sonHata
+            val notlar = denenen
 
             act.runOnUiThread {
                 try { pd.dismiss() } catch (t: Throwable) { }
                 if (!isAdded) return@runOnUiThread
-                if (son.has("hata")) {
+                if (son == null) {
                     AlertDialog.Builder(requireContext())
-                        .setTitle("Sunucu reddetti")
+                        .setTitle("Cozulemedi")
                         .setMessage(
-                            Arayuz.anlasilir(son.optString("hata")) +
-                                "\n\nSunucu bu adrese dogrudan erisimi engelliyor " +
-                                "(404/403). Tarayicinin kendi uzerinden deneyelim mi? " +
-                                "Bu yontem cerez ve imzayi birebir kullanir."
+                            Arayuz.anlasilir(hataMetni.ifBlank { "akis bulunamadi" }) +
+                                "\n\nDenenen adimlar:" + notlar +
+                                "\n\nSon care: videoyu sayfada 10-15 saniye oynat, " +
+                                "sonra Akislar listesinde [M] isaretli olani sec."
                         )
                         .setPositiveButton("Tarayici uzerinden dene") { _, _ ->
                             jsMasterAl(c)
@@ -910,12 +1136,39 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         .setNegativeButton("Kapat", null)
                         .show()
                 } else {
+                    Profil.basarili(c.url)
                     Arayuz.kaliteSec(this, son) { sec, ses ->
                         Arayuz.iseVer(this, c, son, sec, ses, basSon)
                     }
                 }
             }
         }.start()
+    }
+
+    /** Sayfanin kendi fetch()'i ile metin alir; zinciri bekletmeden surdurur. */
+    private fun jsMetinAl(url: String, sayfa: String, bekleMs: Long = 15000): String {
+        if (!this::web.isInitialized) return ""
+        val kilit = java.util.concurrent.CountDownLatch(1)
+        val kap = java.util.concurrent.atomic.AtomicReference("")
+        jsKap = kap
+        jsKilit = kilit
+        activity?.runOnUiThread {
+            try {
+                val js = "(function(){var u=" + JSONObject.quote(url) + ";" +
+                    "fetch(u,{credentials:'include'}).then(function(r){return r.text().then(" +
+                    "function(t){try{VD.jsHam(u,String(r.status),t)}catch(e){}})}).catch(" +
+                    "function(e){try{VD.jsHam(u,'HATA',String(e))}catch(x){}});})()"
+                web.evaluateJavascript(js, null)
+            } catch (t: Throwable) {
+                kilit.countDown()
+            }
+        }
+        try {
+            kilit.await(bekleMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (t: Throwable) { }
+        jsKap = null
+        jsKilit = null
+        return kap.get()
     }
 
     /** yt-dlp: sayfa adresini dogrudan verir. */
@@ -931,6 +1184,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             val bas = JSONObject()
             c.headers.forEach { (k, x) -> bas.put(k, x) }
             bas.put("Referer", hedef)
+            Profil.tamamla(bas, hedef, hedef)
             cerezEkle(bas, hedef, hedef)
             val r = try {
                 Arayuz.py(
@@ -949,6 +1203,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         Arayuz.anlasilir(r.optString("hata"))
                     )
                 } else {
+                    Profil.basarili(hedef)
                     Arayuz.kaliteSec(this, r) { sec, ses ->
                         Arayuz.iseVer(this, c, r, sec, ses, bas)
                     }
@@ -958,6 +1213,44 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     }
 
     companion object {
+        /** #21: baglantiya uzun basma (dokunma) yakalayicisi. */
+        const val JS_UZUN = """
+        (function(){
+          if(window.__vdUzun) return; window.__vdUzun = 1;
+          var zaman=null, hedef='', x0=0, y0=0, engel=0;
+          function temiz(){ if(zaman){ clearTimeout(zaman); zaman=null; } }
+          document.addEventListener('touchstart', function(e){
+            try{
+              var t = e.target;
+              while(t && t.nodeType===1 && t.tagName!=='A'){ t = t.parentNode; }
+              if(!t || t.nodeType!==1 || t.tagName!=='A' || !t.href){ temiz(); return; }
+              hedef = t.href;
+              x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+              temiz();
+              zaman = setTimeout(function(){
+                zaman = null; engel = Date.now();
+                try{ VD.uzunBas(hedef); }catch(q){}
+              }, 620);
+            }catch(q){}
+          }, true);
+          document.addEventListener('touchmove', function(e){
+            if(!zaman) return;
+            try{
+              var dx = Math.abs(e.touches[0].clientX - x0);
+              var dy = Math.abs(e.touches[0].clientY - y0);
+              if(dx>14 || dy>14) temiz();
+            }catch(q){}
+          }, true);
+          document.addEventListener('touchend', function(){ temiz(); }, true);
+          document.addEventListener('touchcancel', function(){ temiz(); }, true);
+          document.addEventListener('click', function(e){
+            if(engel && Date.now()-engel < 900){
+              e.preventDefault(); e.stopPropagation();
+            }
+          }, true);
+        })();
+        """
+
         /** Sayfadaki bolum/video baglantilarini toplar. */
         const val JS_BAGLANTI = """
         (function(){

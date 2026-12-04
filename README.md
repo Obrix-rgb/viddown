@@ -19,6 +19,15 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Geçmiş** — cihazda JSON, son 200 kayıt
 - **Cihazdan silme** — MediaStore kaydı + dosya + liste kaydı birlikte
 - **Paylaş menüsü** — başka uygulamadan `Paylaş → viddown`
+- **Paylaşımdan "sadece ses"** — ayrı paylaşım hedefi: `viddown: sadece ses` (M4A)
+- **Site profilleri** — her site için User-Agent / Referer / çerez bir kez öğrenilir, tekrar kullanılır
+- **Uzak filtre listesi** — `filtre.json` ile reklam listesi APK güncellemeden yenilenir
+- **Dosyayı yeniden adlandır / taşı** — indirdikten sonra, SD kart dahil
+- **Bildirimden duraklat / devam / iptal** — kuyruk duraklatılınca işler kaybolmaz
+- **Uzun bas → bağlantıyı indir** — tarayıcıda bağlantıya uzun bas
+- **Kademeli çözüm zinciri** — önbellek → HLS → yt-dlp → sayfa içi fetch → sayfa taraması
+- **Yatay mod** — solda dikey gezinme rayı, listelerde iki sütun
+- **TalkBack** — liste ve düğmelerde ekran okuyucu etiketleri
 - **Çerez desteği** — YouTube "bot değilsiniz" hatası için Netscape formatı `cookies.txt`
 - **Tanı aracı** — yakalanan adresler + çökme kaydı, tek düğmeyle paylaşılabilir
 - **Karanlık tema**, Material 3, tek elle kullanım
