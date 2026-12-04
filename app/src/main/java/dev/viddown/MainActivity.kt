@@ -128,24 +128,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Status bar / gezinme cubugu altinda kalmamak icin sistem bosluklari. */
+    /**
+     * Status bar / gezinme cubugu altinda kalmamak icin sistem bosluklari.
+     *
+     * DIKKAT: Material'in BottomNavigationView'i alt sistem cubugu boslugunu
+     * KENDISI padding olarak ekliyor. Buraya ayrica margin eklenince bosluk
+     * iki katina cikiyor ve cubuk ekranin ortasina dogru yukseliyordu.
+     * Artik tek yerden yonetiliyor: kok yalnizca ust bosluk alir, cubuk kendi
+     * alt padding'ini bizim dinleyicimizle alir (Material'inki ezilir).
+     */
     private fun kenarBosluk() {
         val kok = findViewById<android.view.ViewGroup>(R.id.kok)
         val yatay = (kok as? android.widget.LinearLayout)?.orientation ==
             android.widget.LinearLayout.HORIZONTAL
+
+        // Onceki surumlerden kalan margin'leri sifirla
+        (altbar.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let {
+            it.bottomMargin = 0
+            it.marginStart = 0
+            it.marginEnd = 0
+            altbar.layoutParams = it
+        }
+
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(kok) { v, insets ->
             val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            if (yatay) {
-                v.setPadding(b.left, b.top, 0, 0)
-            } else {
-                v.setPadding(0, b.top, 0, 0)
-                (altbar.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let {
-                    it.bottomMargin = b.bottom
-                    altbar.layoutParams = it
-                }
-            }
+            // Yatayda raylı duzen: solu ray kendi yonetiyor, cakismasin.
+            if (yatay) v.setPadding(0, b.top, b.right, 0)
+            else v.setPadding(0, b.top, 0, 0)
             insets
         }
+
+        // Cubuk: alt boslugu yalnizca BIR kez uygula, gerisini yut.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(altbar) { v, insets ->
+            val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            if (yatay) {
+                v.setPadding(b.left, 0, 0, 0)
+            } else {
+                // Yalnizca BIR kez: Material'in kendi ekledigi padding ezilir.
+                v.setPadding(0, 0, 0, b.bottom)
+            }
+            androidx.core.view.WindowInsetsCompat.CONSUMED
+        }
+        // Insets'i hemen uygula (dinleyici ilk karede gelmezse diye)
+        androidx.core.view.ViewCompat.requestApplyInsets(kok)
     }
 
     /** #29: yon degisince layout-land (dikey ray) devreye girsin. */
