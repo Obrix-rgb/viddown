@@ -33,7 +33,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
             { x -> silSor(x) },
             { x -> silOnay(x) }
         )
-        liste.layoutManager = LinearLayoutManager(requireContext())
+        liste.layoutManager = duzen()
         liste.adapter = adapter
 
         ara.addTextChangedListener(object : android.text.TextWatcher {
@@ -51,6 +51,23 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
         hepsi = Depo.oku(requireContext())
         istatistik.text = istatistikMetni(hepsi)
         ciz()
+    }
+
+    /** #29: yatay modda iki sutun. */
+    private fun duzen(): RecyclerView.LayoutManager {
+        val yatay = resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val genis = resources.configuration.screenWidthDp >= 600
+        return if (yatay || genis) {
+            androidx.recyclerview.widget.GridLayoutManager(requireContext(), 2)
+        } else {
+            LinearLayoutManager(requireContext())
+        }
+    }
+
+    override fun onConfigurationChanged(yeni: android.content.res.Configuration) {
+        super.onConfigurationChanged(yeni)
+        if (::liste.isInitialized) liste.layoutManager = duzen()
     }
 
     private fun istatistikMetni(l: List<Is>): String {

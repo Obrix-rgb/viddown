@@ -67,6 +67,18 @@ class IndirmeAdapter(
         h.ilerleme.progress = pct
         h.yuzde.text = "$pct%"
 
+        // #27: TalkBack tek tek alanlari okumak yerine tek ozet okur.
+        h.itemView.contentDescription = buildString {
+            if (x.yildiz) append("Yildizli. ")
+            append(x.ad).append(". ")
+            when {
+                x.hata.isNotBlank() -> append("Hata: ").append(x.hata.take(80))
+                x.bitti -> append("Tamamlandi")
+                else -> append(x.asama).append(", yuzde ").append(pct)
+            }
+        }
+        h.sil.contentDescription = "Sil: " + x.ad
+
         when {
             x.hata.isNotBlank() -> {
                 h.durum.text = "Hata"

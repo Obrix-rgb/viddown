@@ -29,7 +29,7 @@
                 android:id="@+id/resim"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:contentDescription="kapak"
+                android:contentDescription="Video kapagi"
                 android:scaleType="centerCrop" />
         </com.google.android.material.card.MaterialCardView>
 
@@ -59,10 +59,11 @@
 
                 <TextView
                     android:id="@+id/sil"
-                    android:layout_width="38dp"
-                    android:layout_height="30dp"
+                    android:layout_width="48dp"
+                    android:layout_height="40dp"
                     android:layout_marginStart="4dp"
                     android:background="@drawable/cip"
+                    android:contentDescription="Bu kaydi sil"
                     android:gravity="center"
                     android:text="Sil"
                     android:textColor="@color/kotu"

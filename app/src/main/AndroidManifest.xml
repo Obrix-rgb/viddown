@@ -35,6 +35,18 @@
         </activity>
 
         <activity
+            android:name=".SesActivity"
+            android:exported="true"
+            android:label="@string/ses_etiket"
+            android:theme="@style/Tema.Viddown">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".PlayerActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"

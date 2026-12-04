@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import com.chaquo.python.Python
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -28,20 +29,27 @@ class DownloadService : Service() {
         private const val KANAL = "indirmeler"
         private const val BILDIRIM = 101
 
-        @Volatile private var basladi = false
+        const val EYLEM_DURDUR = "DURDUR"
+        const val EYLEM_DURAKLAT = "DURAKLAT"
+        const val EYLEM_DEVAM = "DEVAM"
+
         private val kuyruk = ConcurrentLinkedQueue<JSONObject>()
         /** Oncelikli isler: once bunlar islenir. */
         private val acil = ConcurrentLinkedQueue<JSONObject>()
-        private val iptaller = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+        /** Duraklatilmis isler: Devam'a basinca kuyruga doner. */
+        private val duran = ConcurrentLinkedQueue<JSONObject>()
+        /** id -> "iptal" | "duraklat" */
+        private val iptaller = ConcurrentHashMap<String, String>()
+        private val calisanIdler = ConcurrentHashMap<String, Is>()
         private val calisan = AtomicInteger(0)
         private val sayac = AtomicInteger(0)
 
-        @Volatile private var ornek: DownloadService? = null
+        @Volatile private var duraklat = false
 
         /** Kuyruga is ekle. */
         fun ekle(c: Context, job: JSONObject) {
             kuyruk.add(job)
-            Bekleyen.kaydet(c.applicationContext, kuyruk.toList())
+            Bekleyen.kaydet(c.applicationContext, hepsi())
             val i = Intent(c, DownloadService::class.java)
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i)
             else c.startService(i)
@@ -49,25 +57,43 @@ class DownloadService : Service() {
 
         fun bekleyen(): Int = kuyruk.size + acil.size + calisan.get()
 
-        /** Sıradaki isi one al. */
+        /** Siradaki isi one al. */
         fun oneAl(job: JSONObject) {
             acil.add(job)
         }
 
-        private fun cek(): JSONObject? = acil.poll() ?: kuyruk.poll()
-
         fun iptalEt(id: String) {
-            iptaller[id] = true
+            iptaller[id] = "iptal"
         }
 
-        fun iptalMi(id: String) = iptaller[id] == true
+        fun iptalMi(id: String): Boolean = iptaller.containsKey(id)
+
+        fun duraklatildiMi(): Boolean = duraklat
+
+        /** Bildirimdeki dugmelerin aynisini arayuzden tetikler. */
+        fun eylem(c: Context, e: String) {
+            val i = Intent(c, DownloadService::class.java).setAction(e)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i)
+                else c.startService(i)
+            } catch (t: Throwable) { }
+        }
+
+        private fun hepsi(): List<JSONObject> =
+            kuyruk.toList() + acil.toList() + duran.toList()
 
         /** Uygulama acilirken kaydedilmis kuyrugu geri yukle. */
         fun geriYukle(c: Context) {
-            if (kuyruk.isNotEmpty()) return
+            if (kuyruk.isNotEmpty() || duran.isNotEmpty()) return
             val liste = Bekleyen.oku(c)
             if (liste.isEmpty()) return
-            liste.forEach { kuyruk.add(it) }
+            var duranVar = false
+            liste.forEach {
+                if (it.optInt("__duraklat", 0) == 1) duranVar = true
+                kuyruk.add(it)
+            }
+            // Duraklatilmis isler varsa uygulama duraklatilmis halde acilir.
+            if (duranVar) duraklat = true
             Kayit.ekle(c, "kuyruk", liste.size.toString() + " is geri yuklendi")
             val i = Intent(c, DownloadService::class.java)
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i)
@@ -76,6 +102,8 @@ class DownloadService : Service() {
 
         fun listeyiTemizle(c: Context) {
             kuyruk.clear()
+            acil.clear()
+            duran.clear()
             Bekleyen.temizle(c)
         }
     }
@@ -86,7 +114,6 @@ class DownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        ornek = this
         nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val c = NotificationChannel(KANAL, "Indirmeler", NotificationManager.IMPORTANCE_LOW)
@@ -95,34 +122,109 @@ class DownloadService : Service() {
         }
     }
 
-    override fun onDestroy() {
-        ornek = null
-        super.onDestroy()
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Yol.kur(this)
         Tercih.yukle(this)
+        Profil.yukle(this)
+        Engel.yukle(this)
         startForeground(BILDIRIM, bildirim("Hazirlaniyor", "", 0.0))
+
+        when (intent?.action) {
+            EYLEM_DURDUR -> { iptalHepsi(); return START_NOT_STICKY }
+            EYLEM_DURAKLAT -> { duraklatAc(); return START_NOT_STICKY }
+            EYLEM_DEVAM -> duraklatKapat()
+        }
+
         if (calisiyor.compareAndSet(false, true)) {
             Thread { dongu() }.start()
         }
         return START_NOT_STICKY
     }
 
+    // ------------------------------------------------ duraklat / iptal
+
+    /** Tum kuyrugu ve calisan isleri duraklatir. Isler kaybolmaz. */
+    private fun duraklatAc() {
+        duraklat = true
+        calisanIdler.keys.forEach { iptaller[it] = "duraklat" }
+        bildirGuncelle("Duraklatildi", "Devam etmek icin Devam'a bas", 0.0)
+        Kayit.ekle(this, "kuyruk", "duraklatildi (" + (kuyruk.size + duran.size) + " is)")
+    }
+
+    @Synchronized
+    private fun duraklatKapat() {
+        if (!duraklat) return
+        duraklat = false
+        while (true) {
+            val j = duran.poll() ?: break
+            try { j.remove("__duraklat") } catch (t: Throwable) { }
+            kuyruk.add(j)
+        }
+        Bekleyen.kaydet(this, hepsi())
+        bildirGuncelle("Devam ediyor", "", 0.0)
+        Kayit.ekle(this, "kuyruk", "devam edildi")
+        if (calisiyor.compareAndSet(false, true)) Thread { dongu() }.start()
+    }
+
+    /** Bildirimdeki Iptal: kuyrugu bosaltir, calisanlari durdurur. */
+    private fun iptalHepsi() {
+        kuyruk.clear()
+        acil.clear()
+        duran.clear()
+        duraklat = false
+        calisanIdler.keys.forEach { iptaller[it] = "iptal" }
+        Bekleyen.temizle(this)
+        Isler.list().filter { !it.bitti }.forEach {
+            it.durum = Durum.IPTAL
+            it.asama = "Iptal edildi"
+            it.bitti = true
+        }
+        Isler.haber()
+        Kayit.ekle(this, "kuyruk", "tumu iptal edildi")
+        durdur()
+    }
+
+    private fun durdur() {
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        } catch (t: Throwable) { }
+    }
+
+    // ------------------------------------------------ ana dongu
+
     private fun dongu() {
         try {
             while (true) {
-                // sistem izinleri
-                if (!izinVar()) {
-                    Thread.sleep(5000)
-                    if (kuyruk.isEmpty()) break
+                if (duraklat) {
+                    bildirGuncelle("Duraklatildi", "Devam etmek icin Devam'a bas", 0.0)
+                    Thread.sleep(1500)
+                    if (kuyruk.isEmpty() && acil.isEmpty() && duran.isEmpty() &&
+                        calisan.get() == 0
+                    ) {
+                        durdur()
+                        break
+                    }
                     continue
                 }
-                val job = cek() ?: break
-                if (job.optString("__iptal") == "1") continue
+                if (!izinVar()) {
+                    Thread.sleep(5000)
+                    if (kuyruk.isEmpty() && acil.isEmpty() && calisan.get() == 0) break
+                    continue
+                }
+                val job = acil.poll() ?: kuyruk.poll() ?: break
 
-                // paralel siniri bekle
+                // kalici duraklatma isareti varsa ayri listede tut
+                if (job.optInt("__duraklat", 0) == 1) {
+                    if (duraklat) {
+                        duran.add(job)
+                        continue
+                    }
+                    try { job.remove("__duraklat") } catch (t: Throwable) { }
+                    kuyruk.add(job)
+                    continue
+                }
+
                 var bekle = 0
                 while (calisan.get() >= Tercih.paralel.coerceIn(1, 4) && bekle < 240) {
                     Thread.sleep(500)
@@ -140,45 +242,34 @@ class DownloadService : Service() {
             Kayit.ekle(this, "kuyruk", "dongu: " + (t.message ?: ""))
         } finally {
             calisiyor.set(false)
-            if (kuyruk.isEmpty() && calisan.get() == 0) durdur()
-            else if (!calisiyor.get()) {
-                // yeni is geldiyse tekrar baslat
+            if (duraklat) {
+                bildirGuncelle("Duraklatildi", "Devam etmek icin Devam'a bas", 0.0)
+            } else if (kuyruk.isEmpty() && acil.isEmpty() && duran.isEmpty() &&
+                calisan.get() == 0
+            ) {
+                durdur()
+            } else {
                 Thread.sleep(300)
-                if (kuyruk.isNotEmpty() || calisan.get() > 0) {
-                    if (calisiyor.compareAndSet(false, true)) Thread { dongu() }.start()
-                } else durdur()
+                if (calisiyor.compareAndSet(false, true)) Thread { dongu() }.start()
             }
         }
-    }
-
-    private fun durdur() {
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        } catch (t: Throwable) { }
     }
 
     // ------------------------------------------------ izinler
 
     private fun izinVar(): Boolean {
-        // Wi-Fi zorunlu mu?
         if (Tercih.wifiOnly && !wifiMi()) {
             bildirGuncelle("Wi-Fi bekleniyor", "Mobil veride indirme kapali", 0.0)
             return false
         }
-        // Pil dostu: %15 altinda ve sarj yok
         if (Tercih.pilDostu && !sarjdaMi() && pilYuzde() in 0..15) {
             bildirGuncelle("Pil bekleniyor", "Sarja takilinca devam eder", 0.0)
             return false
         }
-        // Zamanlanmis indirme
         if (Zamanlanan.ayarli()) {
-            bildirGuncelle(
-                "Zamanlama bekleniyor", Zamanlanan.metin(), 0.0
-            )
+            bildirGuncelle("Zamanlama bekleniyor", Zamanlanan.metin(), 0.0)
             return false
         }
-        // Bos alan
         if (Arayuz.bosAlanMb(this) < 300) {
             bildirGuncelle("Yer yok", "En az 300 MB bos alan gerekli", 0.0)
             return false
@@ -206,7 +297,7 @@ class DownloadService : Service() {
         bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
     } catch (t: Throwable) { -1 }
 
-    // ------------------------------------------------ is
+    // ------------------------------------------------ tek is
 
     private fun isYap(job: JSONObject) {
         val ham = job.toString()
@@ -226,6 +317,7 @@ class DownloadService : Service() {
         islem.isJson = ham
         islem.durum = Durum.CALISIYOR
         Isler.ekle(islem)
+        calisanIdler[islem.id] = islem
         Kayit.ekle(this, "indirme", "basladi: " + ad)
 
         // uyanik kal
@@ -244,6 +336,13 @@ class DownloadService : Service() {
             if (Tercih.hizSiniriKb > 0) {
                 try { job.put("hiz", Tercih.hizSiniriKb) } catch (t: Throwable) { }
             }
+            // Site profilinden ogrenilmis basliklari tamamla (#2)
+            try {
+                val b = JSONObject(job.optString("headers", "{}"))
+                Profil.tamamla(b, job.optString("url"), site)
+                job.put("headers", b.toString())
+            } catch (t: Throwable) { }
+
             val mod2 = Python.getInstance().getModule("viddown_core")
             try {
                 if (Yol.cerez.isNotBlank()) mod2.callAttr("ayar", Yol.cerez)
@@ -263,19 +362,58 @@ class DownloadService : Service() {
                     bildirGuncelle(islem.asama, islem.ad, pct)
                 }
             }
-            val r = JSONObject(
-                mod2.callAttr(
-                    "download", job.toString(), klasor.absolutePath, Yol.ffmpeg, prog
-                ).toString()
-            )
-            if (r.has("hata")) hata = r.optString("hata") else yerel = r.optString("dosya")
+
+            var deneme = 0
+            while (true) {
+                hata = ""
+                yerel = ""
+                try {
+                    val r = JSONObject(
+                        mod2.callAttr(
+                            "download", job.toString(), klasor.absolutePath, Yol.ffmpeg, prog
+                        ).toString()
+                    )
+                    if (r.has("hata")) hata = r.optString("hata") else yerel = r.optString("dosya")
+                } catch (t: Throwable) {
+                    hata = (t.javaClass.simpleName ?: "Hata") + ": " + (t.message ?: "")
+                }
+                if (hata.isBlank() && yerel.isNotBlank()) break
+                if (iptalMi(islem.id) || duraklat) break
+                deneme++
+                islem.deneme = deneme
+                if (deneme > 2 || !yenidenDenenir(hata)) break
+                islem.asama = "Tekrar deneniyor (" + deneme + "/2)"
+                Isler.haber()
+                Kayit.ekle(this, "indirme", "yeniden: " + islem.ad + " #" + deneme)
+                var b = 0
+                while (b < deneme * 15 && !iptalMi(islem.id) && !duraklat) {
+                    Thread.sleep(100)
+                    b++
+                }
+                if (iptalMi(islem.id) || duraklat) break
+            }
         } catch (t: Throwable) {
             hata = (t.javaClass.simpleName ?: "Hata") + ": " + (t.message ?: "")
         } finally {
             try { kilit?.release() } catch (t: Throwable) { }
         }
 
-        if (iptalMi(islem.id) || iptaller.remove(islem.id) != null) {
+        val sebep = iptaller.remove(islem.id)
+        calisanIdler.remove(islem.id)
+
+        if (sebep != null) {
+            if (sebep == "duraklat" || (duraklat && sebep != "iptal")) {
+                islem.durum = Durum.DURAKLATILDI
+                islem.asama = "Duraklatildi"
+                islem.bitti = true
+                try { job.put("__duraklat", 1) } catch (t: Throwable) { }
+                duran.add(job)
+                Isler.haber()
+                Bekleyen.kaydet(this, hepsi())
+                Kayit.ekle(this, "indirme", "duraklatildi: " + islem.ad)
+                calisan.decrementAndGet()
+                return
+            }
             islem.durum = Durum.IPTAL
             islem.asama = "Iptal edildi"
             islem.bitti = true
@@ -294,22 +432,12 @@ class DownloadService : Service() {
             islem.hata = ""
             islem.bitti = true
             islem.durum = Durum.TAMAM
+            Profil.basarili(job.optString("url"))
             Depo.ekle(this, islem)
             bildirGuncelle("Tamamlandi: " + islem.ad, Arayuz.meta(islem), 100.0, bitti = true)
             Kayit.ekle(this, "indirme", "bitti: " + islem.ad + " (" +
                 "%.1f".format(f.length() / 1048576.0) + " MB)")
         } else {
-            // otomatik yeniden dene (2 kez)
-            islem.deneme++
-            if (islem.deneme <= 2 && hata.isNotBlank() && yenidenDenenir(hata)) {
-                islem.asama = "Tekrar deneniyor (" + islem.deneme + "/2)"
-                Isler.haber()
-                Kayit.ekle(this, "indirme", "yeniden: " + islem.ad + " #" + islem.deneme)
-                Thread.sleep(1500L * islem.deneme)
-                calisan.decrementAndGet()
-                isYap(job)
-                return
-            }
             islem.hata = if (hata.isBlank()) "Dosya olusmadi" else ipucu(hata)
             islem.asama = "Hata"
             islem.bitti = true
@@ -323,7 +451,7 @@ class DownloadService : Service() {
         Isler.haber()
         Widget.yenile(this)
         calisan.decrementAndGet()
-        Bekleyen.kaydet(this, kuyruk.toList())
+        Bekleyen.kaydet(this, hepsi())
     }
 
     private fun yenidenDenenir(h: String): Boolean {
@@ -361,24 +489,38 @@ class DownloadService : Service() {
 
     // ------------------------------------------------ bildirim
 
+    private fun pIntent(istek: Int, eylem: String): PendingIntent =
+        PendingIntent.getService(
+            this, istek,
+            Intent(this, DownloadService::class.java).setAction(eylem),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+
     private fun bildirim(baslik: String, metin: String, pct: Double): Notification {
         val ac = PendingIntent.getActivity(
             this, 0, packageManager.getLaunchIntentForPackage(packageName),
             PendingIntent.FLAG_IMMUTABLE
         )
-        val durdur = PendingIntent.getService(
-            this, 1, Intent(this, DownloadService::class.java).setAction("DURDUR"),
-            PendingIntent.FLAG_IMMUTABLE
-        )
         val b = NotificationCompat.Builder(this, KANAL)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(
+                if (duraklat) android.R.drawable.ic_media_pause
+                else android.R.drawable.stat_sys_download
+            )
             .setContentTitle(baslik)
             .setContentText(metin)
             .setContentIntent(ac)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-            .setProgress(100, pct.toInt().coerceIn(0, 100), false)
-        if (pct > 0) b.addAction(android.R.drawable.ic_delete, "Durdur", durdur)
+
+        if (!duraklat && pct > 0.5) {
+            b.setProgress(100, pct.toInt().coerceIn(0, 100), false)
+        }
+        if (duraklat) {
+            b.addAction(android.R.drawable.ic_media_play, "Devam", pIntent(2, EYLEM_DEVAM))
+        } else {
+            b.addAction(android.R.drawable.ic_media_pause, "Duraklat", pIntent(3, EYLEM_DURAKLAT))
+        }
+        b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Iptal", pIntent(1, EYLEM_DURDUR))
         return b.build()
     }
 
