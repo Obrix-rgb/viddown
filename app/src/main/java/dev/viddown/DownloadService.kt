@@ -42,6 +42,8 @@ class DownloadService : Service() {
         private val iptaller = ConcurrentHashMap<String, String>()
         private val calisanIdler = ConcurrentHashMap<String, Is>()
         private val calisan = AtomicInteger(0)
+        /** #H: ayni siteden eszamanli indirme sayaci. */
+        private val hostSayac = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
         private val sayac = AtomicInteger(0)
 
         @Volatile private var duraklat = false
@@ -235,8 +237,25 @@ class DownloadService : Service() {
                     Thread.sleep(2000)
                     continue
                 }
+                // #H: ayni siteden fazla is acma (429/ban riski)
+                val h = hostAl(job)
+                var alindi = hostAlindiMi(h)
+                var hb = 0
+                while (!alindi && hb < 240) {
+                    if (duraklat) break
+                    Thread.sleep(500)
+                    hb++
+                    alindi = hostAlindiMi(h)
+                }
+                if (!alindi) {
+                    kuyruk.add(job)
+                    Thread.sleep(2000)
+                    continue
+                }
                 calisan.incrementAndGet()
-                havuz.execute { isYap(job) }
+                havuz.execute {
+                    try { isYap(job) } finally { hostBirak(h) }
+                }
             }
         } catch (t: Throwable) {
             Kayit.ekle(this, "kuyruk", "dongu: " + (t.message ?: ""))
@@ -253,6 +272,35 @@ class DownloadService : Service() {
                 if (calisiyor.compareAndSet(false, true)) Thread { dongu() }.start()
             }
         }
+    }
+
+    // ------------------------------------------------ #H host siniri
+
+    private fun hostAl(job: JSONObject): String {
+        val site = job.optString("site")
+        if (site.isNotBlank()) return site.lowercase()
+        return try {
+            val u = job.optString("url")
+            (android.net.Uri.parse(u).host ?: "").lowercase()
+        } catch (t: Throwable) { "" }
+    }
+
+    /** Bu host icin yer var mi? (yoksa sayaç artirmaz) */
+    private fun hostAlindiMi(h: String): Boolean {
+        if (h.isBlank()) return true
+        val tavan = Tercih.hostParalel.coerceIn(1, 4)
+        val c = hostSayac.getOrPut(h) { AtomicInteger(0) }
+        while (true) {
+            val n = c.get()
+            if (n >= tavan) return false
+            if (c.compareAndSet(n, n + 1)) return true
+        }
+    }
+
+    private fun hostBirak(h: String) {
+        if (h.isBlank()) return
+        val c = hostSayac[h] ?: return
+        if (c.decrementAndGet() <= 0) hostSayac.remove(h, c)
     }
 
     // ------------------------------------------------ izinler
@@ -435,6 +483,11 @@ class DownloadService : Service() {
             Profil.basarili(job.optString("url"))
             Depo.ekle(this, islem)
             titret()
+            // #I: depolama kurallari (son N bolum / bos alan esigi)
+            try {
+                val s2 = Temizlik.kur(this)
+                if (s2 > 0) Kayit.ekle(this, "temizlik", s2.toString() + " eski kayit silindi")
+            } catch (t: Throwable) { }
             bildirGuncelle("Tamamlandi: " + islem.ad, Arayuz.meta(islem), 100.0, bitti = true)
             Kayit.ekle(this, "indirme", "bitti: " + islem.ad + " (" +
                 "%.1f".format(f.length() / 1048576.0) + " MB)")

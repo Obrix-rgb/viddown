@@ -90,6 +90,119 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             }
         })
 
+        // ---- varsayilan kalite ----
+        val kaliteDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.kaliteVarsayilan)
+        fun kaliteYenile() {
+            kaliteDugme.text = "Varsayilan kalite: " + Tercih.kaliteMetni()
+        }
+        kaliteYenile()
+        kaliteDugme.setOnClickListener {
+            val yukler = arrayOf("En iyi", "1080p", "720p", "480p", "360p")
+            val yukDeger = intArrayOf(0, 1080, 720, 480, 360)
+            val bicimler = arrayOf("MP4", "MKV", "Ses (M4A)")
+            val bicimKod = arrayOf("mp4", "mkv", "m4a")
+            val adlar = ArrayList<String>()
+            yukler.forEach { adlar.add("Kalite: " + it) }
+            bicimler.forEach { adlar.add("Bicim: " + it) }
+            AlertDialog.Builder(ctx)
+                .setTitle("Varsayilan kalite")
+                .setMessage(
+                    "Site icin daha once sectigin kalite varsa o kullanilir. " +
+                        "Buradaki deger yeni siteler icindir."
+                )
+                .setSingleChoiceItems(adlar.toTypedArray(), -1) { d, i ->
+                    if (i < yukler.size) {
+                        Tercih.varsayilanYukKaydet(yukDeger[i])
+                    } else {
+                        Tercih.varsayilanModKaydet(bicimKod[i - yukler.size])
+                    }
+                    kaliteYenile()
+                    d.dismiss()
+                    Arayuz.tost(ctx, "Kalite: " + Tercih.kaliteMetni())
+                }
+                .setNegativeButton("Kapat", null)
+                .show()
+        }
+
+        // ---- ayni siteden eszamanli ----
+        val hostDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.hostParalel)
+        fun hostYenile() {
+            hostDugme.text = "Ayni siteden eszamanli: " + Tercih.hostParalel
+        }
+        hostYenile()
+        hostDugme.setOnClickListener {
+            val degerler = arrayOf("1", "2", "3", "4")
+            AlertDialog.Builder(ctx)
+                .setTitle("Ayni siteden eszamanli indirme")
+                .setMessage(
+                    "Dizi siteleri cok istekte 429/ban verir. 1 en guvenli, " +
+                        "4 en hizli."
+                )
+                .setSingleChoiceItems(degerler, Tercih.hostParalel - 1) { d, i ->
+                    Tercih.hostParalelKaydet(i + 1)
+                    hostYenile()
+                    d.dismiss()
+                }
+                .setNegativeButton("Vazgec", null)
+                .show()
+        }
+
+        // ---- depolama kurallari ----
+        v.findViewById<View>(R.id.depolama).setOnClickListener {
+            val adlar = ArrayList<String>()
+            adlar.add("Dizi basina bolum siniri: " +
+                (if (Tercih.diziTut > 0) Tercih.diziTut.toString() else "yok"))
+            adlar.add("Bos alan esigi: " +
+                (if (Tercih.bosEsikMb > 0) Tercih.bosEsikMb.toString() + " MB" else "yok"))
+            adlar.add("Kurallari simdi uygula")
+            AlertDialog.Builder(ctx)
+                .setTitle("Depolama kurallari")
+                .setMessage(
+                    Temizlik.kuralMetni() +
+                        "\nArsiv: " + Temizlik.arsivMb(ctx) + " MB · " +
+                        "klasor: " + Temizlik.klasorMb(ctx) + " MB · " +
+                        "bos alan: " + Arayuz.bosAlanMb(ctx) + " MB"
+                )
+                .setItems(adlar.toTypedArray()) { _, i ->
+                    when (i) {
+                        0 -> {
+                            val sec = arrayOf("Kapali", "3", "5", "10", "20", "50")
+                            val deger = intArrayOf(0, 3, 5, 10, 20, 50)
+                            AlertDialog.Builder(ctx)
+                                .setTitle("Dizi basina son kac bolum kalsin?")
+                                .setItems(sec) { d2, j ->
+                                    Tercih.diziTutKaydet(deger[j])
+                                    d2.dismiss()
+                                    Arayuz.tost(ctx, Temizlik.kuralMetni())
+                                }
+                                .show()
+                        }
+                        1 -> {
+                            val sec = arrayOf("Kapali", "500 MB", "1 GB", "2 GB", "5 GB")
+                            val deger = intArrayOf(0, 500, 1024, 2048, 5120)
+                            AlertDialog.Builder(ctx)
+                                .setTitle("Bos alan bu esigin altina dusunce temizle")
+                                .setItems(sec) { d2, j ->
+                                    Tercih.bosEsikKaydet(deger[j])
+                                    d2.dismiss()
+                                    Arayuz.tost(ctx, Temizlik.kuralMetni())
+                                }
+                                .show()
+                        }
+                        else -> Arayuz.tost(ctx, Temizlik.elleUygula(ctx))
+                    }
+                }
+                .setNegativeButton("Kapat", null)
+                .show()
+        }
+
+        // ---- takip listesi ----
+        v.findViewById<View>(R.id.takipListe).setOnClickListener {
+            Takip.pencere(this)
+        }
+
         // ---- dosya ----
         val sablon = v.findViewById<EditText>(R.id.sablon)
         sablon.setText(Tercih.dosyaSablonu)

@@ -69,6 +69,14 @@ class MainActivity : AppCompatActivity() {
 
         // #23: filtre listesini haftada bir sessizce tazele
         filtreyiTazele()
+
+        // #F: takip listesi — yeni bolum var mi? (indirme kuyruguna dokunmaz)
+        if (s == null) {
+            Takip.yukle(this)
+            Takip.kontrol(this, false) { m ->
+                if (m.contains("yeni bolum bulundu")) Arayuz.tost(this, m)
+            }
+        }
     }
 
     private fun filtreyiTazele() {

@@ -28,6 +28,11 @@ object Tercih {
     @Volatile var yokSayilanSurum: String = ""
     @Volatile var ytDlpSurum: String = ""
     @Volatile var gizliMod: Boolean = false
+    @Volatile var varsayilanMod: String = "mp4"      // mp4 | mkv | m4a
+    @Volatile var varsayilanYukseklik: Int = 0        // 0 = en iyi
+    @Volatile var hostParalel: Int = 1                // ayni siteden eszamanli indirme
+    @Volatile var diziTut: Int = 0                    // 0 = kapali; N = son N bolum
+    @Volatile var bosEsikMb: Int = 0                  // 0 = kapali; altina dusunce temizle
 
     fun yukle(c: Context) {
         sp = c.getSharedPreferences(DOSYA, Context.MODE_PRIVATE)
@@ -46,6 +51,11 @@ object Tercih {
         yokSayilanSurum = sp.getString("yok_say", "") ?: ""
         ytDlpSurum = sp.getString("ytdlp", "") ?: ""
         gizliMod = sp.getBoolean("gizli", false)
+        varsayilanMod = sp.getString("vars_mod", "mp4") ?: "mp4"
+        varsayilanYukseklik = sp.getInt("vars_yuk", 0)
+        hostParalel = sp.getInt("host_par", 1).coerceIn(1, 4)
+        diziTut = sp.getInt("dizi_tut", 0)
+        bosEsikMb = sp.getInt("bos_esik", 0)
         Engel.acik = reklam
     }
 
@@ -77,6 +87,50 @@ object Tercih {
     fun otoGuncelleKaydet(a: Boolean) { otoGuncelle = a; yaz { putBoolean("otoguncel", a) } }
     fun titresimKaydet(a: Boolean) { titresim = a; yaz { putBoolean("titresim", a) } }
     fun gizliKaydet(a: Boolean) { gizliMod = a; yaz { putBoolean("gizli", a) } }
+    fun varsayilanModKaydet(m: String) {
+        varsayilanMod = m
+        yaz { putString("vars_mod", m) }
+    }
+    fun varsayilanYukKaydet(h: Int) {
+        varsayilanYukseklik = h.coerceAtLeast(0)
+        yaz { putInt("vars_yuk", varsayilanYukseklik) }
+    }
+    fun hostParalelKaydet(n: Int) {
+        hostParalel = n.coerceIn(1, 4)
+        yaz { putInt("host_par", hostParalel) }
+    }
+    fun diziTutKaydet(n: Int) {
+        diziTut = if (n <= 0) 0 else n
+        yaz { putInt("dizi_tut", diziTut) }
+    }
+    fun bosEsikKaydet(mb: Int) {
+        bosEsikMb = if (mb <= 0) 0 else mb
+        yaz { putInt("bos_esik", bosEsikMb) }
+    }
+
+    /** Site hatirlanan bicim yoksa genel varsayilana duser. */
+    fun bicim(url: String): String {
+        val p = if (url.isNotBlank()) Profil.mod(url) else ""
+        return if (p.isNotBlank()) p else varsayilanMod
+    }
+
+    /** Site hatirlanan yukseklik yoksa genel varsayilana duser. */
+    fun kalite(url: String): Int {
+        val p = if (url.isNotBlank()) Profil.yukseklik(url) else 0
+        if (p > 0) return p
+        return varsayilanYukseklik
+    }
+
+    fun kaliteMetni(): String {
+        val m = when (varsayilanMod) {
+            "mkv" -> "MKV"
+            "m4a" -> "Ses"
+            else -> "MP4"
+        }
+        val y = if (varsayilanYukseklik > 0) varsayilanYukseklik.toString() + "p"
+        else "en iyi"
+        return y + " · " + m
+    }
     fun guncellemeZamani(t: Long) { guncellemeSon = t; yaz { putLong("guncelleme_son", t) } }
     fun yokSay(surum: String) { yokSayilanSurum = surum; yaz { putString("yok_say", surum) } }
     fun ytDlpKaydet(s: String) { ytDlpSurum = s; yaz { putString("ytdlp", s) } }

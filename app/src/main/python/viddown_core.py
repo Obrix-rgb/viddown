@@ -325,7 +325,7 @@ def _seg(url, h, yol, deneme=3):
             time.sleep(1.2)
 
 
-def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama):
+def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
     raw, final = _get(pl, h)
     d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
     if d["master"] and d["variants"]:
@@ -354,6 +354,13 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama):
             pct = pay + (bitti[0] * 100.0 / toplam) * agirlik
             cb.onProgress(round(pct, 1), b / 1048576.0, 0.0,
                           round(b / gecen / 1048576.0, 2), 0, asama)
+        # hiz siniri: ortalama hizi asmamak icin gerektigi kadar bekle
+        if hiz and hiz > 0:
+            with kilit:
+                gerekli = (bayt[0] / (hiz * 1024.0))
+                fark = gerekli - (time.time() - t0)
+            if fark > 0:
+                time.sleep(min(fark, 30.0))
 
     with ThreadPoolExecutor(max_workers=4) as ex:
         list(ex.map(isle, enumerate(segs)))
@@ -397,9 +404,9 @@ def _cerez_yolu(outdir):
 
 
 def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
-              mod="mp4", hiz=0, kesit=None):
+              mod="mp4", hiz=0, kesit=None, liste=False):
     ff = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
-    o = {"quiet": True, "no_warnings": True, "noplaylist": True,
+    o = {"quiet": True, "no_warnings": True, "noplaylist": not liste,
          "nocheckcertificate": True, "socket_timeout": 30, "retries": 3,
          "fragment_retries": 3, "concurrent_fragment_downloads": 4,
          "http_headers": _hdr(hj),
@@ -488,8 +495,11 @@ def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
             info = y.extract_info(url, download=False)
     except Exception as e:
         return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:400])})
+    liste_bilgi = {"playlist": False, "adet": 1, "liste_baslik": ""}
     if info.get("_type") == "playlist":
         e = [x for x in (info.get("entries") or []) if x]
+        liste_bilgi = {"playlist": True, "adet": len(e),
+                       "liste_baslik": info.get("title") or ""}
         if e:
             info = e[0]
     sure = info.get("duration") or 0
@@ -514,6 +524,9 @@ def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
                     "ses_grup": "", "fps": "", "url": url})
     kapak = info.get("thumbnail") or ""
     return _j({"tur": "yt", "baslik": info.get("title"),
+               "playlist": liste_bilgi["playlist"],
+               "adet": liste_bilgi["adet"],
+               "liste_baslik": liste_bilgi["liste_baslik"],
                "kapak": kapak, "sure": sure or None,
                "drm": bool(info.get("__has_drm")),
                "live": bool(info.get("is_live")),
@@ -521,7 +534,7 @@ def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
 
 
 def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
-                bas=0.0, son=0.0, altyazi=""):
+                bas=0.0, son=0.0, altyazi="", hiz=0):
     """HLS'i dogrudan ffmpeg ile indirir: AES-128, ayri ses, alt yazi hepsi cozulur."""
     ua = h.get("User-Agent", UA)
     hdr = "".join("%s: %s\r\n" % (k, v) for k, v in h.items()
@@ -530,6 +543,9 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
            "-user_agent", ua]
     if hdr.strip():
         cmd += ["-headers", hdr]
+    if hiz and int(hiz) > 0:
+        # http protokolunun bant genisligi (bayt/sn). AES parcalari da kapsar.
+        cmd += ["-bandwidth", str(int(hiz) * 1024)]
     if bas and bas > 0:
         cmd += ["-ss", "%.3f" % bas]
     cmd += ["-i", vurl]
@@ -632,7 +648,8 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             cikti = os.path.join(outdir, ad + uzanti)
             if ffmpeg_bin and os.path.isfile(ffmpeg_bin):
                 _ffmpeg_hls(j["url"], None, h, ffmpeg_bin, cikti, cb, sure, mod,
-                            kesit["bas"], kesit["son"], alt_yol)
+                            kesit["bas"], kesit["son"], alt_yol,
+                            int(j.get("hiz") or 0))
             else:
                 # ffmpeg yok: duz indirme
                 raw, _ = _get(j["url"], h, limit=2 * 1024 * 1024 * 1024,
@@ -652,7 +669,8 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                     cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Indiriliyor")
                     _ffmpeg_hls(j["url"], j.get("audio") or None, h,
                                 ffmpeg_bin, cikti, cb, sure, mod,
-                                kesit["bas"], kesit["son"], alt_yol)
+                                kesit["bas"], kesit["son"], alt_yol,
+                                int(j.get("hiz") or 0))
                     cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                     return _j({"dosya": cikti, "boyut_mb":
                                round(os.path.getsize(cikti) / 1048576.0, 1)})
@@ -669,9 +687,10 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
 
             klasor = os.path.join(outdir, ".tmp_%d" % int(time.time()))
             ses_var = bool(j.get("audio"))
+            hz0 = int(j.get("hiz") or 0)
             v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,
-                          0.5 if ses_var else 1.0, "Video")
-            a = _indir_pl(j["audio"], h, klasor, "a", cb, 45.0, 0.5, "Ses") \
+                          0.5 if ses_var else 1.0, "Video", hz0)
+            a = _indir_pl(j["audio"], h, klasor, "a", cb, 45.0, 0.5, "Ses", hz0) \
                 if ses_var else None
             cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
             if not (ffmpeg_bin and os.path.isfile(ffmpeg_bin)):
@@ -711,11 +730,53 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         yt_dlp = _yt()
         yh = int(j.get("yukseklik") or 0)
         hz = int(j.get("hiz") or 0)
-        with yt_dlp.YoutubeDL(
-                _ydl_opts(outdir, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
-                          yukseklik=yh, mod=(j.get("mod") or "mp4"),
-                          hiz=hz, kesit=kesit)) as y:
-            info = y.extract_info(j["url"], download=True)
+        try:
+            with yt_dlp.YoutubeDL(
+                    _ydl_opts(outdir, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
+                              yukseklik=yh, mod=(j.get("mod") or "mp4"),
+                              hiz=hz, kesit=kesit,
+                              liste=(int(j.get("liste") or 0) == 1))) as y:
+                info = y.extract_info(j["url"], download=True)
+        except Exception as e_yt:
+            # Takip/toplu islerinde sayfa yt-dlp'ye taninmiyor olabilir:
+            # sayfadaki akisi bul ve dogrudan indir.
+            if int(j.get("sayfa_tara") or 0) == 1 and \
+                    ffmpeg_bin and os.path.isfile(ffmpeg_bin):
+                cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Sayfada akis araniyor")
+                tara = json.loads(sayfa_tara(j["url"], hj, outdir))
+                adresler = [u for u in (tara.get("adresler") or [])
+                            if ".m3u8" in u.lower() or ".mpd" in u.lower()]
+                son_hata = None
+                for u2 in adresler[:6]:
+                    try:
+                        cikti2 = os.path.join(outdir, ad + uzanti)
+                        _ffmpeg_hls(u2, None, h, ffmpeg_bin, cikti2, cb, 0.0,
+                                    mod, kesit["bas"], kesit["son"], alt_yol, hz)
+                        cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                        return _j({"dosya": cikti2, "boyut_mb":
+                                   round(os.path.getsize(cikti2) / 1048576.0, 1)})
+                    except Exception as e2:
+                        son_hata = e2
+                        continue
+                if son_hata is not None:
+                    raise son_hata
+            raise e_yt
+        # Playlist: tum girdiler indirildiyse hepsini bildir (sessiz kayip olmasin)
+        if info.get("_type") == "playlist" and int(j.get("liste") or 0) == 1:
+            dosyalar = []
+            for e in (info.get("entries") or []):
+                if not e:
+                    continue
+                for rd0 in (e.get("requested_downloads") or []):
+                    y0 = rd0.get("filepath")
+                    if y0 and os.path.isfile(y0):
+                        dosyalar.append(y0)
+            if dosyalar:
+                cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                return _j({"dosya": dosyalar[0], "adet": len(dosyalar),
+                           "dosyalar": dosyalar,
+                           "boyut_mb": round(sum(os.path.getsize(x)
+                                                 for x in dosyalar) / 1048576.0, 1)})
         if info.get("_type") == "playlist":
             e = [x for x in (info.get("entries") or []) if x]
             if e:
@@ -734,6 +795,96 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                    "boyut_mb": round(os.path.getsize(hedef) / 1048576.0, 1)})
     except Exception as e:
         return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:400])})
+
+
+def liste_info(url, hj="", workdir="", ffmpeg_bin="", limit=200):
+    """Oynatma listesi / kanal: tek video yerine TUM girdileri listeler.
+
+    Kotlin tarafi her girdiyi ayri is olarak kuyruga ekler; boylece her
+    bolumun kendi ilerlemesi, iptali ve kalitesi olur (sessiz kayip yok).
+    """
+    try:
+        yt_dlp = _yt()
+        with yt_dlp.YoutubeDL(
+                _ydl_opts(workdir, hj, probe=True, ffmpeg_bin=ffmpeg_bin,
+                          liste=True)) as y:
+            info = y.extract_info(url, download=False)
+        ogeler = []
+        baslik = info.get("title") or info.get("id") or "liste"
+        girdiler = info.get("entries") if info.get("_type") == "playlist" else [info]
+        for e in (girdiler or []):
+            if not e:
+                continue
+            u = (e.get("webpage_url") or e.get("url") or "")
+            if not u.startswith("http"):
+                continue
+            ogeler.append({
+                "ad": (e.get("title") or e.get("id") or "video"),
+                "url": u,
+                "sure": e.get("duration") or 0,
+            })
+            if len(ogeler) >= limit:
+                break
+        return _j({"baslik": baslik, "adet": len(ogeler),
+                   "playlist": info.get("_type") == "playlist",
+                   "tur": "liste", "ogeler": ogeler})
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:300])})
+
+
+_BOLUM = re.compile(
+    r"(bolum|bölüm|episode|sezon|season|izle|watch|/video|/dizi|/film|"
+    r"/series|/ep-|/e\d|/s\d)", re.I)
+
+
+def bolum_tara(url, hj="", workdir="", filtre=""):
+    """Takip listesi icin: sayfadaki bolum baglantilarini (ve iframe'leri) toplar."""
+    h = _hdr(hj)
+    h["Accept"] = "text/html,application/xhtml+xml,*/*"
+    gorulen = set()
+    baglantilar = []
+    baslik = [""]
+
+    def topla(u, derinlik):
+        if u in gorulen or derinlik < 0:
+            return
+        gorulen.add(u)
+        try:
+            raw, final = _get(u, h, limit=6000000, timeout=30)
+            metin = raw.decode("utf-8", "ignore")
+        except Exception:
+            return
+        if not baslik[0]:
+            m = re.search(r"(?is)<title[^>]*>(.*?)</title>", metin)
+            if m:
+                baslik[0] = re.sub(r"\s+", " ", m.group(1)).strip()[:160]
+        for m in re.finditer(
+                r"(?is)<a\b[^>]*href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", metin):
+            href, etiket = m.group(1), m.group(2)
+            etiket = re.sub(r"(?s)<[^>]+>", " ", etiket)
+            etiket = re.sub(r"\s+", " ", etiket).strip()[:120]
+            if href.startswith("#") or href.startswith("javascript"):
+                continue
+            a = urllib.parse.urljoin(final, href)
+            if not a.startswith("http"):
+                continue
+            if filtre and (filtre.lower() not in a.lower()):
+                continue
+            if not _BOLUM.search(a) and not re.search(r"\d", etiket):
+                continue
+            if any(x["url"] == a for x in baglantilar):
+                continue
+            baglantilar.append({"ad": etiket or a.rsplit("/", 1)[-1][:80], "url": a})
+            if len(baglantilar) >= 300:
+                return
+        for m in re.finditer(r"(?is)<iframe[^>]+src=[\"']([^\"']+)[\"']", metin):
+            a = urllib.parse.urljoin(final, m.group(1))
+            if a.startswith("http"):
+                topla(a, derinlik - 1)
+
+    topla(url, 1)
+    return _j({"baslik": baslik[0], "adet": len(baglantilar),
+               "bolumler": baglantilar, "tur": "bolum"})
 
 
 def surum():

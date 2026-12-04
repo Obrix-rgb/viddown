@@ -150,6 +150,34 @@
                 android:layout_height="wrap_content"
                 android:max="10"
                 android:progress="0" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/kaliteVarsayilan"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Varsayilan kalite: en iyi · MP4"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/hostParalel"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Ayni siteden eszamanli: 1"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
         </LinearLayout>
 
         <!-- ================= DOSYA ================= -->
@@ -243,6 +271,34 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:text="Zamanlanmis indirme: kapali"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/depolama"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Depolama kurallari"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/takipListe"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Takip listesi"
                 android:textColor="@color/fg"
                 android:textSize="12.5sp"
                 app:backgroundTint="@color/kart2"

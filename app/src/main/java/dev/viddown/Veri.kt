@@ -238,6 +238,7 @@ object Istek {
     @Volatile var baglanti: String? = null
     @Volatile var sayfa: String? = null
     @Volatile var mod: String = ""      // paylasimdan "sadece ses" gibi
+    @Volatile var site: String = ""     // su anki cozumlemenin alan adi
 }
 
 object Yol {
