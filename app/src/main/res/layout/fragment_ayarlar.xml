@@ -222,6 +222,34 @@
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/saf"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Kayit klasoru sec (SD kart dahil)"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/zaman"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Zamanlanmis indirme: kapali"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/klasor"
                 android:layout_width="match_parent"
                 android:layout_height="44dp"

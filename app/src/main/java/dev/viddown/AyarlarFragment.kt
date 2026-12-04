@@ -188,6 +188,66 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             }
         }
 
+        // ---- SAF klasor ----
+        val safDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.saf)
+        fun safYenile() {
+            safDugme.text = if (Medya.agac.isBlank()) "Kayit klasoru sec (SD kart dahil)"
+            else "Kayit klasoru: secili"
+        }
+        safYenile()
+        safDugme.setOnClickListener {
+            try {
+                startActivityForResult(
+                    Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        )
+                    },
+                    77
+                )
+            } catch (t: Throwable) {
+                Arayuz.tost(ctx, "Klasor secici acilamadi")
+            }
+        }
+
+        // ---- zamanlanmis indirme ----
+        val zamanDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.zaman)
+        fun zamanYenile() {
+            zamanDugme.text = "Zamanlanmis indirme: " + Zamanlanan.metin()
+        }
+        zamanYenile()
+        zamanDugme.setOnClickListener {
+            if (Zamanlanan.ayarli()) {
+                Zamanlanan.kapat()
+                zamanYenile()
+                Arayuz.tost(ctx, "Zamanlama kapatildi")
+            } else {
+                val simdi = java.util.Calendar.getInstance()
+                android.app.TimePickerDialog(
+                    ctx,
+                    { _, saat, dk ->
+                        val cal = java.util.Calendar.getInstance()
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, saat)
+                        cal.set(java.util.Calendar.MINUTE, dk)
+                        cal.set(java.util.Calendar.SECOND, 0)
+                        if (cal.timeInMillis <= System.currentTimeMillis()) {
+                            cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+                        }
+                        Zamanlanan.baslangic = cal.timeInMillis
+                        zamanYenile()
+                        Arayuz.tost(ctx, "Kuyruk " + Zamanlanan.metin() + " baslayacak")
+                    },
+                    simdi.get(java.util.Calendar.HOUR_OF_DAY),
+                    simdi.get(java.util.Calendar.MINUTE),
+                    true
+                ).show()
+            }
+        }
+
         // ---- sistem ----
         v.findViewById<View>(R.id.guncelleme).setOnClickListener {
             (activity as? MainActivity)?.guncellemeDenetleElle()
@@ -215,6 +275,21 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             appendLine("bos alan: " + Arayuz.bosAlanMb(ctx) + " MB")
             appendLine()
             append("Desteklenmeyen: DRM korumali servisler (Netflix, Exxen, BluTV, Disney+).")
+        }
+    }
+
+    override fun onActivityResult(istek: Int, sonuc: Int, veri: Intent?) {
+        super.onActivityResult(istek, sonuc, veri)
+        if (istek == 77 && sonuc == android.app.Activity.RESULT_OK) {
+            val u = veri?.data ?: return
+            try {
+                requireContext().contentResolver.takePersistableUriPermission(
+                    u,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (t: Throwable) { }
+            Medya.agac = u.toString()
+            Arayuz.tost(requireContext(), "Kayit klasoru secildi")
         }
     }
 

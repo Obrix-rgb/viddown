@@ -1,0 +1,106 @@
+package dev.viddown
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.MediaController
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.VideoView
+import androidx.core.content.FileProvider
+import java.io.File
+
+/** Basit yerel oynatici: hiz, 10 sn atlama, altyazi. */
+class PlayerActivity : Activity() {
+
+    private lateinit var video: VideoView
+    private lateinit var hizDugme: TextView
+    private var hizlar = floatArrayOf(1f, 1.25f, 1.5f, 2f, 0.75f)
+    private var hizIndeks = 0
+
+    override fun onCreate(s: Bundle?) {
+        super.onCreate(s)
+        val yol = intent.getStringExtra("yol") ?: run { finish(); return }
+
+        val kok = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+
+        video = VideoView(this)
+        kok.addView(video, FrameLayout.LayoutParams(-1, -1))
+
+        val mc = MediaController(this)
+        mc.setAnchorView(video)
+        video.setMediaController(mc)
+
+        val uri: Uri = if (yol.startsWith("content://")) Uri.parse(yol)
+        else FileProvider.getUriForFile(this, packageName + ".fd", File(yol))
+        video.setVideoURI(uri)
+
+        // ust bar
+        val ust = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        val geri = dugme("‹ Kapat") { finish() }
+        ust.addView(geri, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+        val spat = View(this)
+        ust.addView(spat, LinearLayout.LayoutParams(0, 1, 1f))
+        hizDugme = dugme("1x")
+        hizDugme.setOnClickListener {
+            hizIndeks = (hizIndeks + 1) % hizlar.size
+            val h = hizlar[hizIndeks]
+            hizDugme.text = if (h == h.toInt().toFloat()) "${h.toInt()}x" else "${h}x"
+            try {
+                video.playbackParams = video.playbackParams.setSpeed(h)
+            } catch (t: Throwable) { }
+            if (!video.isPlaying) video.start()
+        }
+        ust.addView(hizDugme, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+
+        val geri10 = dugme("−10 sn") { video.seekTo((video.currentPosition - 10000).coerceAtLeast(0)) }
+        val ileri10 = dugme("+10 sn") { video.seekTo((video.currentPosition + 10000).coerceAtMost(video.duration)) }
+        ust.addView(geri10, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+        ust.addView(ileri10, LinearLayout.LayoutParams(-2, -2))
+        kok.addView(ust, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        val alt = TextView(this).apply {
+            text = File(yol.substringAfterLast("/")).name
+            setTextColor(0xFF8FB39C.toInt())
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(12))
+        }
+        kok.addView(alt, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+
+        setContentView(kok)
+        video.setOnPreparedListener { it.isLooping = false; video.start() }
+    }
+
+    private fun dugme(m: String, islev: () -> Unit): TextView = TextView(this).apply {
+        text = m
+        textSize = 12f
+        setTextColor(0xFFE4F2E9.toInt())
+        gravity = Gravity.CENTER
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(0xCC14211A.toInt())
+            cornerRadius = dp(12).toFloat()
+        }
+        isClickable = true
+        setOnClickListener { islev() }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        fun ac(a: Activity, yol: String) {
+            a.startActivity(Intent(a, PlayerActivity::class.java).putExtra("yol", yol))
+        }
+    }
+}
