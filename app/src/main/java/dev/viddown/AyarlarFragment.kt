@@ -548,6 +548,14 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                         appendLine("  " + r.optString("ffmpeg_surum"))
                     appendLine("cerez: " + (if (r.optBoolean("cerez")) "var" else "yok"))
                     appendLine("bos alan: " + Arayuz.bosAlanMb(ctx) + " MB")
+                    // hiz siniri hangi yolda uygulanabiliyor?
+                    try {
+                        val h = Arayuz.py(ctx, "hiz_destek", Yol.ffmpeg)
+                        appendLine(
+                            "hiz siniri: yt-dlp ✓ · segment ✓ · HLS/ffmpeg " +
+                                (if (h.optBoolean("ffmpeg")) "✓" else "✗ (bu ffmpeg surumu desteklemiyor)")
+                        )
+                    } catch (t: Throwable) { }
                     if (r.has("hata")) appendLine("HATA: " + r.optString("hata"))
                 }
                 Arayuz.hata(ctx, "Saglik kontrolu", mesaj)

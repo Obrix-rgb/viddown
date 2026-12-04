@@ -28,6 +28,12 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Kademeli çözüm zinciri** — önbellek → HLS → yt-dlp → sayfa içi fetch → sayfa taraması
 - **Yatay mod** — solda dikey gezinme rayı, listelerde iki sütun
 - **TalkBack** — liste ve düğmelerde ekran okuyucu etiketleri
+- **Oynatma listesi / kanal** — tek video yerine tüm girdiler ayrı işler
+- **Çoklu bağlantı** — birden fazla adresi tek seferde yapıştır
+- **Site kalite hafızası** — bir sitede seçtiğin kalite sonraki bölümde otomatik
+- **Takip listesi** — dizi sayfasını izler, yeni bölüm çıkınca kuyruğa ekler (indirme akışı ayrı kalır)
+- **Site başına eşzamanlılık sınırı** — 429/ban riskini azaltır
+- **Depolama kuralları** — dizi başına son N bölüm, boş alan eşiğinde temizlik
 - **Çerez desteği** — YouTube "bot değilsiniz" hatası için Netscape formatı `cookies.txt`
 - **Tanı aracı** — yakalanan adresler + çökme kaydı, tek düğmeyle paylaşılabilir
 - **Karanlık tema**, Material 3, tek elle kullanım

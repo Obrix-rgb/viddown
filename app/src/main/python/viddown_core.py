@@ -325,6 +325,18 @@ def _seg(url, h, yol, deneme=3):
             time.sleep(1.2)
 
 
+def _sil_klasor(klasor):
+    try:
+        for f in os.listdir(klasor):
+            try:
+                os.remove(os.path.join(klasor, f))
+            except Exception:
+                pass
+        os.rmdir(klasor)
+    except Exception:
+        pass
+
+
 def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
     raw, final = _get(pl, h)
     d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
@@ -334,6 +346,8 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
         d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
     if d["drm"]:
         raise RuntimeError("DRM korumali")
+    if d.get("aes"):
+        raise RuntimeError("AES-128 sifreli akis: segment yolu desteklemiyor")
     segs = d["segments"]
     if not segs:
         raise RuntimeError("parca bulunamadi")
@@ -533,6 +547,24 @@ def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
                "secenekler": sec, "ses_gruplari": []})
 
 
+_BW_DESTEK = {}
+
+
+def _bw_destek(ff):
+    """Gomulu ffmpeg http protokolunde -bandwidth destekliyor mu? (onbellekli)"""
+    if ff in _BW_DESTEK:
+        return _BW_DESTEK[ff]
+    ok = False
+    try:
+        r = subprocess.run([ff, "-hide_banner", "-h", "protocol=http"],
+                           capture_output=True, text=True, timeout=20)
+        ok = "bandwidth" in ((r.stdout or "") + (r.stderr or "")).lower()
+    except Exception:
+        ok = False
+    _BW_DESTEK[ff] = ok
+    return ok
+
+
 def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
                 bas=0.0, son=0.0, altyazi="", hiz=0):
     """HLS'i dogrudan ffmpeg ile indirir: AES-128, ayri ses, alt yazi hepsi cozulur."""
@@ -543,8 +575,10 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
            "-user_agent", ua]
     if hdr.strip():
         cmd += ["-headers", hdr]
-    if hiz and int(hiz) > 0:
+    if hiz and int(hiz) > 0 and _bw_destek(ff):
         # http protokolunun bant genisligi (bayt/sn). AES parcalari da kapsar.
+        # Bu ffmpeg desteklemiyorsa secenek EKLENMEZ: aksi halde komut tamamen
+        # basarisiz olurdu.
         cmd += ["-bandwidth", str(int(hiz) * 1024)]
     if bas and bas > 0:
         cmd += ["-ss", "%.3f" % bas]
@@ -663,14 +697,33 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         if j.get("kind") == "hls":
             sure = float(j.get("sure") or 0)
             cikti = os.path.join(outdir, ad + uzanti)
-            # 1) ffmpeg varsa dogrudan onunla indir (AES-128 / ayri ses / altyazi)
-            if ffmpeg_bin and os.path.isfile(ffmpeg_bin):
+            hz_j = int(j.get("hiz") or 0)
+            ff_var = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
+
+            # Hiz siniri isteniyor ama ffmpeg -bandwidth desteklemiyorsa:
+            # once sifrelenmemis mi diye bak, oyleyse segment yolu (sinirli) kullan.
+            segment_once = False
+            if ff_var and hz_j > 0 and not _bw_destek(ffmpeg_bin):
+                try:
+                    raw0, fin0 = _get(j["url"], h, limit=3000000, timeout=30)
+                    dm = parse_m3u8(raw0.decode("utf-8", "ignore"), fin0)
+                    segment_once = (not dm["aes"]) and (not dm["drm"])
+                    if dm["master"] and dm["variants"]:
+                        vu = sorted(dm["variants"], key=lambda x: -(x["h"] or 0))[0]["url"]
+                        raw1, fin1 = _get(vu, h, limit=3000000, timeout=30)
+                        dm1 = parse_m3u8(raw1.decode("utf-8", "ignore"), fin1)
+                        segment_once = (segment_once and not dm1["aes"]
+                                        and not dm1["drm"])
+                except Exception:
+                    segment_once = False
+
+            # 1) ffmpeg dogrudan (AES-128 / ayri ses / altyazi hepsi cozulur)
+            if ff_var and not segment_once:
                 try:
                     cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Indiriliyor")
                     _ffmpeg_hls(j["url"], j.get("audio") or None, h,
                                 ffmpeg_bin, cikti, cb, sure, mod,
-                                kesit["bas"], kesit["son"], alt_yol,
-                                int(j.get("hiz") or 0))
+                                kesit["bas"], kesit["son"], alt_yol, hz_j)
                     cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                     return _j({"dosya": cikti, "boyut_mb":
                                round(os.path.getsize(cikti) / 1048576.0, 1)})
@@ -683,17 +736,30 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                             pass
                     # ffmpeg basarisizsa asagida Python indiricisi denenir
             else:
-                son = "ffmpeg yok"
+                son = "hiz siniri icin segment yolu" if ff_var else "ffmpeg yok"
 
+            # 2) Python segment indiricisi (hiz sinirini uygular)
             klasor = os.path.join(outdir, ".tmp_%d" % int(time.time()))
             ses_var = bool(j.get("audio"))
-            hz0 = int(j.get("hiz") or 0)
-            v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,
-                          0.5 if ses_var else 1.0, "Video", hz0)
-            a = _indir_pl(j["audio"], h, klasor, "a", cb, 45.0, 0.5, "Ses", hz0) \
-                if ses_var else None
+            try:
+                v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,
+                              0.5 if ses_var else 1.0, "Video", hz_j)
+                a = _indir_pl(j["audio"], h, klasor, "a", cb, 45.0, 0.5,
+                              "Ses", hz_j) if ses_var else None
+            except Exception as e_seg:
+                # Sifreli akista segment yolu olmaz: ffmpeg'e geri don
+                if ff_var and "AES" in str(e_seg):
+                    _sil_klasor(klasor)
+                    cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Sifreli akis: ffmpeg")
+                    _ffmpeg_hls(j["url"], j.get("audio") or None, h,
+                                ffmpeg_bin, cikti, cb, sure, mod,
+                                kesit["bas"], kesit["son"], alt_yol, hz_j)
+                    cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                    return _j({"dosya": cikti, "boyut_mb":
+                               round(os.path.getsize(cikti) / 1048576.0, 1)})
+                raise
             cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
-            if not (ffmpeg_bin and os.path.isfile(ffmpeg_bin)):
+            if not ff_var:
                 if a:
                     raise RuntimeError(
                         "Ses ayri akista: ffmpeg ikilisi gerekli "
@@ -719,10 +785,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                         os.remove(p)
                 except Exception:
                     pass
-            try:
-                os.rmdir(klasor)
-            except Exception:
-                pass
+            _sil_klasor(klasor)
             cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
             return _j({"dosya": cikti, "boyut_mb":
                        round(os.path.getsize(cikti) / 1048576.0, 1)})
@@ -885,6 +948,16 @@ def bolum_tara(url, hj="", workdir="", filtre=""):
     topla(url, 1)
     return _j({"baslik": baslik[0], "adet": len(baglantilar),
                "bolumler": baglantilar, "tur": "bolum"})
+
+
+def hiz_destek(ffmpeg_bin=""):
+    """Hiz siniri bu cihazda hangi yolda uygulanabilir?"""
+    try:
+        ff_ok = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin)
+                     and _bw_destek(ffmpeg_bin))
+    except Exception:
+        ff_ok = False
+    return _j({"yt": True, "segment": True, "ffmpeg": ff_ok})
 
 
 def surum():
