@@ -61,6 +61,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         web = v.findViewById(R.id.web)
 
         v.findViewById<View>(R.id.git).setOnClickListener { yukle(adres.text.toString()) }
+        // Adres cubuguna uzun bas: son ziyaret edilen sayfalar
+        adres.setOnLongClickListener { gecmisPenceresi(); true }
         akis.setOnClickListener { akisPencere() }
         akis.setOnLongClickListener { hamPencere(); true }
 
@@ -158,6 +160,11 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             override fun onPageFinished(v: WebView?, u: String?) {
                 if (u != null && u.isNotBlank() && !u.startsWith("about:")) {
                     adresDegisti(u)
+                    // Gezinme gecmisi: baslik WebView'den, adres cubugundan bagimsiz
+                    try {
+                        val b = v?.title ?: ""
+                        TarayiciGecmisi.ekle(u, if (b.isNullOrBlank()) "" else b)
+                    } catch (t: Throwable) { }
                 }
                 v?.evaluateJavascript(JS_KANCA, null)
                 v?.evaluateJavascript(JS_ADRES, null)
@@ -186,7 +193,12 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             } catch (t: Throwable) { }
         }
 
-        if (s == null) web.loadUrl(Tercih.anaSayfa()) else web.restoreState(s)
+        if (s == null) {
+            val geri = oturumGeriYukle()
+            if (!geri) web.loadUrl(Tercih.anaSayfa())
+        } else {
+            web.restoreState(s)
+        }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -495,6 +507,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         if (sekmeIndeks in sekmeListesi.indices) sekmeListesi[sekmeIndeks].url = sayfaUrl
         sekmeIndeks = i
         web.loadUrl(sekmeListesi[i].url)
+        oturumKaydet()
     }
 
     fun geri(): Boolean {
@@ -530,6 +543,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             Sniffer.clear()
             taranan.clear()
         }
+        oturumKaydet()
         sayac()
     }
 
@@ -660,6 +674,73 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 sayac()
             }
         }
+    }
+
+    // ------------------------------------------------ oturum + gezinme gecmisi
+
+    /** Son ziyaret edilen sayfalar (adres cubuguna uzun basinca). */
+    private fun gecmisPenceresi() {
+        val c = requireContext()
+        val l = TarayiciGecmisi.ara(adres.text.toString(), 40)
+        if (l.isEmpty()) {
+            Arayuz.tost(c, "Gecmis bos. Gezdigin sayfalar burada birikir.")
+            return
+        }
+        val adlar = l.map { it.gorunen.take(80) + "\n" + it.host }.toTypedArray()
+        AlertDialog.Builder(c)
+            .setTitle("Son sayfalar (" + l.size + ")")
+            .setItems(adlar) { _, i ->
+                val u = l[i].url
+                adres.setText(u)
+                web.loadUrl(u)
+            }
+            .setNeutralButton("Tumunu temizle") { _, _ ->
+                AlertDialog.Builder(c)
+                    .setTitle("Tarayici gecmisi silinsin mi?")
+                    .setMessage(
+                        TarayiciGecmisi.sayi().toString() +
+                            " sayfa kaydi silinecek. Indirme gecmisi etkilenmez."
+                    )
+                    .setPositiveButton("Sil") { _, _ ->
+                        TarayiciGecmisi.temizle()
+                        Arayuz.tost(c, "Tarayici gecmisi temizlendi")
+                    }
+                    .setNegativeButton("Vazgec", null)
+                    .show()
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    /** Sekmeleri ve aktif sekmeyi diskten geri kurar. */
+    private fun oturumGeriYukle(): Boolean {
+        val l = Oturum.sekmeler()
+        if (l.isEmpty()) return false
+        sekmeListesi.clear()
+        l.forEach { u ->
+            val k = Sekme(u)
+            k.git(u)
+            sekmeListesi.add(k)
+        }
+        sekmeIndeks = Oturum.aktifSekme().coerceIn(0, sekmeListesi.size - 1)
+        web.loadUrl(sekmeListesi[sekmeIndeks].url)
+        return true
+    }
+
+    /** Sekme listesini ve aktif sekmeyi diske yazar. */
+    private fun oturumKaydet() {
+        try {
+            if (!this::web.isInitialized) return
+            val l = sekmeListesi.map { if (it.url.isBlank()) sayfaUrl else it.url }
+                .filter { it.startsWith("http") }
+            if (l.isEmpty()) return
+            Oturum.tarayiciKaydet(l, sekmeIndeks)
+        } catch (t: Throwable) { }
+    }
+
+    override fun onPause() {
+        oturumKaydet()
+        super.onPause()
     }
 
     // ------------------------------------------------ listeler
@@ -951,6 +1032,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         sekmeListesi.add(k)
         sekmeIndeks = sekmeListesi.size - 1
         web.loadUrl(u)
+        oturumKaydet()
     }
 
     /** Bir baglantiya uzun basilinca cikan menu. */

@@ -5,15 +5,43 @@
     android:background="@color/arkaplan"
     android:orientation="vertical">
 
-    <TextView
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="14dp"
-        android:text="Gecmis"
-        android:textColor="@color/fg"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="16dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Gecmis"
+            android:textColor="@color/fg"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/temizle"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:background="@drawable/cip"
+            android:contentDescription="Tarayici gecmisini temizle"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="Temizle"
+            android:textColor="@color/kotu"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/istatistik"
@@ -23,6 +51,41 @@
         android:layout_marginEnd="16dp"
         android:textColor="@color/soluk"
         android:textSize="11sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/sekIndirmeler"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="@drawable/kutu"
+            android:contentDescription="Indirme gecmisi"
+            android:gravity="center"
+            android:text="Indirmeler"
+            android:textColor="@color/iyi"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/sekTarayici"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/kutu"
+            android:contentDescription="Tarayici gecmisi"
+            android:gravity="center"
+            android:text="Tarayici"
+            android:textColor="@color/soluk"
+            android:textSize="12sp" />
+    </LinearLayout>
 
     <EditText
         android:id="@+id/ara"
