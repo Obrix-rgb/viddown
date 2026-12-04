@@ -26,7 +26,11 @@ jobs:
       - name: Derle
         id: derle
         continue-on-error: true
-        run: gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build-log.txt
+        run: |
+          # pipefail olmadan "gradle | tee" hattinin cikis kodu tee'nin kodu
+          # olur (0) ve basarisiz derleme "basarili" gorunur.
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build-log.txt
 
       - name: Yeniden adlandir
         if: steps.derle.outcome == 'success'
