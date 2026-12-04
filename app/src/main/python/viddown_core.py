@@ -17,6 +17,40 @@ ATTR = re.compile(r'([A-Za-z0-9\-]+)=("[^"]*"|[^,]*)')
 DIL = {"tr": "Turkce", "en": "Ingilizce", "de": "Almanca", "fr": "Fransizca",
        "ar": "Arapca", "es": "Ispanyolca", "ru": "Rusca", "it": "Italyanca"}
 
+# ---------------------------------------------------------------- yt-dlp yolu
+_YT_DIZIN = ""
+
+
+def yt_dizin(yol=""):
+    """Uygulama icinden guncellenen yt-dlp klasorunu kaydeder.
+    APK guncellemesi olmadan yeni yt-dlp kullanilir."""
+    global _YT_DIZIN
+    if yol:
+        _YT_DIZIN = yol
+    if _YT_DIZIN and os.path.isdir(_YT_DIZIN):
+        if _YT_DIZIN not in sys.path:
+            sys.path.insert(0, _YT_DIZIN)
+        # eski modulleri birak
+        for ad in list(sys.modules):
+            if ad == "yt_dlp" or ad.startswith("yt_dlp."):
+                try:
+                    del sys.modules[ad]
+                except Exception:
+                    pass
+        try:
+            import importlib
+            importlib.invalidate_caches()
+        except Exception:
+            pass
+    return _YT_DIZIN
+
+
+def _yt():
+    """yt_dlp modulunu (guncellenmis surum varsa onu) dondurur."""
+    yt_dizin()
+    import yt_dlp
+    return yt_dlp
+
 
 def _j(x):
     return json.dumps(x, ensure_ascii=False)
@@ -363,7 +397,7 @@ def _cerez_yolu(outdir):
 
 
 def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
-              mod="mp4", hiz=0):
+              mod="mp4", hiz=0, kesit=None):
     ff = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
     o = {"quiet": True, "no_warnings": True, "noplaylist": True,
          "nocheckcertificate": True, "socket_timeout": 30, "retries": 3,
@@ -380,6 +414,8 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
         return o
     hh = int(yukseklik or 0)
     mod = (mod or "mp4").lower()
+    b = float(kesit.get("bas") or 0) if kesit else 0.0
+    e = float(kesit.get("son") or 0) if kesit else 0.0
     if mod in ("m4a", "mp3") and ff:
         # sadece ses
         o["format"] = "ba[acodec^=mp4a]/ba/b"
@@ -412,6 +448,11 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
                            "[protocol^=http]/best[height<=%d]/best" % (hh, hh, hh))
         else:
             o["format"] = "best[ext=mp4]/best[protocol^=http]/best"
+    if (b or e) and not probe:
+        def _kes(info, ydl):
+            return [{"start_time": b, "end_time": e if e else None}]
+        o["download_ranges"] = _kes
+        o["force_keyframes_at_cuts"] = False
     if cb is not None:
         def hook(d):
             try:
@@ -437,7 +478,7 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
 
 def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
     try:
-        import yt_dlp
+        yt_dlp = _yt()
     except Exception as e:
         return _j({"hata": "yt-dlp yok: %s" % e})
     try:
@@ -479,7 +520,8 @@ def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
                "secenekler": sec, "ses_gruplari": []})
 
 
-def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4"):
+def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
+                bas=0.0, son=0.0, altyazi=""):
     """HLS'i dogrudan ffmpeg ile indirir: AES-128, ayri ses, alt yazi hepsi cozulur."""
     ua = h.get("User-Agent", UA)
     hdr = "".join("%s: %s\r\n" % (k, v) for k, v in h.items()
@@ -488,9 +530,14 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4"):
            "-user_agent", ua]
     if hdr.strip():
         cmd += ["-headers", hdr]
+    if bas and bas > 0:
+        cmd += ["-ss", "%.3f" % bas]
     cmd += ["-i", vurl]
     if aurl:
         cmd += ["-i", aurl]
+    alt = bool(altyazi and os.path.isfile(altyazi))
+    if alt:
+        cmd += ["-i", altyazi]
     mod = (mod or "mp4").lower()
     if mod in ("m4a", "mp3"):
         cmd += ["-vn", "-map", ("1:a:0?" if aurl else "0:a:0?")]
@@ -504,6 +551,13 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4"):
         cmd += ["-c", "copy"]
         if mod != "mkv":
             cmd += ["-movflags", "+faststart"]
+    if alt:
+        # altyaziyi gom (yalnizca mkv/mp4 uyumlu)
+        cmd += ["-map", ("2:s:0" if (aurl and altyazi) else
+                         ("1:s:0" if altyazi else "0:s:0"))]
+        cmd += ["-c:s", "srt" if mod != "mp4" else "mov_text"]
+    if son and son > (bas or 0):
+        cmd += ["-t", "%.3f" % (son - (bas or 0))]
     cmd += [
             "-progress", "pipe:1", "-nostats", cikti]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -570,12 +624,15 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
     try:
         mod = (j.get("mod") or "mp4").lower()
         uzanti = {"mkv": ".mkv", "m4a": ".m4a", "mp3": ".mp3"}.get(mod, ".mp4")
+        kesit = {"bas": float(j.get("bas") or 0), "son": float(j.get("son") or 0)}
+        alt_yol = j.get("altyazi") or ""
 
         if j.get("kind") == "dosya":
             sure = float(j.get("sure") or 0)
             cikti = os.path.join(outdir, ad + uzanti)
             if ffmpeg_bin and os.path.isfile(ffmpeg_bin):
-                _ffmpeg_hls(j["url"], None, h, ffmpeg_bin, cikti, cb, sure, mod)
+                _ffmpeg_hls(j["url"], None, h, ffmpeg_bin, cikti, cb, sure, mod,
+                            kesit["bas"], kesit["son"], alt_yol)
             else:
                 # ffmpeg yok: duz indirme
                 raw, _ = _get(j["url"], h, limit=2 * 1024 * 1024 * 1024,
@@ -594,7 +651,8 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 try:
                     cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Indiriliyor")
                     _ffmpeg_hls(j["url"], j.get("audio") or None, h,
-                                ffmpeg_bin, cikti, cb, sure, mod)
+                                ffmpeg_bin, cikti, cb, sure, mod,
+                                kesit["bas"], kesit["son"], alt_yol)
                     cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                     return _j({"dosya": cikti, "boyut_mb":
                                round(os.path.getsize(cikti) / 1048576.0, 1)})
@@ -650,13 +708,13 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             return _j({"dosya": cikti, "boyut_mb":
                        round(os.path.getsize(cikti) / 1048576.0, 1)})
 
-        import yt_dlp
+        yt_dlp = _yt()
         yh = int(j.get("yukseklik") or 0)
         hz = int(j.get("hiz") or 0)
         with yt_dlp.YoutubeDL(
                 _ydl_opts(outdir, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
                           yukseklik=yh, mod=(j.get("mod") or "mp4"),
-                          hiz=hz)) as y:
+                          hiz=hz, kesit=kesit)) as y:
             info = y.extract_info(j["url"], download=True)
         if info.get("_type") == "playlist":
             e = [x for x in (info.get("entries") or []) if x]
@@ -711,7 +769,13 @@ def guncelle(hedef_klasor):
             paket = r.read()
         with zipfile.ZipFile(io.BytesIO(paket)) as z:
             z.extractall(hedef_klasor)
-        return _j({"ok": True, "surum": surum,
+        yt_dizin(hedef_klasor)
+        try:
+            yt = _yt()
+            gercek = yt.version.__version__
+        except Exception:
+            gercek = surum
+        return _j({"ok": True, "surum": gercek,
                    "boyut": round(len(paket) / 1048576.0, 2)})
     except Exception as e:
         return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:200])})

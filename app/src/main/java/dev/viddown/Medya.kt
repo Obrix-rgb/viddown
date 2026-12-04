@@ -9,7 +9,29 @@ import android.provider.MediaStore
 import java.io.File
 
 object Medya {
+    /** Kullanici tarafindan secilen klasor (SAF). */
+    @Volatile var agac: String = ""
+
+    /** SAF klasorune kopyalar. */
+    fun safKopyala(c: Context, f: File): String {
+        if (agac.isBlank()) return ""
+        return try {
+            val kok = android.provider.DocumentsContract
+                .buildDocumentUriUsingTree(Uri.parse(agac),
+                    android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(agac)))
+            val yeni = android.provider.DocumentsContract.createDocument(
+                c.contentResolver, kok, "video/*", f.name
+            )
+            c.contentResolver.openOutputStream(yeni)?.use { out ->
+                f.inputStream().use { it.copyTo(out) }
+            }
+            yeni.toString()
+        } catch (t: Throwable) { "" }
+    }
+
     fun yayinla(c: Context, f: File): String {
+        val saf = safKopyala(c, f)
+        if (saf.isNotBlank()) return saf
         if (Build.VERSION.SDK_INT < 29) return ""
         if (!f.isFile) return ""
         return try {

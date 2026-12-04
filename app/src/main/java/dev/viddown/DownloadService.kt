@@ -30,6 +30,8 @@ class DownloadService : Service() {
 
         @Volatile private var basladi = false
         private val kuyruk = ConcurrentLinkedQueue<JSONObject>()
+        /** Oncelikli isler: once bunlar islenir. */
+        private val acil = ConcurrentLinkedQueue<JSONObject>()
         private val iptaller = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
         private val calisan = AtomicInteger(0)
         private val sayac = AtomicInteger(0)
@@ -45,7 +47,14 @@ class DownloadService : Service() {
             else c.startService(i)
         }
 
-        fun bekleyen(): Int = kuyruk.size + calisan.get()
+        fun bekleyen(): Int = kuyruk.size + acil.size + calisan.get()
+
+        /** Sıradaki isi one al. */
+        fun oneAl(job: JSONObject) {
+            acil.add(job)
+        }
+
+        private fun cek(): JSONObject? = acil.poll() ?: kuyruk.poll()
 
         fun iptalEt(id: String) {
             iptaller[id] = true
@@ -110,7 +119,7 @@ class DownloadService : Service() {
                     if (kuyruk.isEmpty()) break
                     continue
                 }
-                val job = kuyruk.poll() ?: break
+                val job = cek() ?: break
                 if (job.optString("__iptal") == "1") continue
 
                 // paralel siniri bekle
@@ -160,6 +169,13 @@ class DownloadService : Service() {
         // Pil dostu: %15 altinda ve sarj yok
         if (Tercih.pilDostu && !sarjdaMi() && pilYuzde() in 0..15) {
             bildirGuncelle("Pil bekleniyor", "Sarja takilinca devam eder", 0.0)
+            return false
+        }
+        // Zamanlanmis indirme
+        if (Zamanlanan.ayarli()) {
+            bildirGuncelle(
+                "Zamanlama bekleniyor", Zamanlanan.metin(), 0.0
+            )
             return false
         }
         // Bos alan
@@ -305,6 +321,7 @@ class DownloadService : Service() {
             Kayit.ekle(this, "hata", islem.ad + " :: " + hata.take(300))
         }
         Isler.haber()
+        Widget.yenile(this)
         calisan.decrementAndGet()
         Bekleyen.kaydet(this, kuyruk.toList())
     }

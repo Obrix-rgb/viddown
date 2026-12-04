@@ -30,6 +30,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private lateinit var akis: MaterialButton
     private var masaustu = false
     @Volatile private var sayfaUrl = ""
+    private val sekmeListesi = ArrayList<String>()
+    private var sekmeIndeks = 0
     private val tarayici = java.util.concurrent.Executors.newFixedThreadPool(2)
     private val taranan: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
@@ -51,6 +53,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             web.reload()
             Arayuz.tost(requireContext(), if (masaustu) "Masaustu site" else "Mobil site")
         }
+        v.findViewById<View>(R.id.sekme).setOnClickListener { sekmeler() }
         v.findViewById<View>(R.id.bul).setOnClickListener { sayfadaBul() }
         v.findViewById<View>(R.id.topla).setOnClickListener { bolumleriTopla() }
         if (Tercih.gizliMod) v.findViewById<View>(R.id.gizliEtiket).visibility = View.VISIBLE
@@ -292,6 +295,9 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 .setItems(etiketler) { _, i ->
                     web.loadUrl(liste[i])
                 }
+                .setPositiveButton("Kuyruga ekle") { _, _ ->
+                    topluKuyruk(liste)
+                }
                 .setNeutralButton("Hepsini kopyala") { _, _ ->
                     val cm = requireContext()
                         .getSystemService(android.content.ClipboardManager::class.java)
@@ -305,6 +311,92 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 .setNegativeButton("Kapat", null)
                 .show()
         }
+    }
+
+    /** Toplanan bolum baglantilarini sirayla cozup kuyruga ekler. */
+    private fun topluKuyruk(liste: List<String>) {
+        val c = requireContext()
+        val secenek = arrayOf("MP4", "MKV", "Sadece ses")
+        AlertDialog.Builder(c)
+            .setTitle(liste.size.toString() + " bolum kuyruga eklenecek")
+            .setItems(secenek) { _, i ->
+                val mod = when (i) {
+                    1 -> "mkv"
+                    2 -> "m4a"
+                    else -> "mp4"
+                }
+                val pd = Arayuz.yukleniyor(c, "Baslatiliyor...")
+                Toplu.baslat(c.applicationContext, liste, mod, 0, object : Toplu.Dinleyici {
+                    override fun durum(mesaj: String, oran: Int) {
+                        activity?.runOnUiThread {
+                            try { pd.setMessage(mesaj) } catch (t: Throwable) { }
+                            if (oran >= 100) {
+                                try { pd.dismiss() } catch (t: Throwable) { }
+                                Arayuz.tost(c, mesaj)
+                            }
+                        }
+                    }
+                })
+            }
+            .setNegativeButton("Vazgec", null)
+            .show()
+    }
+
+    /** Basit sekmeler: URL listesi, 5 taneye kadar. */
+    private fun sekmeler() {
+        val dlg = AlertDialog.Builder(requireContext())
+        .setTitle("Sekmeler")
+        .setItems(arrayOf()) { _, _ -> }
+        .setNegativeButton("Kapat", null)
+        .create()
+        // Dialog'u elle dolduracagiz
+        val govde = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
+        if (sekmeListesi.isEmpty()) sekmeListesi.add(sayfaUrl)
+        sekmeListesi.forEachIndexed { i, u ->
+            val tv = TextView(requireContext()).apply {
+                text = (if (i == sekmeIndeks) "● " else "○ ") + u.takeLast(46)
+                textSize = 12f
+                setTextColor(if (i == sekmeIndeks) 0xFF6FD58C.toInt() else 0xFFE4F2E9.toInt())
+                setPadding(0, dp(10), 0, dp(10))
+                isClickable = true
+                setOnClickListener {
+                    gecisYap(i)
+                    dlg.dismiss()
+                }
+            }
+            govde.addView(tv)
+        }
+        val ekle = TextView(requireContext()).apply {
+            text = "+ Yeni sekme"
+            textSize = 12.5f
+            setTextColor(0xFF8FB39C.toInt())
+            setPadding(0, dp(12), 0, dp(6))
+            isClickable = true
+            setOnClickListener {
+                if (sekmeListesi.size >= 5) {
+                    Arayuz.tost(requireContext(), "En fazla 5 sekme")
+                } else {
+                    sekmeListesi.add(Tercih.anaSayfa())
+                    sekmeIndeks = sekmeListesi.size - 1
+                    web.loadUrl(sekmeListesi[sekmeIndeks])
+                    dlg.dismiss()
+                }
+            }
+        }
+        govde.addView(ekle)
+        val sc = android.widget.ScrollView(requireContext()).apply { addView(govde) }
+        dlg.setView(sc)
+        dlg.show()
+    }
+
+    private fun gecisYap(i: Int) {
+        if (i !in sekmeListesi.indices) return
+        if (sekmeIndeks in sekmeListesi.indices) sekmeListesi[sekmeIndeks] = sayfaUrl
+        sekmeIndeks = i
+        web.loadUrl(sekmeListesi[i])
     }
 
     fun geri(): Boolean {
@@ -325,6 +417,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val yeniYol = yol(yeni)
         sayfaUrl = yeni
         if (this::adres.isInitialized && adres.text.toString() != yeni) adres.setText(yeni)
+        if (sekmeIndeks in sekmeListesi.indices) sekmeListesi[sekmeIndeks] = yeni
+        else if (sekmeListesi.isEmpty()) sekmeListesi.add(yeni)
 
         if (eskiYol.isNotEmpty() && yeniYol.isNotEmpty() && eskiYol != yeniYol) {
             // farkli sayfa: eski akislari at

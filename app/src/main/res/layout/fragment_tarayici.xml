@@ -53,6 +53,17 @@
             android:paddingBottom="4dp">
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/sekme"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Sekmeler"
+                android:textColor="@color/soluk"
+                android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/masaustu"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"

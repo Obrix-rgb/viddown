@@ -38,6 +38,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
         })
         v.findViewById<TextView>(R.id.surum).text = "v" + BuildConfig.VERSION_NAME
+        v.findViewById<View>(R.id.menu).setOnClickListener { menuAc() }
         adapter = IndirmeAdapter(
             { x ->
                 if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
@@ -187,6 +188,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         val secenekler = ArrayList<String>()
         if (!x.bitti && x.durum == Durum.CALISIYOR) secenekler.add("Iptal et")
         if (x.durum == Durum.HATA || x.hatali) secenekler.add("Yeniden dene")
+        if (!x.bitti && x.isJson.isNotBlank()) secenekler.add("One al")
         secenekler.add("Cihazdan sil")
         if (secenekler.size == 1) { silOnay(x); return }
 
@@ -199,6 +201,14 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                         Isler.sil(x.id)
                         Arayuz.tost(c, "Iptal edildi")
                         yenile()
+                    }
+                    "One al" -> {
+                        try {
+                            DownloadService.oneAl(org.json.JSONObject(x.isJson))
+                            Arayuz.tost(c, "Siranin basina alindi")
+                        } catch (t: Throwable) {
+                            Arayuz.tost(c, "Alinamadi")
+                        }
                     }
                     "Yeniden dene" -> {
                         val ham = x.isJson
@@ -219,6 +229,84 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                 }
             }
             .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    /** Toplu secim: listeden birden fazla kayit sec, sil veya yildizla. */
+    private fun menuAc() {
+        val l = Isler.list()
+        val hatali = l.count { it.hatali }
+        val secenekler = ArrayList<String>()
+        secenekler.add("Toplu sec")
+        if (hatali > 0) secenekler.add("Hatalilari yeniden dene (" + hatali + ")")
+        if (l.any { it.bitti }) secenekler.add("Bitenleri listeden kaldir")
+        secenekler.add("Kuyrugu bosalt")
+
+        AlertDialog.Builder(requireContext())
+            .setTitle("Islemler")
+            .setItems(secenekler.toTypedArray()) { _, i ->
+                when (secenekler[i]) {
+                    "Toplu sec" -> topluSec()
+                    "Bitenleri listeden kaldir" -> {
+                        l.filter { it.bitti }.forEach { Isler.sil(it.id) }
+                        yenile()
+                    }
+                    "Kuyrugu bosalt" -> {
+                        DownloadService.listeyiTemizle(requireContext())
+                        Isler.temizle()
+                        yenile()
+                        Arayuz.tost(requireContext(), "Kuyruk bosaltildi")
+                    }
+                    else -> {
+                        var n = 0
+                        l.filter { it.hatali && it.isJson.isNotBlank() }.forEach {
+                            try {
+                                DownloadService.ekle(requireContext(), org.json.JSONObject(it.isJson))
+                                Isler.sil(it.id)
+                                n++
+                            } catch (t: Throwable) { }
+                        }
+                        Arayuz.tost(requireContext(), n.toString() + " is kuyruga eklendi")
+                        yenile()
+                    }
+                }
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    fun topluSec() {
+        val l = Isler.list().ifEmpty { Depo.oku(requireContext()) }
+        if (l.isEmpty()) { Arayuz.tost(requireContext(), "Liste bos"); return }
+        val adlar = l.map {
+            (if (it.yildiz) "\u2605 " else "") + it.ad.take(60)
+        }.toTypedArray()
+        val secili = BooleanArray(l.size)
+        AlertDialog.Builder(requireContext())
+            .setTitle("Toplu secim")
+            .setMultiChoiceItems(adlar, secili) { _, i, v -> secili[i] = v }
+            .setPositiveButton("Sil") { _, _ ->
+                var n = 0
+                l.forEachIndexed { i, x ->
+                    if (secili[i]) {
+                        Medya.sil(requireContext(), x.dosya, x.ad)
+                        Isler.sil(x.id)
+                        Depo.sil(requireContext(), x.id)
+                        n++
+                    }
+                }
+                Arayuz.tost(requireContext(), n.toString() + " kayit silindi")
+                yenile()
+            }
+            .setNeutralButton("Yildizla") { _, _ ->
+                var n = 0
+                l.forEachIndexed { i, x ->
+                    if (secili[i]) { Depo.yildizla(requireContext(), x.id, true); n++ }
+                }
+                Arayuz.tost(requireContext(), n.toString() + " kayit yildizlandi")
+                onResume()
+            }
+            .setNegativeButton("Vazgec", null)
             .show()
     }
 

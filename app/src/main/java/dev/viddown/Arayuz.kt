@@ -113,6 +113,21 @@ object Arayuz {
     }
 
     /** Bos disk alani (MB). */
+    /** "1:23" / "83" / "1:02:03" -> saniye */
+    fun saniye(metin: String): Double {
+        val t = metin.trim()
+        if (t.isEmpty()) return 0.0
+        return try {
+            val p = t.split(":")
+            when (p.size) {
+                1 -> p[0].toDoubleOrNull() ?: 0.0
+                2 -> (p[0].toIntOrNull() ?: 0) * 60.0 + (p[1].toDoubleOrNull() ?: 0.0)
+                else -> (p[0].toIntOrNull() ?: 0) * 3600.0 +
+                    (p[1].toIntOrNull() ?: 0) * 60.0 + (p[2].toDoubleOrNull() ?: 0.0)
+            }
+        } catch (e: Throwable) { 0.0 }
+    }
+
     fun bosAlanMb(c: Context): Long = try {
         val st = android.os.StatFs(c.filesDir.absolutePath)
         st.availableBytes / 1048576L
@@ -164,8 +179,13 @@ object Arayuz {
         try {
             val uri = if (yol.startsWith("content://")) Uri.parse(yol)
             else FileProvider.getUriForFile(c, c.packageName + ".fd", File(yol))
+            val tip = Medya.mime(yol)
+            if (tip.startsWith("video/") && c is android.app.Activity) {
+                PlayerActivity.ac(c, yol)
+                return
+            }
             c.startActivity(Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, Medya.mime(yol))
+                setDataAndType(uri, tip)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
         } catch (t: Throwable) {
@@ -472,9 +492,47 @@ object Arayuz {
             background = cam(C_CARD, 10, true)
         }
 
+        // Kesit + altyazi secenekleri
+        val govde = LinearLayout(c2).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(c2, 16), dp(c2, 8), dp(c2, 16), dp(c2, 4))
+        }
+        govde.addView(g)
+        val satir = LinearLayout(c2).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(c2, 8), 0, 0)
+        }
+        val kesitBas = EditText(c2).apply {
+            hint = "bas 0:00"
+            textSize = 12f
+            setSingleLine()
+            setTextColor(0xFFE4F2E9.toInt())
+            setHintTextColor(0xFF8FB39C.toInt())
+            setPadding(dp(c2, 8), dp(c2, 8), dp(c2, 8), dp(c2, 8))
+            background = cam(C_CARD, 10, true)
+        }
+        val kesitSon = EditText(c2).apply {
+            hint = "son 0:00"
+            textSize = 12f
+            setSingleLine()
+            setTextColor(0xFFE4F2E9.toInt())
+            setHintTextColor(0xFF8FB39C.toInt())
+            setPadding(dp(c2, 8), dp(c2, 8), dp(c2, 8), dp(c2, 8))
+            background = cam(C_CARD, 10, true)
+        }
+        satir.addView(kesitBas, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(c2, 6) })
+        satir.addView(kesitSon, LinearLayout.LayoutParams(0, -2, 1f))
+        govde.addView(satir)
+        govde.addView(TextView(c2).apply {
+            text = "Bos birakirsan tamami iner. Ornek: bas 0:30 · son 2:15"
+            textSize = 10f
+            setTextColor(0xFF8FB39C.toInt())
+            setPadding(0, dp(c2, 4), 0, 0)
+        })
+
         AlertDialog.Builder(c2)
             .setTitle("Dosya adi")
-            .setView(g)
+            .setView(govde)
             .setPositiveButton("Indir") { _, _ ->
                 val bas = basOverride ?: JSONObject().apply {
                     c?.headers?.forEach { (k, v) -> put(k, v) }
@@ -501,6 +559,8 @@ object Arayuz {
                     put("mod", mod)
                     put("kapak", info.optString("kapak"))
                     put("site", siteAdi)
+                    put("bas", saniye(kesitBas.text.toString()))
+                    put("son", saniye(kesitSon.text.toString()))
                 }
                 DownloadService.ekle(c2, job)
                 tost(c2, "Kuyruga eklendi")

@@ -34,6 +34,20 @@
                     android:textSize="22sp"
                     android:textStyle="bold" />
 
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/menu"
+                    android:layout_width="40dp"
+                    android:layout_height="32dp"
+                    android:gravity="center"
+                    android:text="⋮"
+                    android:textColor="@color/fg"
+                    android:textSize="20sp" />
+
                 <TextView
                     android:id="@+id/surum"
                     android:layout_width="wrap_content"
