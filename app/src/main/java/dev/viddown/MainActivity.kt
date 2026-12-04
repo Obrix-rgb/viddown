@@ -64,6 +64,9 @@ class MainActivity : AppCompatActivity() {
         // Bekleyen kuyrugu geri yukle
         DownloadService.geriYukle(this)
 
+        // Uygulama ici artik medya kopyalarini temizle (cift depolamayi onler)
+        if (s == null) fazlaKopyaSil()
+
         // Arka planda yeni surum kontrolu (gunde en fazla bir kez)
         Guncelleme.belkiDenetle(this)
 
@@ -77,6 +80,29 @@ class MainActivity : AppCompatActivity() {
                 if (m.contains("yeni bolum bulundu")) Arayuz.tost(this, m)
             }
         }
+    }
+
+    /** #J: Downloads/Viddown'a kopyalanmis dosyalarin uygulama ici kopyalari. */
+    private fun fazlaKopyaSil() {
+        Thread {
+            try {
+                val once = Medya.icBoyutMb(this)
+                if (once < 5) return@Thread
+                val (sayi, mb) = Medya.temizle(this)
+                if (sayi > 0) {
+                    Kayit.ekle(
+                        this, "depolama",
+                        sayi.toString() + " fazla kopya silindi (" + mb + " MB)"
+                    )
+                    runOnUiThread {
+                        Arayuz.tost(
+                            this,
+                            sayi.toString() + " fazla kopya silindi · " + mb + " MB kazanildi"
+                        )
+                    }
+                }
+            } catch (t: Throwable) { }
+        }.start()
     }
 
     private fun filtreyiTazele() {

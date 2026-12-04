@@ -34,6 +34,7 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Takip listesi** — dizi sayfasını izler, yeni bölüm çıkınca kuyruğa ekler (indirme akışı ayrı kalır)
 - **Site başına eşzamanlılık sınırı** — 429/ban riskini azaltır
 - **Depolama kuralları** — dizi başına son N bölüm, boş alan eşiğinde temizlik
+- **Tek kopya** — dosya yalnızca `Downloads/Viddown` (veya seçtiğin klasörde) tutulur; uygulama içinde kopya bırakılmaz
 - **Çerez desteği** — YouTube "bot değilsiniz" hatası için Netscape formatı `cookies.txt`
 - **Tanı aracı** — yakalanan adresler + çökme kaydı, tek düğmeyle paylaşılabilir
 - **Karanlık tema**, Material 3, tek elle kullanım

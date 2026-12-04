@@ -473,6 +473,7 @@ class DownloadService : Service() {
 
         if (hata.isBlank() && yerel.isNotBlank() && File(yerel).isFile) {
             val f = File(yerel)
+            val boyut = f.length()
             val yayin = Medya.yayinla(this, f)
             islem.dosya = if (yayin.isNotBlank()) yayin else f.absolutePath
             islem.pct = 100.0
@@ -480,6 +481,29 @@ class DownloadService : Service() {
             islem.hata = ""
             islem.bitti = true
             islem.durum = Durum.TAMAM
+
+            // ONEMLI: dosya Downloads/Viddown'a (veya secilen klasore) kopyalandi.
+            // Uygulama ici kopya artik gereksiz — ayni video iki kez yer kaplamasin.
+            if (yayin.isNotBlank() && yayin != f.absolutePath) {
+                val uzak = Medya.boyut(this, yayin)
+                // boyut okunamadiysa (bazi saglayicilar) yine sil: indirme basarili
+                if (uzak < 0 || uzak >= (boyut * 99L / 100L)) {
+                    try {
+                        if (f.delete()) {
+                            Kayit.ekle(
+                                this, "depolama",
+                                "uygulama ici kopya silindi: " + islem.ad.take(50)
+                            )
+                        }
+                    } catch (t: Throwable) { }
+                } else {
+                    Kayit.ekle(
+                        this, "depolama",
+                        "kopya eksik, yerel korundu (" + uzak + "/" + boyut + ")"
+                    )
+                }
+            }
+
             Profil.basarili(job.optString("url"))
             Depo.ekle(this, islem)
             titret()
@@ -490,7 +514,7 @@ class DownloadService : Service() {
             } catch (t: Throwable) { }
             bildirGuncelle("Tamamlandi: " + islem.ad, Arayuz.meta(islem), 100.0, bitti = true)
             Kayit.ekle(this, "indirme", "bitti: " + islem.ad + " (" +
-                "%.1f".format(f.length() / 1048576.0) + " MB)")
+                "%.1f".format(boyut / 1048576.0) + " MB)")
         } else {
             islem.hata = if (hata.isBlank()) "Dosya olusmadi" else ipucu(hata)
             islem.asama = "Hata"

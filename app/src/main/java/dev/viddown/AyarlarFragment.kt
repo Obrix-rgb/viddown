@@ -198,6 +198,35 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                 .show()
         }
 
+        // ---- uygulama ici kopyalari temizle ----
+        val icDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.icTemizle)
+        fun icYenile() {
+            icDugme.text = "Uygulama ici kopyalar: " + Medya.icBoyutMb(ctx) + " MB · temizle"
+        }
+        icYenile()
+        icDugme.setOnClickListener {
+            val pd = Arayuz.yukleniyor(ctx, "Temizleniyor...")
+            Thread {
+                val (n, mb) = Medya.temizle(ctx)
+                activity?.runOnUiThread {
+                    try { pd.dismiss() } catch (t: Throwable) { }
+                    if (!isAdded) return@runOnUiThread
+                    icYenile()
+                    Arayuz.hata(
+                        ctx, "Uygulama ici kopyalar",
+                        if (n == 0) {
+                            "Silinecek dosya yok.\n\nIndirilenler Downloads/Viddown " +
+                                "klasorunde tutuluyor, uygulama icinde kopya birakilmiyor."
+                        } else {
+                            n.toString() + " dosya silindi · " + mb + " MB kazanildi.\n\n" +
+                                "Videolarin Downloads/Viddown klasorunde duruyor."
+                        }
+                    )
+                }
+            }.start()
+        }
+
         // ---- takip listesi ----
         v.findViewById<View>(R.id.takipListe).setOnClickListener {
             Takip.pencere(this)
