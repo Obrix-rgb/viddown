@@ -16,7 +16,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
     private lateinit var adapter: IndirmeAdapter
     private lateinit var sayfaAdapter: SayfaAdapter
     private lateinit var liste: RecyclerView
-    private lateinit var bos: View
+    private lateinit var bos: TextView
     private lateinit var istatistik: TextView
     private lateinit var ara: EditText
     private lateinit var sekIndirmeler: TextView
