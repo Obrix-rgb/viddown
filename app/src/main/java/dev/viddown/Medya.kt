@@ -23,7 +23,7 @@ object Medya {
                 .buildDocumentUriUsingTree(agacUri, docId) ?: return ""
             val yeni = android.provider.DocumentsContract.createDocument(
                 c.contentResolver, kok, "video/*", f.name
-            )
+            ) ?: return ""
             c.contentResolver.openOutputStream(yeni)?.use { out ->
                 f.inputStream().use { it.copyTo(out) }
             }
