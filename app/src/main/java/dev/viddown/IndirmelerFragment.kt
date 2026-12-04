@@ -378,7 +378,8 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
             .setPositiveButton("Kaydet") { _, _ ->
                 val yeni = g.text.toString().trim()
                 if (yeni.isBlank()) return@setPositiveButton
-                val uzanti = x.dosya.substringAfterLast('.', "")
+                val gorunen = Medya.gorunenAd(c, x.dosya)
+                val uzanti = gorunen.substringAfterLast('.', "")
                 val tam = if (uzanti.isNotBlank() && uzanti.length <= 5 &&
                     !yeni.lowercase().endsWith("." + uzanti.lowercase())
                 ) yeni + "." + uzanti else yeni
@@ -420,8 +421,9 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
             val yerel = Medya.yerelKopya(app, eski)
             var yeni = ""
             if (yerel != null) {
-                val ad = if (x.ad.contains('.')) x.ad else x.ad + "." +
-                    eski.substringAfterLast('.', "mp4")
+                val gorunen = Medya.gorunenAd(app, eski)
+                val uz = gorunen.substringAfterLast('.', "mp4")
+                val ad = if (x.ad.contains('.')) x.ad else x.ad + "." + uz
                 yeni = Medya.safKopyalaTo(app, agac, yerel, ad)
             }
             if (yeni.isNotBlank()) {
