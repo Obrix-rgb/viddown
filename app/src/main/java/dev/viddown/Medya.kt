@@ -118,6 +118,125 @@ object Medya {
         } catch (t: Throwable) { "" }
     }
 
+    /** Yayinlanan dosyanin boyutu (bayt); bilinmiyorsa -1. */
+    fun boyut(c: Context, yol: String): Long {
+        if (yol.startsWith("content://")) {
+            try {
+                c.contentResolver.query(
+                    Uri.parse(yol),
+                    arrayOf(android.provider.OpenableColumns.SIZE),
+                    null, null, null
+                )?.use { im ->
+                    if (im.moveToFirst() && !im.isNull(0)) return im.getLong(0)
+                }
+            } catch (t: Throwable) { }
+            return -1L
+        }
+        return try {
+            val f = File(yol)
+            if (f.isFile) f.length() else -1L
+        } catch (t: Throwable) { -1L }
+    }
+
+    /**
+     * Uygulama ici artik dosyalari siler.
+     *
+     * Indirme once `Android/data/dev.viddown/files/Download` icine yazilir,
+     * sonra Downloads/Viddown'a (veya secilen klasore) KOPYALANIR. Kopyalama
+     * basariliysa yerel dosya artik gereksizdir; eskiden silinmedigi icin
+     * ayni video iki kez yer kapliyordu.
+     *
+     * Burada yalnizca kayitli gecmiste `dosya` yolu olarak GECMEYEN yerel
+     * dosyalar silinir; gecerli kayitlara dokunulmaz.
+     *
+     * @return Pair(silinen dosya sayisi, kazanilan MB)
+     */
+    fun temizle(c: Context): Pair<Int, Long> {
+        var sayi = 0
+        var bayt = 0L
+        val korunacak = HashSet<String>()
+        try {
+            Depo.oku(c).forEach { x ->
+                if (x.dosya.isNotBlank() && !x.dosya.startsWith("content://")) {
+                    korunacak.add(File(x.dosya).absolutePath)
+                }
+            }
+        } catch (t: Throwable) { }
+
+        val simdi = System.currentTimeMillis()
+        fun sil(f: File) {
+            try {
+                if (!f.isFile) return
+                // Devam eden indirmeye dokunma: son 10 dakikada yazilmis dosyalar,
+                // .part / .ytdl uzantilari ve 0 baytlik dosyalar atlanir.
+                val ad = f.name.lowercase()
+                if (ad.endsWith(".part") || ad.endsWith(".ytdl") ||
+                    ad.endsWith(".tmp") || f.length() <= 0L
+                ) return
+                if (simdi - f.lastModified() < 10 * 60 * 1000L) return
+                val n = f.length()
+                if (f.delete()) { sayi++; bayt += n }
+            } catch (t: Throwable) { }
+        }
+
+        // 1) uygulama ici indirme klasoru (Android/data/.../files/Download)
+        try {
+            val kok = c.getExternalFilesDir("Download") ?: File(c.filesDir, "Download")
+            kok.listFiles()?.forEach { f ->
+                if (f.isDirectory) {
+                    // yarim kalmis .tmp_* klasorleri
+                    if (f.name.startsWith(".tmp_")) {
+                        f.listFiles()?.forEach { sil(it) }
+                        try { f.delete() } catch (t: Throwable) { }
+                    }
+                } else if (f.absolutePath !in korunacak) {
+                    sil(f)
+                }
+            }
+        } catch (t: Throwable) { }
+
+        // 2) uygulama veri klasoru koku (eski surumler buraya yazmis olabilir)
+        try {
+            c.filesDir.listFiles()?.forEach { f ->
+                if (f.isFile && (f.extension.lowercase() in MEDYA_UZANTI) &&
+                    f.absolutePath !in korunacak
+                ) sil(f)
+                if (f.isDirectory && f.name.startsWith(".tmp_")) {
+                    f.listFiles()?.forEach { sil(it) }
+                    try { f.delete() } catch (t: Throwable) { }
+                }
+            }
+        } catch (t: Throwable) { }
+
+        // 3) onbellek (oynatma/onizleme artiklari)
+        try {
+            c.cacheDir.listFiles()?.forEach { sil(it) }
+        } catch (t: Throwable) { }
+
+        return sayi to (bayt / 1048576L)
+    }
+
+    private val MEDYA_UZANTI = setOf(
+        "mp4", "mkv", "webm", "ts", "m4a", "mp3", "aac", "opus", "vtt", "srt"
+    )
+
+    /** Uygulamanin kendi icinde tuttugu medya boyutu (MB). */
+    fun icBoyutMb(c: Context): Long {
+        var toplam = 0L
+        try {
+            val kok = c.getExternalFilesDir("Download") ?: File(c.filesDir, "Download")
+            kok.listFiles()?.forEach { f ->
+                toplam += if (f.isDirectory) {
+                    (f.listFiles() ?: emptyArray()).sumOf { it.length() }
+                } else f.length()
+            }
+            c.filesDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.extension.lowercase() in MEDYA_UZANTI) toplam += f.length()
+            }
+        } catch (t: Throwable) { }
+        return toplam / 1048576L
+    }
+
     /** Dosyayi cihazdan siler: content:// ise MediaStore, degilse disk. */
     fun sil(c: Context, yol: String, ad: String = ""): Boolean {
         var oldu = false

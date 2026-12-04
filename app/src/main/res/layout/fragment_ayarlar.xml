@@ -292,6 +292,20 @@
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/icTemizle"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Uygulama ici kopyalari temizle"
+                android:textColor="@color/fg"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/kart2"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/takipListe"
                 android:layout_width="match_parent"
                 android:layout_height="44dp"
