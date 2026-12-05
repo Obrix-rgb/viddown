@@ -141,7 +141,7 @@ object Arayuz {
      * Hata goruntuleyici: hatanin TAMAMINI kaydirilabilir, secilebilir
      * metin olarak gosterir; kopyala / paylas / cihaz bilgisi ekle.
      */
-    fun hataGoster(c: Context, baslik: String, hata: String, is: Is? = null) {
+    fun hataGoster(c: Context, baslik: String, hata: String, oge: Is? = null) {
         val ham = if (hata.isBlank()) "(hata metni yok)" else hata
         val tv = TextView(c).apply {
             text = ham
@@ -162,10 +162,10 @@ object Arayuz {
             .setNeutralButton("Paylas") { _, _ ->
                 val ek = StringBuilder()
                 ek.append("viddown ").append(BuildConfig.VERSION_NAME).append("\n")
-                if (is != null) {
-                    ek.append(is.ad).append("\n").append(is.url).append("\n")
-                    ek.append("kalite: ").append(is.kalite).append(" · mod: ")
-                    ek.append(is.mod).append("\n")
+                if (oge != null) {
+                    ek.append(oge.ad).append("\n").append(oge.url).append("\n")
+                    ek.append("kalite: ").append(oge.kalite).append(" · mod: ")
+                    ek.append(oge.mod).append("\n")
                 }
                 ek.append("ffmpeg: ").append(Yol.ffmpegMetin()).append("\n\n")
                 ek.append(ham)
