@@ -531,8 +531,8 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         val ffBilgi = v.findViewById<TextView>(R.id.ffmpegBilgi)
         fun ffYenile() {
             val gomulu = if (Yol.ffmpegSurum == "guncel") "guncellenmis" else "gomulu (3.3.2)"
-            ffBilgi.text = "ffmpeg: " + gomulu + " · " +
-                (if (Yol.ffmpeg.isBlank()) "yok" else "hazir")
+            ffBilgi.text = "ffmpeg: " + gomulu +
+                (if (Yol.ffmpegNot.isNotBlank()) " · " + Yol.ffmpegNot else "")
         }
         ffYenile()
         ffDugme.setOnClickListener {
@@ -553,14 +553,21 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                         Yol.kur(ctx)
                         ffYenile()
                         Kayit.ekle(ctx, "guncelleme", "ffmpeg " + r.optString("surum").take(60))
+                        val calisiyor = Yol.ffmpegSurum == "guncel"
                         Arayuz.hata(
-                            ctx, "ffmpeg guncellendi",
+                            ctx, if (calisiyor) "ffmpeg guncellendi"
+                            else "ffmpeg indirildi ama calistirilamadi",
                             "Surum: " + r.optString("surum") +
                                 "\nBoyut: " + r.optDouble("boyut") + " MB" +
                                 "\n-bandwidth destegi: " +
-                                (if (r.optBoolean("bandwidth")) "VAR (hiz siniri HLS'te de calisir)"
-                                else "yok") +
-                                "\n\nYeni ikili bir sonraki indirmede kullanilir."
+                                (if (r.optBoolean("bandwidth")) "VAR" else "yok") +
+                                (if (calisiyor) {
+                                    "\n\nYeni ikili bir sonraki indirmede kullanilir."
+                                } else {
+                                    "\n\nAndroid 10+ yazilabilir klasorden program " +
+                                        "calistirmayi engelliyor. Gomulu ffmpeg kullanilmaya " +
+                                        "devam eder; hiz siniri HLS'te segment yolundan uygulanir."
+                                })
                         )
                     }
                 }
