@@ -248,19 +248,54 @@ object Yol {
     @Volatile var cerez: String = ""
     @Volatile var ffmpeg: String = ""
     @Volatile var ffmpegSurum: String = "gomulu"
+    @Volatile var ffmpegNot: String = ""
+
+    /** Indirilen ikilinin calisip calismadigi (boyut+degisme zamani anahtari). */
+    @Volatile private var dogrulamaAnahtar: String = ""
+    @Volatile private var dogrulamaSonuc: Boolean = false
 
     fun kur(c: Context) {
         cerez = File(c.filesDir, "cookies.txt").absolutePath
-        // 1) uygulama icinden guncellenmis ffmpeg (6.x/7.x statik ikili)
-        val yeni = File(File(c.filesDir, "ffmpeg"), "ffmpeg")
-        // 2) APK icindeki gomulu ikili
         val gomulu = File(c.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-        ffmpeg = when {
-            yeni.isFile && yeni.length() > 1048576 -> yeni.absolutePath
-            gomulu.isFile -> gomulu.absolutePath
-            else -> ""
+        val indirilen = File(File(c.filesDir, "ffmpeg"), "ffmpeg")
+
+        if (indirilen.isFile && indirilen.length() > 1048576L) {
+            val anahtar = indirilen.length().toString() + ":" + indirilen.lastModified()
+            if (anahtar != dogrulamaAnahtar) {
+                dogrulamaAnahtar = anahtar
+                dogrulamaSonuc = calisiyorMu(indirilen)
+            }
+            if (dogrulamaSonuc) {
+                ffmpeg = indirilen.absolutePath
+                ffmpegSurum = "guncel"
+                ffmpegNot = ""
+                return
+            }
+            // Android 10+ yazilabilir veri klasorunden exec'i engelliyor.
+            ffmpegNot = "indirilen ffmpeg calistirilamadi (Android kisiti)"
+        } else {
+            ffmpegNot = ""
+            dogrulamaAnahtar = ""
         }
-        ffmpegSurum = if (yeni.isFile && yeni.length() > 1048576) "guncel" else "gomulu"
+
+        ffmpeg = if (gomulu.isFile) gomulu.absolutePath else ""
+        ffmpegSurum = "gomulu"
+    }
+
+    /** Ikili gercekten calisiyor mu? (exec kisiti sessizce bozmasin) */
+    private fun calisiyorMu(f: File): Boolean {
+        return try {
+            if (!f.canExecute()) return false
+            val p = ProcessBuilder(f.absolutePath, "-version")
+                .redirectErrorStream(true).start()
+            val bitti = p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS)
+            if (!bitti) {
+                try { p.destroyForcibly() } catch (t: Throwable) { }
+                false
+            } else {
+                p.exitValue() == 0
+            }
+        } catch (t: Throwable) { false }
     }
 }
 

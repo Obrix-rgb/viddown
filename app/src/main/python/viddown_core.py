@@ -962,15 +962,12 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         yt_dlp = _yt()
         yh = int(j.get("yukseklik") or 0)
         hz = int(j.get("hiz") or 0)
-        srt_once = set()
-        try:
-            srt_once = {f for f in os.listdir(outdir)
-                        if f.lower().endswith((".srt", ".vtt"))}
-        except Exception:
-            pass
+        # Her is KENDI gecici klasorune indirir: paralel indirmelerde ayni
+        # baslikli dosyalar ve altyazilar birbirine karismasin.
+        yt_klasor = tempfile.mkdtemp(prefix=".yt_", dir=outdir)
         try:
             with yt_dlp.YoutubeDL(
-                    _ydl_opts(outdir, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
+                    _ydl_opts(yt_klasor, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
                               yukseklik=yh, mod=(j.get("mod") or "mp4"),
                               hiz=hz, kesit=kesit,
                               liste=(int(j.get("liste") or 0) == 1),
@@ -982,7 +979,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             if int(j.get("sayfa_tara") or 0) == 1 and \
                     ffmpeg_bin and os.path.isfile(ffmpeg_bin):
                 cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Sayfada akis araniyor")
-                tara = json.loads(sayfa_tara(j["url"], hj, outdir))
+                tara = json.loads(sayfa_tara(j["url"], hj, yt_klasor))
                 adresler = [u for u in (tara.get("adresler") or [])
                             if ".m3u8" in u.lower() or ".mpd" in u.lower()]
                 son_hata = None
@@ -1011,11 +1008,25 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                     if y0 and os.path.isfile(y0):
                         dosyalar.append(y0)
             if dosyalar:
+                # gecici klasorden disari tasi
+                tasinan = []
+                for i0, y0 in enumerate(dosyalar):
+                    hedef0 = os.path.join(
+                        outdir,
+                        (ad if len(dosyalar) == 1 else "%s-%03d" % (ad, i0 + 1))
+                        + os.path.splitext(y0)[1])
+                    try:
+                        if os.path.isfile(hedef0):
+                            os.remove(hedef0)
+                        os.replace(y0, hedef0)
+                        tasinan.append(hedef0)
+                    except Exception:
+                        tasinan.append(y0)
                 cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
-                return _j({"dosya": dosyalar[0], "adet": len(dosyalar),
-                           "dosyalar": dosyalar,
+                return _j({"dosya": tasinan[0], "adet": len(tasinan),
+                           "dosyalar": tasinan,
                            "boyut_mb": round(sum(os.path.getsize(x)
-                                                 for x in dosyalar) / 1048576.0, 1)})
+                                                 for x in tasinan) / 1048576.0, 1)})
         if info.get("_type") == "playlist":
             e = [x for x in (info.get("entries") or []) if x]
             if e:
@@ -1033,12 +1044,10 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         # Bu is sirasinda olusan altyazi dosyalari: videonun yanina tasi
         altyazilar = []
         try:
-            for f in os.listdir(outdir):
-                if f in srt_once:
-                    continue
+            for f in os.listdir(yt_klasor):
                 if not f.lower().endswith((".srt", ".vtt")):
                     continue
-                eski = os.path.join(outdir, f)
+                eski = os.path.join(yt_klasor, f)
                 if not os.path.isfile(eski):
                     continue
                 # "... .tr.srt" -> dil kodu
@@ -1056,6 +1065,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                     pass
         except Exception:
             pass
+        _sil_klasor(yt_klasor)
 
         return _j({"dosya": hedef,
                    "altyazi": (altyazilar[0] if altyazilar else ""),

@@ -45,7 +45,7 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Tek dokunuşla indir** — kalite penceresini atlar, site hafızasındaki kaliteyle kuyruğa ekler
 - **Toplu kuyrukta durdur** — sezon kuyruğu başladıktan sonra da durdurulabilir
 - **Otomatik yedek** — haftada bir geçmiş `Downloads/Viddown/Yedek/` içine JSON olarak yazılır
-- **ffmpeg güncelleme** — uygulama içinden 6.x/7.x statik ikili indirilebilir (`-bandwidth` desteği gelir)
+- **ffmpeg güncelleme** — uygulama içinden 6.x/7.x statik ikili indirilebilir. Android 10+ yazılabilir klasörden program çalıştırmayı engellediği için ikili çalışmazsa uygulama gömülü ffmpeg'e döner ve bunu açıkça söyler
 - **Çerez desteği** — YouTube "bot değilsiniz" hatası için Netscape formatı `cookies.txt`
 - **Tanı aracı** — yakalanan adresler + çökme kaydı, tek düğmeyle paylaşılabilir
 - **Karanlık tema**, Material 3, tek elle kullanım
@@ -137,7 +137,8 @@ app/src/main/python/viddown_core.py
 | Duraklat / devam | HLS segment yolu ve düz dosyalarda çalışır; AES-128 şifreli akışta ffmpeg başa döner |
 | Uygulama kapanınca bekleyen kuyruk | Diskten geri yüklenir (duraklatılmış işler dahil) |
 | Arka plan takibi | 6 saatte bir; Android pil kısıtlaması olan cihazlarda gecikebilir |
-| Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez (Ayarlar'dan ffmpeg güncellenebilir) |
+| Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez |
+| ffmpeg'i uygulama içinden güncelleme | İndirme çalışır; **çalıştırma** Android 10+ W^X kısıtına takılabilir. Takılırsa gömülü ikili kullanılır ve Ayarlar bunu bildirir |
 | YouTube bot kontrolü | Çerez (`cookies.txt`) gerekir |
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
 
