@@ -256,7 +256,21 @@ object Yol {
 
     fun kur(c: Context) {
         cerez = File(c.filesDir, "cookies.txt").absolutePath
+        // APK icine gomulu YENI ffmpeg (yurutulebilir konum: nativeLibraryDir)
+        val gomulu7 = File(c.applicationInfo.nativeLibraryDir, "libffmpeg7.so")
         val gomulu = File(c.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+        if (gomulu7.isFile && gomulu7.length() > 1048576L) {
+            ffmpeg = gomulu7.absolutePath
+            ffmpegSurum = "gomulu 7.x"
+            ffmpegNot = ""
+            // eski indirilmis kopya varsa yer kaplamasin
+            try {
+                val eski = File(File(c.filesDir, "ffmpeg"), "ffmpeg")
+                if (eski.isFile && !calisiyorMu(eski)) eski.delete()
+            } catch (t: Throwable) { }
+            return
+        }
+
         val indirilen = File(File(c.filesDir, "ffmpeg"), "ffmpeg")
 
         if (indirilen.isFile && indirilen.length() > 1048576L) {
@@ -272,7 +286,9 @@ object Yol {
                 return
             }
             // Android 10+ yazilabilir veri klasorunden exec'i engelliyor.
-            ffmpegNot = "indirilen ffmpeg calistirilamadi (Android kisiti)"
+            // 48 MB'i bosa tutmayalim.
+            try { indirilen.delete() } catch (t: Throwable) { }
+            ffmpegNot = "indirilen ffmpeg bu cihazda calistirilamadi (Android kisiti) · silindi"
         } else {
             ffmpegNot = ""
             dogrulamaAnahtar = ""

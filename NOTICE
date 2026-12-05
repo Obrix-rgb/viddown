@@ -33,3 +33,11 @@ biçim dönüştürme. Uygulama ffmpeg'i ağ üzerinden **indirmez**; APK içind
 
 Uygulama hiçbir uzak API, analitik veya reklam servisi kullanmaz.
 Tüm işlemler cihazda yapılır.
+
+
+FFmpeg surumu
+--------------
+APK icinde gomulu ffmpeg ikilisi: johnvansickle.com statik arm64 yapisi
+(ffmpeg 7.x, GPLv3 --enable-gpl --enable-version3). Kaynak: https://ffmpeg.org
+Bu ikili, Android'in W^X kurali nedeniyle yalnizca uygulamanin native
+kutuphane klasorunden (libffmpeg7.so) calistirilir.
