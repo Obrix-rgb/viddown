@@ -774,12 +774,24 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
 
-        govde.addView(TextView(c).apply {
-            text = en.host + buAdet(hepsi.size)
+        val hostSatir = TextView(c).apply {
+            text = en.host + buAdet(hepsi.size) + "  ·  uzun bas: kopyala"
             textSize = 11.5f
             setTextColor(0xFF8FB39C.toInt())
-            setPadding(0, dp(4), 0, dp(14))
-        })
+            setPadding(0, dp(4), 0, dp(10))
+            isClickable = true
+            setOnLongClickListener { kopyala(en.url); true }
+        }
+        govde.addView(hostSatir)
+
+        // ---- indirmeden ONCE: sure / kalite / boyut ----
+        val bilgi = TextView(c).apply {
+            text = "Sorgulaniyor..."
+            textSize = 12f
+            setTextColor(0xFF8FB39C.toInt())
+            setPadding(0, 0, 0, dp(12))
+        }
+        govde.addView(bilgi)
 
         val indir = TextView(c).apply {
             text = "Indir"
@@ -794,6 +806,74 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         }
         govde.addView(indir)
 
+        val secenekKutu = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        govde.addView(secenekKutu)
+
+        val dlg = com.google.android.material.bottomsheet.BottomSheetDialog(c)
+        dlg.setContentView(govde)
+        dlgKapat = { try { dlg.dismiss() } catch (t: Throwable) { } }
+
+        // Bilgiyi arka planda al: akis cozulmeden once sure/kalite/boyut
+        val act = activity
+        val app = requireContext().applicationContext
+        Thread {
+            val r = try {
+                val b = JSONObject()
+                en.headers.forEach { (k, v) -> b.put(k, v) }
+                Profil.tamamla(b, en.url, sayfaUrl)
+                if (!b.has("Referer") && sayfaUrl.isNotBlank()) b.put("Referer", sayfaUrl)
+                cerezEkle(b, en.url, sayfaUrl)
+                Arayuz.py(app, "akis_bilgi", en.url, b.toString(),
+                    app.filesDir.absolutePath)
+            } catch (t: Throwable) {
+                JSONObject().put("hata", t.message ?: "hata")
+            }
+            act?.runOnUiThread {
+                if (!isAdded) return@runOnUiThread
+                if (r.has("hata")) {
+                    bilgi.text = "Bilgi alinamadi: " + r.optString("hata").take(90)
+                    return@runOnUiThread
+                }
+                bilgi.text = bilgiMetni(r)
+                val sec = r.optJSONArray("secenekler") ?: return@runOnUiThread
+                if (sec.length() <= 1) return@runOnUiThread
+                secenekKutu.addView(TextView(c).apply {
+                    text = "Kalite sec (dogrudan indir)"
+                    textSize = 10.5f
+                    setTextColor(0xFF8FB39C.toInt())
+                    setPadding(0, 0, 0, dp(4))
+                })
+                for (i in 0 until sec.length()) {
+                    val o = sec.optJSONObject(i) ?: continue
+                    val u = o.optString("url")
+                    if (u.isBlank()) continue
+                    val satir = TextView(c).apply {
+                        text = o.optString("etiket") + "  ·  " +
+                            (if (o.optInt("kbps") > 0)
+                                "%.1f Mbps".format(o.optInt("kbps") / 1000.0) else "-") +
+                            (if (o.optDouble("mb") > 0)
+                                "  ·  ~%.0f MB".format(o.optDouble("mb")) else "")
+                        textSize = 12.5f
+                        setTextColor(0xFFE4F2E9.toInt())
+                        background = cam(0xFF14211A.toInt(), 12, true)
+                        isClickable = true
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        setOnClickListener {
+                            dlgKapat()
+                            coz(Cap(u, en.headers, en.host, en.path, en.sayfa, en.kaynak))
+                        }
+                        setOnLongClickListener { kopyala(u); true }
+                    }
+                    secenekKutu.addView(satir, LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(5)
+                    })
+                }
+            }
+        }.start()
+
         if (hepsi.size > 1) {
             govde.addView(TextView(c).apply {
                 text = "Baska akis dene (" + (hepsi.size - 1) + ")"
@@ -801,7 +881,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 setTextColor(0xFF8FB39C.toInt())
                 gravity = android.view.Gravity.CENTER
                 isClickable = true
-                setPadding(0, dp(14), 0, dp(8))
+                setPadding(0, dp(12), 0, dp(8))
                 setOnClickListener { dlgKapat(); digerAkislar(hepsi) }
             })
         }
@@ -816,11 +896,49 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             setOnClickListener { dlgKapat(); hamPencere() }
         })
 
-        val dlg = com.google.android.material.bottomsheet.BottomSheetDialog(c)
-        dlg.setContentView(govde)
-        dlg.setOnDismissListener { }
-        dlgKapat = { try { dlg.dismiss() } catch (t: Throwable) { } }
         dlg.show()
+    }
+
+    /** "2:00:10 · 1080p · 8.0 Mbps · ~1.1 GB" */
+    private fun bilgiMetni(r: JSONObject): String {
+        val parca = ArrayList<String>()
+        if (r.optBoolean("canli")) parca.add("CANLI")
+        if (r.optBoolean("drm")) parca.add("DRM")
+        if (r.optBoolean("aes")) parca.add("AES-128")
+        val sure = r.optDouble("sure", 0.0)
+        if (sure > 0) parca.add(sureMetin(sure))
+        val sec = r.optJSONArray("secenekler")
+        if (sec != null && sec.length() > 0) {
+            val et = ArrayList<String>()
+            var enAz = -1.0
+            var enCok = -1.0
+            for (i in 0 until sec.length()) {
+                val o = sec.optJSONObject(i) ?: continue
+                val e = o.optString("etiket")
+                if (e.isNotBlank() && !et.contains(e)) et.add(e)
+                val mb = o.optDouble("mb", 0.0)
+                if (mb > 0) {
+                    if (enCok < 0 || mb > enCok) enCok = mb
+                    if (enAz < 0 || mb < enAz) enAz = mb
+                }
+            }
+            if (et.isNotEmpty()) parca.add(et.take(4).joinToString(" / "))
+            if (enCok > 0) {
+                parca.add(
+                    if (enAz == enCok) "~%.0f MB".format(enCok)
+                    else "~%.0f-%.0f MB".format(enAz, enCok)
+                )
+            }
+        } else if (r.optDouble("boyut_mb", 0.0) > 0) {
+            parca.add("~%.0f MB".format(r.optDouble("boyut_mb")))
+        }
+        return parca.joinToString("  ·  ")
+    }
+
+    private fun sureMetin(s: Double): String {
+        val t = s.toInt()
+        return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, (t % 3600) / 60, t % 60)
+        else "%d:%02d".format(t / 60, t % 60)
     }
 
     private var dlgKapat: () -> Unit = { }
@@ -829,14 +947,34 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         if (n > 1) "  ·  $n akis" else ""
 
     private fun digerAkislar(liste: List<Cap>) {
-        val etiketler = liste.map {
-            (if (it.masterMi) "[M] " else "") + it.ad.take(44)
-        }.toTypedArray()
-        AlertDialog.Builder(requireContext())
-            .setTitle("Akislar")
-            .setItems(etiketler) { _, i -> coz(liste[i]) }
+        val c = requireContext()
+        val etiketler = ArrayList<String>()
+        liste.forEach {
+            etiketler.add(
+                (if (it.masterMi) "[M] " else "") + it.ad.take(40) + "\n" + it.host
+            )
+        }
+        val dlg = AlertDialog.Builder(c)
+            .setTitle("Akislar · uzun bas: kopyala")
+            .setAdapter(
+                android.widget.ArrayAdapter(
+                    c, android.R.layout.simple_list_item_1, etiketler
+                )
+            ) { _, i -> coz(liste[i]) }
+            .setNeutralButton("Tumu kopyala") { _, _ ->
+                kopyala(liste.joinToString("\n") { it.url })
+            }
             .setNegativeButton("Kapat", null)
-            .show()
+            .create()
+        dlg.setOnShowListener {
+            try {
+                dlg.listView.setOnItemLongClickListener { _, _, i, _ ->
+                    kopyala(liste[i].url)
+                    true
+                }
+            } catch (t: Throwable) { }
+        }
+        dlg.show()
     }
 
     private fun dp(v: Int): Int =

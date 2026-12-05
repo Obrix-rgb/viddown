@@ -1236,6 +1236,105 @@ def ffmpeg_guncelle(hedef_klasor, adres=_FF_URL):
         return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:300])})
 
 
+
+def _boyut(url, h):
+    """Uzak dosyanin boyutu (bayt). HEAD, olmazsa Range ile."""
+    hh = dict(h)
+    try:
+        req = urllib.request.Request(url, headers=hh, method="HEAD")
+        with urllib.request.urlopen(req, timeout=20) as r:
+            n = r.headers.get("Content-Length")
+            if n:
+                return int(n)
+    except Exception:
+        pass
+    try:
+        hh2 = dict(h)
+        hh2["Range"] = "bytes=0-0"
+        req = urllib.request.Request(url, headers=hh2)
+        with urllib.request.urlopen(req, timeout=20) as r:
+            cr = r.headers.get("Content-Range") or ""
+            # "bytes 0-0/123456"
+            if "/" in cr:
+                return int(cr.rsplit("/", 1)[1])
+    except Exception:
+        pass
+    return 0
+
+
+def akis_bilgi(url, hj="", workdir="", limit=10):
+    """Akisi INDIRMEDEN once: sure, kaliteler ve tahmini boyut.
+
+    Ekranin "Indir"e basmadan once "ne kadar uzun / hangi kalite / kac MB"
+    gostermesini saglar. En fazla 3 istek yapar (master + bir varyant + HEAD).
+    """
+    h = _hdr(hj)
+    try:
+        raw, final = _get(url, h, limit=4000000, timeout=30)
+    except Exception as e:
+        return _j({"hata": "ulasilamadi: %s" % str(e)[:160]})
+    if _mp4_mu(raw):
+        n = _boyut(url, h)
+        return _j({"tur": "dosya", "sure": None, "canli": False,
+                   "drm": False, "aes": False, "boyut_mb":
+                   (round(n / 1048576.0, 1) if n else 0),
+                   "secenekler": [{"etiket": "Tek dosya", "kalite": 0,
+                                   "kbps": 0, "mb": (round(n / 1048576.0, 1) if n else 0),
+                                   "url": final}]})
+    metin = raw.decode("utf-8", "ignore")
+    if "#EXTM3U" not in metin.upper():
+        return _j({"hata": "manifest degil"})
+    try:
+        d = parse_m3u8(metin, final)
+    except Exception as e:
+        return _j({"hata": "cozulemedi: %s" % str(e)[:160]})
+
+    sonuc = {"tur": "hls", "canli": bool(d["live"]), "aes": bool(d["aes"]),
+             "drm": bool(d["drm"]), "sure": 0.0, "secenekler": []}
+
+    if d["master"] and d["variants"]:
+        vs = sorted(d["variants"], key=lambda x: -(x["h"] or 0))[:limit]
+        # sure: en yuksek kaliteli varyantin medya listesinden
+        sure = 0.0
+        try:
+            r2, f2 = _get(vs[0]["url"], h, limit=6000000, timeout=30)
+            d2 = parse_m3u8(r2.decode("utf-8", "ignore"), f2)
+            sure = d2["duration"]
+        except Exception:
+            pass
+        sonuc["sure"] = round(sure, 1)
+        for v in vs:
+            bw = v["bw"] or 0
+            mb = (bw / 8.0 * sure / 1048576.0) if (bw and sure) else 0
+            sonuc["secenekler"].append({
+                "etiket": ("%dp" % v["h"]) if v["h"] else "?",
+                "kalite": v["h"] or 0,
+                "kbps": int(bw / 1000),
+                "mb": round(mb, 1) if mb else 0,
+                "url": v["url"]})
+        if not sonuc["secenekler"]:
+            return _j({"hata": "varyant yok"})
+        return _j(sonuc)
+
+    # tek kalite: segment boyutundan tahmin
+    segs = d["segments"]
+    sure = d["duration"]
+    toplam_mb = 0
+    if segs and sure:
+        try:
+            n = _boyut(segs[0], h)
+            if n:
+                toplam_mb = round(n * len(segs) / 1048576.0, 1)
+        except Exception:
+            pass
+    sonuc["sure"] = round(sure, 1)
+    sonuc["secenekler"] = [{
+        "etiket": "Tek kalite", "kalite": 0, "kbps": 0,
+        "mb": toplam_mb, "url": final,
+        "parca": len(segs)}]
+    return _j(sonuc)
+
+
 def hiz_destek(ffmpeg_bin=""):
     """Hiz siniri bu cihazda hangi yolda uygulanabilir?"""
     try:

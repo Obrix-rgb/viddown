@@ -23,6 +23,22 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: ffmpeg 7 gom
+        run: |
+          # Gomulu ffmpeg 3.3.2 yerine 7.x: TLS 1.3, opus/vp9 -> mp4 kopyalama,
+          # yeni HLS ozellikleri. W^X nedeniyle yalnizca nativeLibraryDir'den
+          # calistirilabilir; bu yuzden APK icine libffmpeg7.so olarak giriyor.
+          set -e
+          curl -sSL -o /tmp/ff.tar.xz https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-arm64-static.tar.xz
+          tar -xf /tmp/ff.tar.xz -C /tmp
+          D=$(ls -d /tmp/ffmpeg-*-arm64-static | head -1)
+          test -x "$D/ffmpeg"
+          cp "$D/ffmpeg" app/src/main/jniLibs/arm64-v8a/libffmpeg7.so
+          chmod 755 app/src/main/jniLibs/arm64-v8a/libffmpeg7.so
+          # Yeni ikili hazirsa eski 3.3.2'yi APK'dan cikar (yer tasarrufu)
+          rm -f app/src/main/jniLibs/arm64-v8a/libffmpeg.so
+          ls -lh app/src/main/jniLibs/arm64-v8a/
+
       - name: Derle
         id: derle
         continue-on-error: true

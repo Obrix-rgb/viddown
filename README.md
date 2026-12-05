@@ -13,6 +13,8 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Yerleşik tarayıcı** — videoyu oynatırken HLS/DASH akışını yakalar; tanınmayan siteler için tek yol
 - **Akış yakalama** — `shouldInterceptRequest` ile ağ trafiği izlenir; JSON içine gizlenmiş manifestler de bulunur
 - **Yakalama anında manifest önbelleği** — kısa ömürlü token'lar süresi dolmadan çözülür
+- **İndirmeden önce bilgi** — akış listesinde süre, kaliteler (Mbps) ve tahmini MB; kaliteyi oradan seçip doğrudan indir
+- **Bağlantı kopyalama** — akış listesinde satıra uzun bas (ya da "Tümü kopyala")
 - **Biçim seçimi** — MP4 (her yerde oynar) · MKV (en uyumlu) · M4A (sadece ses)
 - **Kalite seçimi** — alt sayfa (bottom sheet), boyut tahmini ve ses dili ile
 - **Kuyruk + bildirim** — foreground service, ilerleme yüzdesi, hız, kalan süre
@@ -45,7 +47,7 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Tek dokunuşla indir** — kalite penceresini atlar, site hafızasındaki kaliteyle kuyruğa ekler
 - **Toplu kuyrukta durdur** — sezon kuyruğu başladıktan sonra da durdurulabilir
 - **Otomatik yedek** — haftada bir geçmiş `Downloads/Viddown/Yedek/` içine JSON olarak yazılır
-- **ffmpeg güncelleme** — uygulama içinden 6.x/7.x statik ikili indirilebilir. Android 10+ yazılabilir klasörden program çalıştırmayı engellediği için ikili çalışmazsa uygulama gömülü ffmpeg'e döner ve bunu açıkça söyler
+- **ffmpeg 7.x gömülü** — APK içinde `libffmpeg7.so` olarak gelir (TLS 1.3, opus/vp9 → mp4 kopyalama, yeni HLS). Android 10+ yazılabilir klasörden program çalıştırmayı engellediği için güncelleme, ikiliyi APK'ya gömer
 - **Çerez desteği** — YouTube "bot değilsiniz" hatası için Netscape formatı `cookies.txt`
 - **Tanı aracı** — yakalanan adresler + çökme kaydı, tek düğmeyle paylaşılabilir
 - **Karanlık tema**, Material 3, tek elle kullanım
@@ -122,6 +124,7 @@ app/src/main/java/dev/viddown/
   VdApp.kt               Chaquopy başlatma + çökme kaydı
 app/src/main/python/viddown_core.py
   hls_info / hls_metin / hls_metin çözümleme
+  akis_bilgi (süre / kalite / tahmini boyut, indirmeden önce)
   ytdlp_info / download (yt-dlp + ffmpeg)
   sayfa_tara (HTML + iframe tarama)
 ```
@@ -138,7 +141,7 @@ app/src/main/python/viddown_core.py
 | Uygulama kapanınca bekleyen kuyruk | Diskten geri yüklenir (duraklatılmış işler dahil) |
 | Arka plan takibi | 6 saatte bir; Android pil kısıtlaması olan cihazlarda gecikebilir |
 | Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez |
-| ffmpeg'i uygulama içinden güncelleme | İndirme çalışır; **çalıştırma** Android 10+ W^X kısıtına takılabilir. Takılırsa gömülü ikili kullanılır ve Ayarlar bunu bildirir |
+| ffmpeg | APK'da 7.x gömülü. Ayarlar'daki "ffmpeg güncelle" yalnızca yazılabilir klasöre indirir; Android 10+ buradan çalıştırmayı (W^X) engellediği için ikili denenir, çalışmazsa **silinir** ve gömülü sürüm kullanılır |
 | YouTube bot kontrolü | Çerez (`cookies.txt`) gerekir |
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
 
