@@ -206,6 +206,10 @@ object Medya {
                 if (x.dosya.isNotBlank() && !x.dosya.startsWith("content://")) {
                     korunacak.add(File(x.dosya).absolutePath)
                 }
+                // oynatici altyaziyi yerel dosyadan okur: silinmesin
+                if (x.altyazi.isNotBlank() && !x.altyazi.startsWith("content://")) {
+                    korunacak.add(File(x.altyazi).absolutePath)
+                }
             }
         } catch (t: Throwable) { }
 
@@ -331,6 +335,8 @@ object Medya {
         "m4a", "aac" -> "audio/mp4"
         "mp3" -> "audio/mpeg"
         "opus", "ogg" -> "audio/ogg"
+        "srt" -> "application/x-subrip"
+        "vtt" -> "text/vtt"
         else -> "application/octet-stream"
     }
 }
