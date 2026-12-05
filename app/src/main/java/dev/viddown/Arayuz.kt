@@ -174,14 +174,17 @@ object Arayuz {
         else -> "${sn / 3600} sa ${(sn % 3600) / 60} dk"
     }
 
-    fun dosyaAc(c: Context, yol: String) {
+    fun dosyaAc(c: Context, yol: String, altyazi: String = "") {
         if (yol.isBlank()) { tost(c, "Dosya yok"); return }
         try {
             val uri = if (yol.startsWith("content://")) Uri.parse(yol)
             else FileProvider.getUriForFile(c, c.packageName + ".fd", File(yol))
             val tip = Medya.mime(yol)
-            if (tip.startsWith("video/") && c is android.app.Activity) {
-                PlayerActivity.ac(c, yol)
+            if ((tip.startsWith("video/") || tip.startsWith("audio/")) &&
+                c is android.app.Activity
+            ) {
+                // uygulama ici oynatici: altyazi ve hiz destegi var
+                PlayerActivity.ac(c, yol, altyazi)
                 return
             }
             c.startActivity(Intent(Intent.ACTION_VIEW).apply {
@@ -567,6 +570,7 @@ object Arayuz {
                     put("site", siteAdi)
                     put("bas", saniye(kesitBas.text.toString()))
                     put("son", saniye(kesitSon.text.toString()))
+                    put("altyazi_dosya", if (Tercih.altyaziDosya) 1 else 0)
                 }
                 // #C: bu site icin secimi hatirla (sonraki bolum ayni gelir)
                 run {
@@ -623,6 +627,7 @@ object Arayuz {
             put("son", 0.0)
             // yt-dlp sayfayi cozmezse sayfadaki akisi ara (dizi siteleri)
             put("sayfa_tara", 1)
+            put("altyazi_dosya", if (Tercih.altyaziDosya) 1 else 0)
         }
     }
 
@@ -741,6 +746,33 @@ object Arayuz {
             }
         }.start()
     }
+
+    /**
+     * #3: Tek dokunusla indir — kalite penceresini atlar, sitenin son
+     * kalitesini (yoksa genel varsayilani) kullanarak kuyruga ekler.
+     */
+    fun tekDokunusKuyruk(f: Fragment, link: String, info: JSONObject) {
+        val c = f.requireContext()
+        try {
+            val baslik = info.optString("baslik").ifBlank {
+                link.substringAfter("//").take(50)
+            }
+            val site = Istek.site.ifBlank { analysisHost(link) }
+            val yuk = Tercih.kalite(link)
+            val sec = info.optJSONArray("secenekler")
+            val etiket = if (sec != null && sec.length() > 0) {
+                sec.optJSONObject(0)?.optString("etiket") ?: ""
+            } else ""
+            DownloadService.ekle(c.applicationContext, otoJob(link, baslik, site, "", yuk, etiket))
+            tost(c, "Kuyruga eklendi (tek dokunus)")
+        } catch (t: Throwable) {
+            tost(c, "Eklenemedi: " + (t.message ?: ""))
+        }
+    }
+
+    private fun analysisHost(u: String): String = try {
+        (android.net.Uri.parse(u).host ?: "").lowercase()
+    } catch (t: Throwable) { "" }
 
     /** #A: analiz playlist ciktiysa "hepsi / sadece bu" sorar. */
     fun listeSor(

@@ -525,6 +525,66 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         v.findViewById<View>(R.id.yedekle).setOnClickListener { yedekle(ctx) }
         v.findViewById<View>(R.id.ytGuncelle).setOnClickListener { ytGuncelle(ctx) }
 
+        // ---- ffmpeg guncelleme ----
+        val ffDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.ffmpegGuncelle)
+        val ffBilgi = v.findViewById<TextView>(R.id.ffmpegBilgi)
+        fun ffYenile() {
+            val gomulu = if (Yol.ffmpegSurum == "guncel") "guncellenmis" else "gomulu (3.3.2)"
+            ffBilgi.text = "ffmpeg: " + gomulu + " · " +
+                (if (Yol.ffmpeg.isBlank()) "yok" else "hazir")
+        }
+        ffYenile()
+        ffDugme.setOnClickListener {
+            val pd = Arayuz.yukleniyor(ctx, "ffmpeg indiriliyor (~30 MB)...")
+            val hedef = File(ctx.filesDir, "ffmpeg").apply { mkdirs() }
+            Thread {
+                val r = try {
+                    Arayuz.py(ctx, "ffmpeg_guncelle", hedef.absolutePath)
+                } catch (t: Throwable) {
+                    org.json.JSONObject().put("hata", t.message ?: "")
+                }
+                activity?.runOnUiThread {
+                    try { pd.dismiss() } catch (t: Throwable) { }
+                    if (!isAdded) return@runOnUiThread
+                    if (r.has("hata")) {
+                        Arayuz.hata(ctx, "ffmpeg guncellenemedi", r.optString("hata"))
+                    } else {
+                        Yol.kur(ctx)
+                        ffYenile()
+                        Kayit.ekle(ctx, "guncelleme", "ffmpeg " + r.optString("surum").take(60))
+                        Arayuz.hata(
+                            ctx, "ffmpeg guncellendi",
+                            "Surum: " + r.optString("surum") +
+                                "\nBoyut: " + r.optDouble("boyut") + " MB" +
+                                "\n-bandwidth destegi: " +
+                                (if (r.optBoolean("bandwidth")) "VAR (hiz siniri HLS'te de calisir)"
+                                else "yok") +
+                                "\n\nYeni ikili bir sonraki indirmede kullanilir."
+                        )
+                    }
+                }
+            }.start()
+        }
+
+        // ---- davranis anahtarlari ----
+        v.findViewById<MaterialSwitch>(R.id.tekDokunus).apply {
+            isChecked = Tercih.tekDokunus
+            setOnCheckedChangeListener { _, a -> Tercih.tekDokunusKaydet(a) }
+        }
+        v.findViewById<MaterialSwitch>(R.id.altyaziDosya).apply {
+            isChecked = Tercih.altyaziDosya
+            setOnCheckedChangeListener { _, a -> Tercih.altyaziKaydet(a) }
+        }
+        v.findViewById<MaterialSwitch>(R.id.arkaTakip).apply {
+            isChecked = Tercih.arkaPlanTakip
+            setOnCheckedChangeListener { _, a ->
+                Tercih.arkaTakipKaydet(a)
+                if (a) TakipIsi.kur(ctx) else TakipIsi.durdur(ctx)
+                Arayuz.tost(ctx, if (a) "Arka plan takibi acik" else "Arka plan takibi kapali")
+            }
+        }
+
         v.findViewById<TextView>(R.id.olaylar).text =
             Kayit.oku(ctx, 50).ifBlank { "Henuz olay yok." }
 

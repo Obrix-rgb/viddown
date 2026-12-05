@@ -37,6 +37,15 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Tek kopya** — dosya yalnızca `Downloads/Viddown` (veya seçtiğin klasörde) tutulur; uygulama içinde kopya bırakılmaz
 - **Tarayıcı geçmişi** — gezilen sayfalar diske yazılır; Geçmiş sekmesinde "Tarayıcı" bölümünde listelenir, adres çubuğuna uzun basınca son sayfalar çıkar
 - **Oturum hatırlama** — uygulama son açık sekmede ve tarayıcıdaki sekmelerle açılır
+- **Arka plan takibi** — WorkManager 6 saatte bir takip listesini kontrol eder; uygulama kapalıyken de yeni bölüm bulunur
+- **Gerçek duraklat / devam** — HLS'te inmiş parçalar saklanır, devam ederken baştan indirilmez; düz dosyalarda HTTP Range kullanılır
+- **Altyazı** — istenirse videoya gömülür, ayrıca yanına `.srt` yazılır; oynatıcı bu dosyayı gösterir (CC düğmesi)
+- **Arka planda ses** — M4A/MP3 dosyaları ekran kapalıyken bildirimden yönetilerek çalar
+- **Dizilere göre gruplama** — Geçmiş → Diziler: aynı dizinin bölümleri tek başlık altında katlanır
+- **Tek dokunuşla indir** — kalite penceresini atlar, site hafızasındaki kaliteyle kuyruğa ekler
+- **Toplu kuyrukta durdur** — sezon kuyruğu başladıktan sonra da durdurulabilir
+- **Otomatik yedek** — haftada bir geçmiş `Downloads/Viddown/Yedek/` içine JSON olarak yazılır
+- **ffmpeg güncelleme** — uygulama içinden 6.x/7.x statik ikili indirilebilir (`-bandwidth` desteği gelir)
 - **Çerez desteği** — YouTube "bot değilsiniz" hatası için Netscape formatı `cookies.txt`
 - **Tanı aracı** — yakalanan adresler + çökme kaydı, tek düğmeyle paylaşılabilir
 - **Karanlık tema**, Material 3, tek elle kullanım
@@ -58,6 +67,8 @@ En son APK: [Releases](https://github.com/Obrix-rgb/viddown/releases/latest)
 | `ACCESS_NETWORK_STATE` | Ağ durumu kontrolü |
 | `POST_NOTIFICATIONS` | İndirme bildirimi (Android 13+) |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | Uygulama arka plandayken indirmenin sürmesi |
+| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Arka planda ses çalma |
+| `VIBRATE` | İndirme bitince kısa titreşim (kapatılabilir) |
 | `WRITE_EXTERNAL_STORAGE` (yalnız ≤ Android 9) | Eski sürümlerde Downloads klasörüne yazma |
 
 Depolama izni Android 10+ için **istenmez**; dosyalar MediaStore ile yazılır.
@@ -65,8 +76,12 @@ Uygulama hiçbir veriyi sunucuya göndermez, hesap açmaz, analitik/reklam SDK's
 
 ## İndirilenler nerede
 
-- `Downloads/Viddown/` — herkese açık, galeriden erişilebilir
-- `/Android/data/dev.viddown/files/Download/` — çalışma kopyası
+- `Downloads/Viddown/` — herkese açık, galeriden erişilebilir (**tek kopya**)
+- `Downloads/Viddown/Yedek/` — haftalık geçmiş yedeği (JSON)
+- `/Android/data/dev.viddown/files/Download/` — yalnızca indirme sırasında kullanılan geçici alan
+
+İndirme biter, `Downloads/Viddown`'a kopyalanır, boyutu doğrulanır ve **uygulama içindeki kopya silinir**.
+Ayarlar → "Uygulama içi kopyalar" ile artık kalanlar elle de temizlenebilir.
 
 ## Derleme
 
@@ -89,7 +104,16 @@ app/src/main/java/dev/viddown/
   GecmisFragment.kt      tamamlananlar
   TarayiciFragment.kt    WebView + ağ yakalama + içerik denetimi
   AyarlarFragment.kt     çerez, klasör, tanı
-  DownloadService.kt     foreground servis, sıralı kuyruk, bildirim
+  DownloadService.kt     foreground servis, paralel kuyruk, bildirim
+  Takip.kt               dizi takibi (yeni bölüm -> kuyruk)
+  TakipIsi.kt            WorkManager: 6 saatte bir arka plan kontrolü
+  Profil.kt              site profilleri + site başına kalite hafızası
+  Temizlik.kt            depolama kuralları (dizi başına N bölüm, boş alan eşiği)
+  TarayiciGecmisi.kt     gezinme geçmişi (diske yazılır)
+  Oturum.kt              son sekme + tarayıcı sekmeleri
+  SesServisi.kt          arka planda ses çalma
+  Altyazi.kt             SRT/VTT çözücü
+  PlayerActivity.kt      yerel oynatıcı (hız, atlama, altyazı)
   Sniffer.kt             yakalama, sınıflandırma, gövde tarama
   Arayuz.kt              diyaloglar, kalite/biçim seçimi, Python köprüsü
   Medya.kt               MediaStore yazma/silme
@@ -110,10 +134,25 @@ app/src/main/python/viddown_core.py
 | Widevine/PlayReady şifreli HLS | İndirilemez |
 | Bazı sitelerin MSE + WASM oynatıcıları | Yakalanamaz; manifest JSON içinde saklanıyorsa kısmen çalışır |
 | Canlı yayınlar | Deneysel |
-| Duraklat / devam | Henüz yok |
-| Uygulama kapanınca bekleyen kuyruk | Kaybolur |
+| Duraklat / devam | HLS segment yolu ve düz dosyalarda çalışır; AES-128 şifreli akışta ffmpeg başa döner |
+| Uygulama kapanınca bekleyen kuyruk | Diskten geri yüklenir (duraklatılmış işler dahil) |
+| Arka plan takibi | 6 saatte bir; Android pil kısıtlaması olan cihazlarda gecikebilir |
+| Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez (Ayarlar'dan ffmpeg güncellenebilir) |
 | YouTube bot kontrolü | Çerez (`cookies.txt`) gerekir |
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
+
+## Sürüm notları
+
+**6.5**
+- Arka plan takibi (WorkManager, 6 saatte bir) — uygulama kapalıyken de yeni bölüm bulunur
+- Gerçek duraklat/devam: HLS'te inmiş parçalar saklanır, düz dosyalarda HTTP Range
+- Altyazı: videoya gömme + ayrı `.srt`; oynatıcıda CC düğmesi
+- Arka planda ses çalma (bildirimden duraklat/devam/kapat)
+- Geçmiş → Diziler: bölümler dizi başlığı altında katlanır
+- Tek dokunuşla indir, toplu kuyrukta durdur
+- Haftalık otomatik yedek (`Downloads/Viddown/Yedek`)
+- Uygulama içinden ffmpeg güncelleme (6.x statik ikili, `-bandwidth` desteği)
+- Paralel indirme düzeltmesi (6.4.1): bloklamayan dağıtıcı, varsayılan 3 eşzamanlı
 
 ## Yasal uyarı
 

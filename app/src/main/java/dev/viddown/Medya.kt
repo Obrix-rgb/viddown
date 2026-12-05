@@ -61,6 +61,52 @@ object Medya {
         } catch (t: Throwable) { "" }
     }
 
+    /**
+     * Kucuk bir metin dosyasini Downloads/Viddown/Yedek icine yazar.
+     * @return content:// adresi veya bos
+     */
+    fun metinYaz(c: Context, ad: String, metin: String, altKlasor: String = "Yedek"): String {
+        return try {
+            if (Build.VERSION.SDK_INT < 29) return ""
+            val v = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, ad)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/Viddown/" + altKlasor
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)
+                ?: return ""
+            c.contentResolver.openOutputStream(uri)?.use {
+                it.write(metin.toByteArray(Charsets.UTF_8))
+            }
+            val son = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            c.contentResolver.update(uri, son, null, null)
+            uri.toString()
+        } catch (t: Throwable) { "" }
+    }
+
+    /** Video ile ayni adi tasiyan .srt dosyasini bulur. */
+    fun altyaziBul(c: Context, videoYolu: String, kayitli: String = ""): String {
+        if (kayitli.isNotBlank()) {
+            if (!kayitli.startsWith("content://") && File(kayitli).isFile) return kayitli
+            if (kayitli.startsWith("content://")) return kayitli
+        }
+        if (videoYolu.startsWith("content://")) return ""
+        return try {
+            val v = File(videoYolu)
+            val taban = v.nameWithoutExtension
+            val d = v.parentFile ?: return ""
+            val adaylar = d.listFiles()?.filter {
+                it.isFile && it.name.startsWith(taban) &&
+                    it.name.lowercase().endsWith(".srt")
+            } ?: emptyList()
+            adaylar.minByOrNull { it.name.length }?.absolutePath ?: ""
+        } catch (t: Throwable) { "" }
+    }
+
     /** Gorunen dosya adi: content:// ise DISPLAY_NAME, degilse yolun son parcasi. */
     fun gorunenAd(c: Context, yol: String): String {
         if (yol.isBlank()) return ""

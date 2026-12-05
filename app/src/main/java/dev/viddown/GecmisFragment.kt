@@ -21,14 +21,16 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
     private lateinit var ara: EditText
     private lateinit var sekIndirmeler: TextView
     private lateinit var sekTarayici: TextView
+    private lateinit var sekDiziler: TextView
+    private lateinit var diziAdapter: DiziAdapter
     private lateinit var temizle: TextView
 
     private var hepsi: List<Is> = emptyList()
     private var sayfalar: List<TarayiciGecmisi.Kayit> = emptyList()
     private var sorgu = ""
 
-    /** false = indirme gecmisi, true = tarayici gecmisi */
-    private var tarayiciMod = false
+    /** 0 = indirmeler, 1 = tarayici, 2 = diziler */
+    private var mod = 0
 
     override fun onViewCreated(v: View, s: Bundle?) {
         liste = v.findViewById(R.id.liste)
@@ -37,23 +39,41 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
         ara = v.findViewById(R.id.ara)
         sekIndirmeler = v.findViewById(R.id.sekIndirmeler)
         sekTarayici = v.findViewById(R.id.sekTarayici)
+        sekDiziler = v.findViewById(R.id.sekDiziler)
         temizle = v.findViewById(R.id.temizle)
 
         adapter = IndirmeAdapter(
             { x ->
-                if (x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
+                if (x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya, x.altyazi)
                 else Arayuz.hata(requireContext(), "Hata", x.hata)
             },
             { x -> silSor(x) },
             { x -> silOnay(x) }
         )
         sayfaAdapter = SayfaAdapter({ k -> sayfaAc(k) }, { k -> sayfaSor(k) })
+        diziAdapter = DiziAdapter(
+            { x -> Arayuz.dosyaAc(requireContext(), x.dosya, x.altyazi) },
+            { x -> silSor(x) },
+            { ad ->
+                AlertDialog.Builder(requireContext())
+                    .setTitle(ad)
+                    .setItems(arrayOf("Bu dizinin bolumlerini listeden kaldir")) { _, _ ->
+                        Depo.oku(requireContext())
+                            .filter { Temizlik.diziAdi(it.ad) == Temizlik.diziAdi(ad) }
+                            .forEach { Depo.sil(requireContext(), it.id) }
+                        onResume()
+                    }
+                    .setNegativeButton("Kapat", null)
+                    .show()
+            }
+        )
 
         liste.layoutManager = duzen()
         liste.adapter = adapter
 
-        sekIndirmeler.setOnClickListener { modSec(false) }
-        sekTarayici.setOnClickListener { modSec(true) }
+        sekIndirmeler.setOnClickListener { modSec(0) }
+        sekTarayici.setOnClickListener { modSec(1) }
+        sekDiziler.setOnClickListener { modSec(2) }
         temizle.setOnClickListener { tarayiciTemizleSor() }
 
         ara.addTextChangedListener(object : android.text.TextWatcher {
@@ -96,9 +116,9 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
 
     // ------------------------------------------------ bolum secimi
 
-    private fun modSec(tarayici: Boolean) {
-        if (tarayiciMod == tarayici) return
-        tarayiciMod = tarayici
+    private fun modSec(yeni: Int) {
+        if (mod == yeni) return
+        mod = yeni
         modCiz()
         ciz()
     }
@@ -107,21 +127,33 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
         val sec = 0xFF6FD58C.toInt()
         val dim = 0xFF8FB39C.toInt()
         sayilariYenile()
-        sekIndirmeler.setTextColor(if (tarayiciMod) dim else sec)
-        sekTarayici.setTextColor(if (tarayiciMod) sec else dim)
+        sekIndirmeler.setTextColor(if (mod == 0) sec else dim)
+        sekTarayici.setTextColor(if (mod == 1) sec else dim)
+        sekDiziler.setTextColor(if (mod == 2) sec else dim)
         sekIndirmeler.setBackgroundResource(
-            if (tarayiciMod) R.drawable.sek_bos else R.drawable.sek_secili
+            if (mod == 0) R.drawable.sek_secili else R.drawable.sek_bos
         )
         sekTarayici.setBackgroundResource(
-            if (tarayiciMod) R.drawable.sek_secili else R.drawable.sek_bos
+            if (mod == 1) R.drawable.sek_secili else R.drawable.sek_bos
         )
-        temizle.visibility = if (tarayiciMod) View.VISIBLE else View.GONE
-        liste.adapter = if (tarayiciMod) sayfaAdapter else adapter
-        ara.hint = if (tarayiciMod) "Tarayici gecmisinde ara" else "Gecmiste ara"
-        bos.text = if (tarayiciMod) {
-            "Tarayici gecmisi bos.\nGezindigin sayfalar burada birikir."
-        } else {
-            "Geçmiş boş.\nTamamlanan indirmeler burada birikir."
+        sekDiziler.setBackgroundResource(
+            if (mod == 2) R.drawable.sek_secili else R.drawable.sek_bos
+        )
+        temizle.visibility = if (mod == 1) View.VISIBLE else View.GONE
+        liste.adapter = when (mod) {
+            1 -> sayfaAdapter
+            2 -> diziAdapter
+            else -> adapter
+        }
+        ara.hint = when (mod) {
+            1 -> "Tarayici gecmisinde ara"
+            2 -> "Dizi adinda ara"
+            else -> "Gecmiste ara"
+        }
+        bos.text = when (mod) {
+            1 -> "Tarayici gecmisi bos.\nGezindigin sayfalar burada birikir."
+            2 -> "Gruplanacak bolum yok.\nAyni dizinin birden fazla bolumu olunca burada toplanir."
+            else -> "Geçmiş boş.\nTamamlanan indirmeler burada birikir."
         }
     }
 
@@ -129,6 +161,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
         if (!this::sekIndirmeler.isInitialized) return
         sekIndirmeler.text = "Indirmeler (" + hepsi.size + ")"
         sekTarayici.text = "Tarayici (" + sayfalar.size + ")"
+        sekDiziler.text = "Diziler"
     }
 
     private fun istatistikMetni(l: List<Is>): String {
@@ -152,7 +185,20 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
     private fun ciz() {
         if (!isAdded || !this::adapter.isInitialized) return
         sayilariYenile()
-        if (tarayiciMod) {
+        if (mod == 2) {
+            val t = if (sorgu.isBlank()) hepsi else hepsi.filter {
+                it.ad.contains(sorgu, true) || it.site.contains(sorgu, true)
+            }
+            val onceki = if (::diziAdapter.isInitialized) diziAdapter.durum() else emptyMap()
+            diziAdapter.guncelle(t, onceki)
+            if (::sekDiziler.isInitialized) {
+                sekDiziler.text = "Diziler (" + diziAdapter.grupSayisi() + ")"
+            }
+            istatistik.text = istatistikMetni(hepsi)
+            bos.visibility = if (diziAdapter.grupSayisi() == 0) View.VISIBLE else View.GONE
+            return
+        }
+        if (mod == 1) {
             val t = if (sorgu.isBlank()) sayfalar else sayfalar.filter {
                 it.url.contains(sorgu, true) || it.baslik.contains(sorgu, true)
             }
@@ -266,7 +312,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
                         onResume()
                     }
                     1 -> {
-                        if (x.hata.isBlank()) Arayuz.dosyaAc(c, x.dosya)
+                        if (x.hata.isBlank()) Arayuz.dosyaAc(c, x.dosya, x.altyazi)
                         else Arayuz.hata(c, "Hata", x.hata)
                     }
                     else -> {

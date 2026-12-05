@@ -43,6 +43,7 @@ class Is(
     @Volatile var deneme: Int = 0
     @Volatile var isJson: String = ""          // kuyruk kaliciligi icin ham is
     @Volatile var site: String = ""
+    @Volatile var altyazi: String = ""
 
     val yuzuyor: Boolean get() = durum == Durum.CALISIYOR
     val hatali: Boolean get() = durum == Durum.HATA || hata.isNotBlank()
@@ -53,7 +54,7 @@ class Is(
         put("mb", mb); put("toplam", toplam); put("asama", asama)
         put("hata", hata); put("dosya", dosya); put("bitti", bitti)
         put("durum", durum); put("mod", mod); put("yildiz", yildiz)
-        put("deneme", deneme); put("site", site)
+        put("deneme", deneme); put("site", site); put("altyazi", altyazi)
         if (isJson.isNotBlank()) put("is", isJson)
     }
 
@@ -73,6 +74,7 @@ class Is(
         yildiz = this@Is.yildiz
         deneme = this@Is.deneme
         site = this@Is.site
+        altyazi = this@Is.altyazi
     }
 
     companion object {
@@ -96,6 +98,7 @@ class Is(
             yildiz = o.optBoolean("yildiz")
             deneme = o.optInt("deneme", 0)
             site = o.optString("site")
+            altyazi = o.optString("altyazi")
             isJson = o.optString("is")
         }
     }
@@ -244,11 +247,20 @@ object Istek {
 object Yol {
     @Volatile var cerez: String = ""
     @Volatile var ffmpeg: String = ""
+    @Volatile var ffmpegSurum: String = "gomulu"
 
     fun kur(c: Context) {
         cerez = File(c.filesDir, "cookies.txt").absolutePath
-        val ff = File(c.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-        ffmpeg = if (ff.isFile) ff.absolutePath else ""
+        // 1) uygulama icinden guncellenmis ffmpeg (6.x/7.x statik ikili)
+        val yeni = File(File(c.filesDir, "ffmpeg"), "ffmpeg")
+        // 2) APK icindeki gomulu ikili
+        val gomulu = File(c.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+        ffmpeg = when {
+            yeni.isFile && yeni.length() > 1048576 -> yeni.absolutePath
+            gomulu.isFile -> gomulu.absolutePath
+            else -> ""
+        }
+        ffmpegSurum = if (yeni.isFile && yeni.length() > 1048576) "guncel" else "gomulu"
     }
 }
 

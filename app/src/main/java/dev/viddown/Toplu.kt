@@ -13,8 +13,14 @@ object Toplu {
     interface Dinleyici { fun durum(mesaj: String, oran: Int) }
 
     @Volatile private var calisiyor = false
+    @Volatile private var durduruldu = false
 
     fun calisiyorMu(): Boolean = calisiyor
+
+    /** Toplu cozumlemeyi durdurur. Eklenmis isler kuyrukta kalir. */
+    fun durdur() {
+        durduruldu = true
+    }
 
     /**
      * @param baglantilar bolum URL listesi
@@ -30,12 +36,14 @@ object Toplu {
     ) {
         if (calisiyor) { dinle?.durum("Zaten calisiyor", 0); return }
         calisiyor = true
+        durduruldu = false
         val uyg = c.applicationContext
         Thread {
             var eklenen = 0
             var hatali = 0
             val toplam = baglantilar.size
-            baglantilar.forEachIndexed { i, link ->
+            for ((i, link) in baglantilar.withIndex()) {
+                if (durduruldu) break
                 dinle?.durum("Cozuluyor " + (i + 1) + "/" + toplam, (i * 100) / toplam)
                 try {
                     val r = Arayuz.py(uyg, "ytdlp_info", link, "{}",
@@ -86,12 +94,15 @@ object Toplu {
                 } catch (t: Throwable) {
                     hatali++
                 }
-                Thread.sleep(1200)
+                try { Thread.sleep(1200) } catch (t: Throwable) { }
             }
+            val d2 = durduruldu
             calisiyor = false
-            Kayit.ekle(uyg, "toplu", "eklenen=" + eklenen + " hatali=" + hatali)
+            durduruldu = false
+            Kayit.ekle(uyg, "toplu", "eklenen=" + eklenen + " hatali=" + hatali +
+                (if (d2) " (durduruldu)" else ""))
             dinle?.durum(
-                "Bitti: " + eklenen + " kuyruga eklendi" +
+                (if (d2) "Durduruldu: " else "Bitti: ") + eklenen + " kuyruga eklendi" +
                     (if (hatali > 0) ", " + hatali + " basarisiz" else ""),
                 100
             )

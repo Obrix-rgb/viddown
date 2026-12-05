@@ -18,6 +18,34 @@ ATTR = re.compile(r'([A-Za-z0-9\-]+)=("[^"]*"|[^,]*)')
 DIL = {"tr": "Turkce", "en": "Ingilizce", "de": "Almanca", "fr": "Fransizca",
        "ar": "Arapca", "es": "Ispanyolca", "ru": "Rusca", "it": "Italyanca"}
 
+# ---------------------------------------------------------------- iptal / devam
+# Kotlin tarafi "Duraklat" veya "Iptal" dediginde bu bayrak kalkar. Indirme
+# dongusu bayragi gorunce durur; yarim kalan segmentler DISKTE KALIR ve ayni
+# ise "Devam" dendiginde tekrar indirilmez (gercek duraklat/devam).
+_IPTAL = threading.Event()
+_IPTAL_NEDEN = [""]
+
+
+def iptal(neden="iptal"):
+    """Kotlin tarafindan cagrilir (baska thread'den guvenli)."""
+    _IPTAL_NEDEN[0] = neden
+    _IPTAL.set()
+
+
+def iptal_temizle():
+    _IPTAL_NEDEN[0] = ""
+    _IPTAL.clear()
+
+
+def _iptal_mi():
+    return _IPTAL.is_set()
+
+
+def _iptal_kontrol():
+    if _IPTAL.is_set():
+        raise RuntimeError("IPTAL:" + (_IPTAL_NEDEN[0] or "iptal"))
+
+
 # ---------------------------------------------------------------- yt-dlp yolu
 _YT_DIZIN = ""
 _YT_KILIT = threading.RLock()        # paralel indirmelerde sys.modules yarisi
@@ -334,14 +362,85 @@ def _temiz(s):
 def _seg(url, h, yol, deneme=3):
     for i in range(deneme):
         try:
+            _iptal_kontrol()
             data, _ = _get(url, h, limit=128 * 1048576, timeout=90)
-            with open(yol, "wb") as f:
+            # once gecici isim, sonra tasi: yarim dosya "hazir" sayilmasin
+            gecici = yol + ".ind"
+            with open(gecici, "wb") as f:
                 f.write(data)
+            os.replace(gecici, yol)
             return len(data)
         except Exception:
             if i == deneme - 1:
                 raise
             time.sleep(1.2)
+
+
+def _klasor_dolu(klasor):
+    try:
+        return any(f for f in os.listdir(klasor))
+    except Exception:
+        return False
+
+
+def _sil_bos(klasor):
+    """Yarim/tamamlanmis .ind dosyalarini atar; klasor bossa siler."""
+    try:
+        for f in os.listdir(klasor):
+            p = os.path.join(klasor, f)
+            if f.endswith(".ind"):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+        if not os.listdir(klasor):
+            os.rmdir(klasor)
+    except Exception:
+        pass
+
+
+def _indir_dosya(url, h, cikti, cb, hiz=0):
+    """Duz dosyayi HTTP Range ile indirir; yarida kalirsa kaldigi yerden surer."""
+    var = 0
+    try:
+        if os.path.isfile(cikti):
+            var = os.path.getsize(cikti)
+    except Exception:
+        var = 0
+    hh = dict(h)
+    if var > 0:
+        hh["Range"] = "bytes=%d-" % var
+    req = urllib.request.Request(url, headers=hh)
+    with urllib.request.urlopen(req, timeout=120) as r:
+        kod = r.getcode()
+        if var > 0 and kod != 206:
+            # sunucu Range'i yok saydi: bastan indir
+            var = 0
+        toplam = r.headers.get("Content-Length")
+        toplam = int(toplam) + var if toplam else 0
+        mod = "ab" if var > 0 else "wb"
+        t0 = time.time()
+        with open(cikti, mod) as f:
+            while True:
+                _iptal_kontrol()
+                b = r.read(262144)
+                if not b:
+                    break
+                f.write(b)
+                var += len(b)
+                gecen = max(0.5, time.time() - t0)
+                if toplam:
+                    cb.onProgress(round(var * 100.0 / toplam, 1),
+                                  var / 1048576.0, toplam / 1048576.0,
+                                  round((var / gecen) / 1048576.0, 2),
+                                  0, "Indiriliyor")
+                if hiz and hiz > 0:
+                    gerekli = var / (hiz * 1024.0)
+                    fark = gerekli - gecen
+                    if fark > 0:
+                        time.sleep(min(fark, 5.0))
+    cb.onProgress(100.0, var / 1048576.0, var / 1048576.0, 0.0, 0, "Tamam")
+    return cikti
 
 
 def _sil_klasor(klasor):
@@ -395,8 +494,36 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
             if fark > 0:
                 time.sleep(min(fark, 30.0))
 
+    # Daha once indirilmis segmentler (devam eden is): tekrar indirme
+    hazir = 0
+    for i in range(toplam):
+        p0 = os.path.join(klasor, "%s_%05d.part" % (ad, i))
+        try:
+            if os.path.isfile(p0) and os.path.getsize(p0) > 0:
+                bayt[0] += os.path.getsize(p0)
+                hazir += 1
+        except Exception:
+            pass
+    if hazir:
+        bitti[0] = hazir
+        cb.onProgress(round(pay + (hazir * 100.0 / toplam) * agirlik, 1),
+                      bayt[0] / 1048576.0, 0.0, 0.0, 0,
+                      asama + " (devam: %d/%d hazir)" % (hazir, toplam))
+
+    def isle2(pair):
+        _iptal_kontrol()
+        i, sg = pair
+        p0 = os.path.join(klasor, "%s_%05d.part" % (ad, i))
+        try:
+            if os.path.isfile(p0) and os.path.getsize(p0) > 0:
+                return
+        except Exception:
+            pass
+        isle(pair)
+
     with ThreadPoolExecutor(max_workers=4) as ex:
-        list(ex.map(isle, enumerate(segs)))
+        for f in [ex.submit(isle2, x) for x in enumerate(segs)]:
+            f.result()
 
     hedef = os.path.join(klasor, ad + ".ts")
     with open(hedef, "wb") as out:
@@ -437,7 +564,7 @@ def _cerez_yolu(outdir):
 
 
 def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
-              mod="mp4", hiz=0, kesit=None, liste=False):
+              mod="mp4", hiz=0, kesit=None, liste=False, altyazi=False):
     ff = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
     o = {"quiet": True, "no_warnings": True, "noplaylist": not liste,
          "nocheckcertificate": True, "socket_timeout": 30, "retries": 3,
@@ -449,6 +576,12 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
         o["cookiefile"] = ck
     if int(hiz or 0) > 0:
         o["ratelimit"] = int(hiz) * 1024
+    if altyazi and not probe:
+        # Altyaziyi videoya gommenin yaninda AYRI .srt olarak da kaydet
+        o["writesubtitles"] = True
+        o["writeautomaticsub"] = False
+        o["subtitleslangs"] = ["tr", "tur", "en", "eng"]
+        o["subtitlesformat"] = "srt/best"
     if probe:
         o["skip_download"] = True
         return o
@@ -633,6 +766,12 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
                          universal_newlines=True, bufsize=1)
     try:
         for satir in p.stdout:
+            if _iptal_mi():
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+                raise RuntimeError("IPTAL:iptal")
             s = (satir or "").strip()
             if s.startswith("out_time_us=") or s.startswith("out_time_ms="):
                 try:
@@ -690,6 +829,10 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 pass
 
     cb = CB()
+    iptal_temizle()
+    devam = (j.get("devam") or "").strip()
+    devam_var = bool(devam) and os.path.isdir(devam)
+    klasor = ""
     try:
         mod = (j.get("mod") or "mp4").lower()
         uzanti = {"mkv": ".mkv", "m4a": ".m4a", "mp3": ".mp3"}.get(mod, ".mp4")
@@ -704,11 +847,8 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                             kesit["bas"], kesit["son"], alt_yol,
                             int(j.get("hiz") or 0))
             else:
-                # ffmpeg yok: duz indirme
-                raw, _ = _get(j["url"], h, limit=2 * 1024 * 1024 * 1024,
-                              timeout=1800)
-                with open(cikti, "wb") as f:
-                    f.write(raw)
+                # ffmpeg yok: Range ile indir (yarida kalirsa devam eder)
+                _indir_dosya(j["url"], h, cikti, cb, int(j.get("hiz") or 0))
             cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
             return _j({"dosya": cikti, "boyut_mb":
                        round(os.path.getsize(cikti) / 1048576.0, 1)})
@@ -736,6 +876,12 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 except Exception:
                     segment_once = False
 
+            # Devam eden iste yarim segmentler var: ffmpeg basa donemez,
+            # bu yuzden segment yolu (kaldigi yerden) kullanilir.
+            if devam_var:
+                segment_once = True
+                son = "devam: segment yolu"
+
             # 1) ffmpeg dogrudan (AES-128 / ayri ses / altyazi hepsi cozulur)
             if ff_var and not segment_once:
                 try:
@@ -758,9 +904,11 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 son = "hiz siniri icin segment yolu" if ff_var else "ffmpeg yok"
 
             # 2) Python segment indiricisi (hiz sinirini uygular)
-            # Paralel indirmelerde ayni saniye -> ayni klasor -> bozuk dosya.
-            # Her is kendi benzersiz klasorunu alir.
-            klasor = tempfile.mkdtemp(prefix=".tmp_", dir=outdir)
+            # Devam eden is ayni klasoru kullanir; yeni is benzersiz klasor alir.
+            if devam_var:
+                klasor = devam
+            else:
+                klasor = tempfile.mkdtemp(prefix=".tmp_", dir=outdir)
             ses_var = bool(j.get("audio"))
             try:
                 v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,
@@ -814,12 +962,19 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         yt_dlp = _yt()
         yh = int(j.get("yukseklik") or 0)
         hz = int(j.get("hiz") or 0)
+        srt_once = set()
+        try:
+            srt_once = {f for f in os.listdir(outdir)
+                        if f.lower().endswith((".srt", ".vtt"))}
+        except Exception:
+            pass
         try:
             with yt_dlp.YoutubeDL(
                     _ydl_opts(outdir, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
                               yukseklik=yh, mod=(j.get("mod") or "mp4"),
                               hiz=hz, kesit=kesit,
-                              liste=(int(j.get("liste") or 0) == 1))) as y:
+                              liste=(int(j.get("liste") or 0) == 1),
+                              altyazi=(int(j.get("altyazi_dosya") or 0) == 1))) as y:
                 info = y.extract_info(j["url"], download=True)
         except Exception as e_yt:
             # Takip/toplu islerinde sayfa yt-dlp'ye taninmiyor olabilir:
@@ -875,10 +1030,49 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             if os.path.isfile(hedef):
                 os.remove(hedef)
             os.replace(yol, hedef)
+        # Bu is sirasinda olusan altyazi dosyalari: videonun yanina tasi
+        altyazilar = []
+        try:
+            for f in os.listdir(outdir):
+                if f in srt_once:
+                    continue
+                if not f.lower().endswith((".srt", ".vtt")):
+                    continue
+                eski = os.path.join(outdir, f)
+                if not os.path.isfile(eski):
+                    continue
+                # "... .tr.srt" -> dil kodu
+                parca = f.rsplit(".", 2)
+                dil = parca[1] if len(parca) >= 3 else ""
+                yeni_ad = ad + ("." + dil if dil and len(dil) <= 6 else "") + ".srt"
+                yeni = os.path.join(outdir, yeni_ad)
+                try:
+                    if os.path.abspath(eski) != os.path.abspath(yeni):
+                        if os.path.isfile(yeni):
+                            os.remove(yeni)
+                        os.replace(eski, yeni)
+                    altyazilar.append(yeni)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
         return _j({"dosya": hedef,
+                   "altyazi": (altyazilar[0] if altyazilar else ""),
+                   "altyazilar": altyazilar,
                    "boyut_mb": round(os.path.getsize(hedef) / 1048576.0, 1)})
     except Exception as e:
-        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:400])})
+        mesaj = "%s: %s" % (type(e).__name__, str(e)[:400])
+        if "IPTAL" in str(e):
+            try:
+                if klasor and os.path.isdir(klasor):
+                    _sil_bos(klasor)
+            except Exception:
+                pass
+            return _j({"hata": mesaj, "iptal": True,
+                       "devam": klasor if (klasor and os.path.isdir(klasor)
+                                           and _klasor_dolu(klasor)) else ""})
+        return _j({"hata": mesaj})
 
 
 def liste_info(url, hj="", workdir="", ffmpeg_bin="", limit=200):
@@ -969,6 +1163,67 @@ def bolum_tara(url, hj="", workdir="", filtre=""):
     topla(url, 1)
     return _j({"baslik": baslik[0], "adet": len(baglantilar),
                "bolumler": baglantilar, "tur": "bolum"})
+
+
+_FF_URL = ("https://johnvansickle.com/ffmpeg/releases/"
+           "ffmpeg-release-arm64-static.tar.xz")
+
+
+def ffmpeg_guncelle(hedef_klasor, adres=_FF_URL):
+    """Yeni ffmpeg ikilisini indirir, acar ve hedef klasore koyar.
+
+    APK icindeki libffmpeg.so 3.3.2 ve -bandwidth desteklemiyor. Bu fonksiyon
+    ile 6.x/7.x statik ikili indirilir; Yol.kur bu dosyayi tercih eder.
+    """
+    import tarfile
+    try:
+        os.makedirs(hedef_klasor, exist_ok=True)
+        gecici = os.path.join(hedef_klasor, "ffmpeg.tar.xz")
+        tamam = 0
+        req = urllib.request.Request(adres, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            toplam = int(r.headers.get("Content-Length") or 0)
+            with open(gecici, "wb") as f:
+                while True:
+                    _iptal_kontrol()
+                    b = r.read(262144)
+                    if not b:
+                        break
+                    f.write(b)
+                    tamam += len(b)
+        ikili = ""
+        with tarfile.open(gecici, "r:xz") as t:
+            for uye in t.getmembers():
+                if uye.isfile() and uye.name.rstrip("/").endswith("/ffmpeg"):
+                    g = t.extractfile(uye)
+                    if g is None:
+                        continue
+                    hedef = os.path.join(hedef_klasor, "ffmpeg")
+                    with open(hedef, "wb") as out:
+                        out.write(g.read())
+                    os.chmod(hedef, 0o755)
+                    ikili = hedef
+                    break
+        try:
+            os.remove(gecici)
+        except Exception:
+            pass
+        if not ikili or not os.path.isfile(ikili):
+            return _j({"hata": "arsivde ffmpeg ikilisi bulunamadi"})
+        sur = ""
+        try:
+            r2 = subprocess.run([ikili, "-version"], capture_output=True, text=True,
+                                timeout=60)
+            satir = (r2.stdout or "").splitlines()
+            if satir:
+                sur = satir[0][:120]
+        except Exception:
+            pass
+        return _j({"dosya": ikili, "surum": sur,
+                   "boyut": round(os.path.getsize(ikili) / 1048576.0, 1),
+                   "bandwidth": _bw_destek(ikili)})
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:300])})
 
 
 def hiz_destek(ffmpeg_bin=""):

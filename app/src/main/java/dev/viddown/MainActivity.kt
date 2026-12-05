@@ -89,6 +89,11 @@ class MainActivity : AppCompatActivity() {
             Takip.kontrol(this, false) { m ->
                 if (m.contains("yeni bolum bulundu")) Arayuz.tost(this, m)
             }
+            // Arka planda 6 saatte bir kontrol
+            if (Tercih.arkaPlanTakip) TakipIsi.kur(this)
+            else TakipIsi.durdur(this)
+            // Haftada bir otomatik yedek
+            otomatikYedek()
         }
     }
 
@@ -110,6 +115,26 @@ class MainActivity : AppCompatActivity() {
                             sayi.toString() + " fazla kopya silindi · " + mb + " MB kazanildi"
                         )
                     }
+                }
+            } catch (t: Throwable) { }
+        }.start()
+    }
+
+    /** Haftada bir gecmisi Downloads/Viddown/Yedek icine JSON olarak yazar. */
+    private fun otomatikYedek() {
+        val hafta = 7L * 24 * 60 * 60 * 1000
+        if (System.currentTimeMillis() - Tercih.sonYedek < hafta) return
+        Thread {
+            try {
+                val l = Depo.oku(this)
+                if (l.isEmpty()) return@Thread
+                val ad = "gecmis-yedek-" +
+                    java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                        .format(java.util.Date()) + ".json"
+                val yol = Medya.metinYaz(this, ad, Depo.disaAktar(this))
+                if (yol.isNotBlank()) {
+                    Tercih.yedekZamani(System.currentTimeMillis())
+                    Kayit.ekle(this, "yedek", l.size.toString() + " kayit yedeklendi")
                 }
             } catch (t: Throwable) { }
         }.start()

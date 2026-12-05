@@ -375,6 +375,12 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     else -> "mp4"
                 }
                 val pd = Arayuz.yukleniyor(c, "Baslatiliyor...")
+                try {
+                    pd.setButton(AlertDialog.BUTTON_NEGATIVE, "Durdur") { _, _ ->
+                        Toplu.durdur()
+                        Arayuz.tost(c, "Durduruluyor...")
+                    }
+                } catch (t: Throwable) { }
                 Toplu.baslat(c.applicationContext, liste, mod, 0, object : Toplu.Dinleyici {
                     override fun durum(mesaj: String, oran: Int) {
                         activity?.runOnUiThread {

@@ -51,7 +51,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         v.findViewById<View>(R.id.menu).setOnClickListener { menuAc() }
         adapter = IndirmeAdapter(
             { x ->
-                if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya)
+                if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya, x.altyazi)
                 else Arayuz.tost(requireContext(), x.asama)
             },
             { x -> islemSor(x) },
@@ -150,6 +150,20 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                 }
                 Link.duzelt(tek)?.let { analiz(it) }
             }
+            .setNeutralButton("Tek dokunusla") { _, _ ->
+                val linkler2 = Regex("https?://[^\\s\"'<>]+")
+                    .findAll(g.text.toString()).map { it.value }.toList()
+                if (linkler2.isEmpty()) {
+                    Arayuz.tost(c, "Gecerli bir adres gir")
+                } else {
+                    linkler2.forEach { ham ->
+                        val tek2 = Link.duzelt(ham) ?: ham
+                        Arayuz.otoKuyruk(c.applicationContext, tek2,
+                            tek2.substringAfter("//").take(50))
+                    }
+                    Arayuz.tost(c, linkler2.size.toString() + " baglanti kuyruga eklendi")
+                }
+            }
             .setNegativeButton("Vazgec", null)
             .show()
     }
@@ -198,6 +212,8 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                             Arayuz.iseVer(this, null, r, sec, ses)
                         }
                     }
+                } else if (Tercih.tekDokunus) {
+                    Arayuz.tekDokunusKuyruk(this, link, r)
                 } else {
                     Arayuz.kaliteSec(this, r) { sec, ses ->
                         Arayuz.iseVer(this, null, r, sec, ses)
