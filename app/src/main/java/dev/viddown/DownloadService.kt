@@ -578,6 +578,19 @@ class DownloadService : Service() {
 
             Profil.basarili(job.optString("url"))
             Depo.ekle(this, islem)
+            // Alt yaziyi da Downloads/Viddown'a kopyala (arsiv). Yerel kopya
+            // oynatici icin kalir: Medya.temizle onu korur.
+            if (islem.altyazi.isNotBlank()) {
+                try {
+                    val af = File(islem.altyazi)
+                    if (af.isFile) {
+                        val au = Medya.yayinla(this, af)
+                        if (au.isNotBlank()) {
+                            Kayit.ekle(this, "indirme", "altyazi: " + af.name)
+                        }
+                    }
+                } catch (t: Throwable) { }
+            }
             titret()
             // #I: depolama kurallari (son N bolum / bos alan esigi)
             try {
