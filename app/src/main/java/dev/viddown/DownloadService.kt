@@ -418,6 +418,13 @@ class DownloadService : Service() {
             } catch (t: Throwable) { }
 
             val prog = PyProgress { pct, mb, top, hiz, eta, asama ->
+                // Duraklat/iptal: Python dongusu bayragi gorunce durur ve
+                // yarim segmentler diskte kalir (devam icin).
+                if (iptalMi(islem.id) || duraklat) {
+                    try {
+                        mod2.callAttr("iptal", if (duraklat) "duraklat" else "iptal")
+                    } catch (t: Throwable) { }
+                }
                 islem.pct = pct
                 islem.mb = mb
                 islem.toplam = top
@@ -444,7 +451,18 @@ class DownloadService : Service() {
                             "download", job.toString(), klasor.absolutePath, Yol.ffmpeg, prog
                         ).toString()
                     )
-                    if (r.has("hata")) hata = r.optString("hata") else yerel = r.optString("dosya")
+                    if (r.has("hata")) hata = r.optString("hata") else {
+                        yerel = r.optString("dosya")
+                        try {
+                            val a = r.optString("altyazi")
+                            if (a.isNotBlank()) islem.altyazi = a
+                        } catch (t: Throwable) { }
+                    }
+                    // Devam icin yarim kalan klasor
+                    try {
+                        val d = r.optString("devam")
+                        if (d.isNotBlank()) job.put("devam", d)
+                    } catch (t: Throwable) { }
                 } catch (t: Throwable) {
                     hata = (t.javaClass.simpleName ?: "Hata") + ": " + (t.message ?: "")
                 }

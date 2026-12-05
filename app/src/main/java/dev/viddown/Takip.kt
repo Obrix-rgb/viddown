@@ -139,23 +139,35 @@ object Takip {
      * @param bitince (mesaj) -> ana thread'de cagrilir
      */
     fun kontrol(c: Context, zorla: Boolean, bitince: ((String) -> Unit)? = null) {
-        yukle(c)
-        if (calisiyor) {
-            bitince?.invoke("Kontrol zaten calisiyor")
-            return
-        }
+        val app = c.applicationContext
+        Thread {
+            val mesaj = kontrolBlokla(app, zorla)
+            try {
+                (c as? android.app.Activity)?.runOnUiThread { bitince?.invoke(mesaj) }
+                    ?: bitince?.invoke(mesaj)
+            } catch (t: Throwable) { }
+        }.start()
+    }
+
+    /**
+     * Ayni isi cagiran thread'de yapar (WorkManager icin).
+     * @return kisa sonuc metni
+     */
+    @Synchronized
+    fun kontrolBlokla(c: Context, zorla: Boolean = true): String {
+        val app = c.applicationContext
+        yukle(app)
+        if (calisiyor) return "Kontrol zaten calisiyor"
         val hedef = kayitlar.filter {
             it.aktif && (zorla || System.currentTimeMillis() - it.sonKontrol > ARALIK_MS)
         }
         if (hedef.isEmpty()) {
-            bitince?.invoke(if (kayitlar.isEmpty()) "Takip listesi bos" else "Yakinda kontrol edildi")
-            return
+            return if (kayitlar.isEmpty()) "Takip listesi bos" else "Yakinda kontrol edildi"
         }
         calisiyor = true
-        val app = c.applicationContext
-        Thread {
-            var yeniSayi = 0
-            var kontrol = 0
+        var yeniSayi = 0
+        var kontrol = 0
+        try {
             for (k in hedef) {
                 val r = try {
                     Arayuz.py(
@@ -205,6 +217,7 @@ object Takip {
                 val indirilecek = yeniListe.take(5)
                 if (k.otomatik) {
                     indirilecek.forEach { o ->
+                        // Kalite site hafizasindan gelir (Profil) -> "otomatik zincir"
                         Arayuz.otoKuyruk(
                             app,
                             o.optString("url"),
@@ -215,17 +228,16 @@ object Takip {
                 }
                 bildir(app, k, yeniListe.size, indirilecek.size)
             }
+        } finally {
             yaz()
             calisiyor = false
-            val mesaj = when {
-                kontrol == 0 -> "Kontrol edilecek dizi yok"
-                yeniSayi == 0 -> kontrol.toString() + " dizi kontrol edildi, yeni bolum yok"
-                else -> kontrol.toString() + " dizi kontrol edildi · " +
-                    yeniSayi + " yeni bolum bulundu"
-            }
-            (c as? android.app.Activity)?.runOnUiThread { bitince?.invoke(mesaj) }
-                ?: bitince?.invoke(mesaj)
-        }.start()
+        }
+        return when {
+            kontrol == 0 -> "Kontrol edilecek dizi yok"
+            yeniSayi == 0 -> kontrol.toString() + " dizi kontrol edildi, yeni bolum yok"
+            else -> kontrol.toString() + " dizi kontrol edildi · " +
+                yeniSayi + " yeni bolum bulundu"
+        }
     }
 
     private fun bildir(c: Context, k: Kayit, yeni: Int, eklenen: Int) {

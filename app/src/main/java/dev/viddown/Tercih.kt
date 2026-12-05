@@ -33,6 +33,10 @@ object Tercih {
     @Volatile var hostParalel: Int = 0                // ayni siteden eszamanli: 0 = sinirsiz
     @Volatile var diziTut: Int = 0                    // 0 = kapali; N = son N bolum
     @Volatile var bosEsikMb: Int = 0                  // 0 = kapali; altina dusunce temizle
+    @Volatile var tekDokunus: Boolean = false          // kalite sormadan indir
+    @Volatile var altyaziDosya: Boolean = true         // ayri .srt kaydet
+    @Volatile var sonYedek: Long = 0L                  // otomatik yedek zamani
+    @Volatile var arkaPlanTakip: Boolean = true        // WorkManager ile 6 saatte bir
 
     fun yukle(c: Context) {
         sp = c.getSharedPreferences(DOSYA, Context.MODE_PRIVATE)
@@ -56,6 +60,10 @@ object Tercih {
         hostParalel = sp.getInt("host_par", 0).coerceIn(0, 4)
         diziTut = sp.getInt("dizi_tut", 0)
         bosEsikMb = sp.getInt("bos_esik", 0)
+        tekDokunus = sp.getBoolean("tek_dokunus", false)
+        altyaziDosya = sp.getBoolean("altyazi_dosya", true)
+        sonYedek = sp.getLong("son_yedek", 0L)
+        arkaPlanTakip = sp.getBoolean("arka_takip", true)
         Engel.acik = reklam
     }
 
@@ -103,6 +111,11 @@ object Tercih {
         diziTut = if (n <= 0) 0 else n
         yaz { putInt("dizi_tut", diziTut) }
     }
+    fun tekDokunusKaydet(a: Boolean) { tekDokunus = a; yaz { putBoolean("tek_dokunus", a) } }
+    fun altyaziKaydet(a: Boolean) { altyaziDosya = a; yaz { putBoolean("altyazi_dosya", a) } }
+    fun yedekZamani(t: Long) { sonYedek = t; yaz { putLong("son_yedek", t) } }
+    fun arkaTakipKaydet(a: Boolean) { arkaPlanTakip = a; yaz { putBoolean("arka_takip", a) } }
+
     fun bosEsikKaydet(mb: Int) {
         bosEsikMb = if (mb <= 0) 0 else mb
         yaz { putInt("bos_esik", bosEsikMb) }

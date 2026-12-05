@@ -12,8 +12,8 @@ android {
         applicationId = "dev.viddown"
         minSdk = 26
         targetSdk = 35
-        versionCode = 81
-        versionName = "6.4.1"
+        versionCode = 90
+        versionName = "6.5"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
@@ -62,4 +62,5 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.fragment:fragment-ktx:1.8.2")
     implementation("io.coil-kt:coil:2.7.0")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 }
