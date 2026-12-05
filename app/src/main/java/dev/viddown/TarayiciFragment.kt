@@ -858,7 +858,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                                 "  ·  ~%.0f MB".format(o.optDouble("mb")) else "")
                         textSize = 12.5f
                         setTextColor(0xFFE4F2E9.toInt())
-                        background = cam(0xFF14211A.toInt(), 12, true)
+                        background = cam(0xFF14211A.toInt())
                         isClickable = true
                         setPadding(dp(12), dp(10), dp(12), dp(10))
                         setOnClickListener {
