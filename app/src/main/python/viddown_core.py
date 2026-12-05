@@ -564,8 +564,12 @@ def _cerez_yolu(outdir):
 
 
 def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
-              mod="mp4", hiz=0, kesit=None, liste=False, altyazi=False):
-    ff = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
+              mod="mp4", hiz=0, kesit=None, liste=False, altyazi=False,
+              alt_dil="", alt_oto=0):
+    # DIKKAT: sadece dosya var mi diye bakmak yetmez. Android'de dosya durup
+    # CALISTIRILAMIYORSA yt-dlp birlesme istegini reddeder ("ffmpeg is not
+    # installed"). Bu yuzden gercek test: -version calisiyor mu?
+    ff = _ff_calisir(ffmpeg_bin)
     o = {"quiet": True, "no_warnings": True, "noplaylist": not liste,
          "nocheckcertificate": True, "socket_timeout": 30, "retries": 3,
          "fragment_retries": 3, "concurrent_fragment_downloads": 4,
@@ -576,12 +580,21 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
         o["cookiefile"] = ck
     if int(hiz or 0) > 0:
         o["ratelimit"] = int(hiz) * 1024
+    dil = (alt_dil or "").strip()
     if altyazi and not probe:
-        # Altyaziyi videoya gommenin yaninda AYRI .srt olarak da kaydet
-        o["writesubtitles"] = True
-        o["writeautomaticsub"] = False
-        o["subtitleslangs"] = ["tr", "tur", "en", "eng"]
-        o["subtitlesformat"] = "srt/best"
+        # Altyaziyi videoya gommenin yaninda AYRI dosya olarak da kaydet.
+        # YouTube: elle yazilmis alt yazi (writesubtitles) ya da otomatik
+        # (writeautomaticsub) — kullanici hangisini sectiyse o.
+        if dil:
+            o["writesubtitles"] = not int(alt_oto or 0)
+            o["writeautomaticsub"] = bool(int(alt_oto or 0))
+            o["subtitleslangs"] = [dil]
+        else:
+            o["writesubtitles"] = True
+            o["writeautomaticsub"] = False
+            o["subtitleslangs"] = ["tr", "tur", "en", "eng"]
+        # ffmpeg yoksa yt-dlp srt'ye ceviremez; vtt indirilir (oynatici ikisini de okur)
+        o["subtitlesformat"] = "srt/vtt/best" if ff else "vtt/srt/best"
     if probe:
         o["skip_download"] = True
         return o
@@ -598,6 +611,10 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
             "preferredquality": "192",
         }]
         o["ffmpeg_location"] = ffmpeg_bin
+        return o
+    if mod in ("m4a", "mp3") and not ff:
+        # ffmpeg yok: sadece ses akisini indir (uzanti m4a olarak kalir)
+        o["format"] = "ba[acodec^=mp4a][ext=m4a]/ba[acodec^=mp4a]/ba/b"
         return o
     if ff:
         o["ffmpeg_location"] = ffmpeg_bin
@@ -649,6 +666,42 @@ def _ydl_opts(outdir, hj, probe=False, cb=None, ffmpeg_bin="", yukseklik=0,
     return o
 
 
+_DIL_AD = {"tr": "Turkce", "en": "Ingilizce", "de": "Almanca",
+           "fr": "Fransizca", "ar": "Arapca", "es": "Ispanyolca",
+           "ru": "Rusca", "it": "Italyanca", "az": "Azerice"}
+
+
+def _dil_ad(dil):
+    k = (dil or "").split("-")[0].lower()
+    return _DIL_AD.get(k, k.upper() or dil)
+
+
+def _altyazi_listesi(info):
+    """YouTube'un alt yazi dillerini listeler (elle + otomatik).
+
+    Ayni dil hem elle hem otomatik varsa ELLE olan tercih edilir.
+    """
+    out = {}
+    for kaynak, oto in (("subtitles", 0), ("automatic_captions", 1)):
+        for dil, bicimler in (info.get(kaynak) or {}).items():
+            if not dil or dil in ("live_chat", "none"):
+                continue
+            if dil in out and out[dil]["oto"] == 0:
+                continue          # elle yazilan varken otomatige dusme
+            if dil in out and oto == 1:
+                continue
+            ext = ""
+            for b in (bicimler or []):
+                e = (b.get("ext") or "").lower()
+                if e in ("srt", "vtt"):
+                    ext = e
+                    break
+            out[dil] = {"dil": dil, "oto": oto, "bicim": ext,
+                        "ad": _dil_ad(dil) + (" (otomatik)" if oto else "")}
+    # elle yazilanlar once, sonra dil koduna gore
+    return sorted(out.values(), key=lambda x: (x["oto"], x["dil"]))
+
+
 def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
     try:
         yt_dlp = _yt()
@@ -696,10 +749,49 @@ def ytdlp_info(url, hj="", workdir="", ffmpeg_bin=""):
                "kapak": kapak, "sure": sure or None,
                "drm": bool(info.get("__has_drm")),
                "live": bool(info.get("is_live")),
+               "altyazilar": _altyazi_listesi(info),
+               "ffmpeg": _ff_calisir(ffmpeg_bin),
                "secenekler": sec, "ses_gruplari": []})
 
 
 _BW_DESTEK = {}
+_FF_CALISIR = {}
+_FF_SURUM = {}
+
+
+def _ff_calisir(ff, timeout=15):
+    """ffmpeg GERCEKTEN calisiyor mu? (onbellekli)
+
+    Sadece `os.path.isfile` kontrolu yetmez: Android 10+ yazilabilir
+    klasorden, bazi cihazlarda ise APK'nin nativeLibraryDir kopyasindan da
+    program calistirilamaz. Dosya var ama exec edemiyorsa yt-dlp
+    "merging of multiple formats but ffmpeg is not installed" hatasi verir.
+    Bu yuzden bir kez `-version` calistirip sonucu hatirliyoruz.
+    """
+    if not ff:
+        return False
+    if ff in _FF_CALISIR:
+        return _FF_CALISIR[ff]
+    ok = False
+    try:
+        if os.path.isfile(ff):
+            r = subprocess.run([ff, "-version"], capture_output=True,
+                               text=True, timeout=timeout)
+            metin = (r.stdout or "") + (r.stderr or "")
+            ok = (r.returncode == 0 and "ffmpeg version" in metin)
+            if ok:
+                _FF_SURUM[ff] = metin.splitlines()[0][:120]
+    except Exception:
+        ok = False
+    _FF_CALISIR[ff] = ok
+    return ok
+
+
+def ffmpeg_durum(ff=""):
+    """Tanı ekrani icin: ffmpeg calisiyor mu, surumu ne, hata ne?"""
+    ok = _ff_calisir(ff)
+    return _j({"var": bool(ff and os.path.isfile(ff)), "calisir": ok,
+               "surum": _FF_SURUM.get(ff, ""), "yol": ff or ""})
 
 
 def _bw_destek(ff):
@@ -808,6 +900,90 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
             pass
         raise RuntimeError("ffmpeg: " + (hata or "bilinmeyen hata"))
     return cikti
+
+
+def _altyazi_tasi(klasor, outdir, ad):
+    """Gecici klasordeki altyazilari videonun yanina tasir.
+
+    "... .tr.vtt" -> "<ad>.tr.vtt" (uzanti korunur; oynatici srt+vtt okur)
+    """
+    cikti = []
+    try:
+        os.makedirs(outdir, exist_ok=True)
+    except Exception:
+        pass
+    try:
+        for f in sorted(os.listdir(klasor)):
+            if not f.lower().endswith((".srt", ".vtt")):
+                continue
+            eski = os.path.join(klasor, f)
+            if not os.path.isfile(eski):
+                continue
+            parca = f.rsplit(".", 2)
+            dil = parca[1] if len(parca) >= 3 else ""
+            uzanti = os.path.splitext(f)[1].lower()
+            yeni_ad = ad + (("." + dil) if dil and len(dil) <= 8 else "") + uzanti
+            yeni = os.path.join(outdir, yeni_ad)
+            try:
+                if os.path.abspath(eski) != os.path.abspath(yeni):
+                    if os.path.isfile(yeni):
+                        os.remove(yeni)
+                    os.replace(eski, yeni)
+                cikti.append(yeni)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return cikti
+
+
+def _indir_parcali(yt_dlp, url, hj, klasor, cb, yh, hz, kesit,
+                   alt_dil="", alt_oto=0):
+    """ffmpeg YOKKEN videoyu ve sesi AYRI indirir.
+
+    Amac: yt-dlp'nin "merging of multiple formats but ffmpeg is not
+    installed" hatasini tamamen ortadan kaldirmak. Iki parca iner, birlestirmeyi
+    Android'in kendi MediaMuxer'i yapar (Kotlin: Birlestir.kt). Yeniden kodlama
+    yok, kalite kaybi yok.
+    """
+    if yh:
+        vsec = ("bv*[height<=%d][vcodec^=avc1][ext=mp4]/"
+                "bv*[height<=%d][vcodec^=avc1]/"
+                "bv*[height<=%d][ext=mp4]/bv*[height<=%d]/b[height<=%d]"
+                % (yh, yh, yh, yh, yh))
+    else:
+        vsec = "bv*[vcodec^=avc1][ext=mp4]/bv*/b"
+    asec = "ba[acodec^=mp4a][ext=m4a]/ba[acodec^=mp4a]/ba/b"
+
+    def tek(sec, onek, etiket, alt=False):
+        o = _ydl_opts(klasor, hj, cb=cb, ffmpeg_bin="", yukseklik=0,
+                      mod="mp4", hiz=hz, kesit=kesit, altyazi=alt,
+                      alt_dil=alt_dil, alt_oto=alt_oto)
+        o["format"] = sec
+        o["outtmpl"] = {"default": os.path.join(klasor, onek + ".%(ext)s")}
+        with yt_dlp.YoutubeDL(o) as y:
+            y.extract_info(url, download=True)
+        for f in sorted(os.listdir(klasor)):
+            if not f.startswith(onek + "."):
+                continue
+            if f.endswith((".part", ".ytdl", ".srt", ".vtt", ".json3")):
+                continue
+            p = os.path.join(klasor, f)
+            if os.path.isfile(p) and os.path.getsize(p) > 0:
+                return p
+        return ""
+
+    try:
+        cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Video indiriliyor")
+        v = tek(vsec, "v", "Video", alt=bool(alt_dil))
+        if not v:
+            raise RuntimeError("video parcasi indirilemedi")
+        cb.onProgress(50.0, 0.0, 0.0, 0.0, 0, "Ses indiriliyor")
+        a = tek(asec, "a", "Ses")
+    except Exception:
+        raise
+    cb.onProgress(90.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
+    return v, a
 
 
 def download(job_json, outdir, ffmpeg_bin="", progress=None):
@@ -962,41 +1138,100 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         yt_dlp = _yt()
         yh = int(j.get("yukseklik") or 0)
         hz = int(j.get("hiz") or 0)
+        alt_dil = (j.get("altyazi_dil") or "").strip()
+        alt_oto = int(j.get("altyazi_oto") or 0)
+        mod_j = (j.get("mod") or "mp4").lower()
+        alt_iste = (int(j.get("altyazi_dosya") or 0) == 1) and bool(alt_dil or True)
+        # ffmpeg gercekten calisiyor mu? (dosya olmasi yetmez)
+        ff_ok = _ff_calisir(ffmpeg_bin)
         # Her is KENDI gecici klasorune indirir: paralel indirmelerde ayni
         # baslikli dosyalar ve altyazilar birbirine karismasin.
         yt_klasor = tempfile.mkdtemp(prefix=".yt_", dir=outdir)
+
+        # ffmpeg calismiyorsa birlestirme YAPILAMAZ: iki parcayi ayri indirip
+        # MediaMuxer'a birak. Boylece "ffmpeg is not installed" hatasi olusmaz.
+        if not ff_ok and mod_j in ("mp4", "mkv") and \
+                int(j.get("liste") or 0) != 1:
+            try:
+                v, a = _indir_parcali(yt_dlp, j["url"], hj, yt_klasor, cb,
+                                      yh, hz, kesit, alt_dil, alt_oto)
+                alt_yollar = _altyazi_tasi(yt_klasor, outdir, ad)
+                if not a:
+                    # sitede tek dosyada ses vardi: birlestirmeye gerek yok
+                    hedef0 = os.path.join(outdir, ad + os.path.splitext(v)[1])
+                    if os.path.isfile(hedef0):
+                        os.remove(hedef0)
+                    os.replace(v, hedef0)
+                    _sil_klasor(yt_klasor)
+                    cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                    return _j({"dosya": hedef0,
+                               "altyazi": (alt_yollar[0] if alt_yollar else ""),
+                               "altyazilar": alt_yollar,
+                               "boyut_mb": round(
+                                   os.path.getsize(hedef0) / 1048576.0, 1)})
+                return _j({"parcalar": [v, a], "birlestir": 1,
+                           "altyazi": (alt_yollar[0] if alt_yollar else ""),
+                           "altyazilar": alt_yollar,
+                           "boyut_mb": round((os.path.getsize(v) +
+                                              os.path.getsize(a)) / 1048576.0, 1)})
+            except Exception as e_p:
+                # Parcali yol olmadi: normal yola don (progressive tek dosya)
+                Kayit_yok = str(e_p)[:160]
+                try:
+                    cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Tek dosya deneniyor")
+                except Exception:
+                    pass
+
         try:
+            info = None
             with yt_dlp.YoutubeDL(
                     _ydl_opts(yt_klasor, hj, cb=cb, ffmpeg_bin=ffmpeg_bin,
                               yukseklik=yh, mod=(j.get("mod") or "mp4"),
                               hiz=hz, kesit=kesit,
                               liste=(int(j.get("liste") or 0) == 1),
-                              altyazi=(int(j.get("altyazi_dosya") or 0) == 1))) as y:
+                              altyazi=(int(j.get("altyazi_dosya") or 0) == 1),
+                              alt_dil=alt_dil, alt_oto=alt_oto)) as y:
                 info = y.extract_info(j["url"], download=True)
         except Exception as e_yt:
-            # Takip/toplu islerinde sayfa yt-dlp'ye taninmiyor olabilir:
-            # sayfadaki akisi bul ve dogrudan indir.
-            if int(j.get("sayfa_tara") or 0) == 1 and \
-                    ffmpeg_bin and os.path.isfile(ffmpeg_bin):
-                cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Sayfada akis araniyor")
-                tara = json.loads(sayfa_tara(j["url"], hj, yt_klasor))
-                adresler = [u for u in (tara.get("adresler") or [])
-                            if ".m3u8" in u.lower() or ".mpd" in u.lower()]
-                son_hata = None
-                for u2 in adresler[:6]:
-                    try:
-                        cikti2 = os.path.join(outdir, ad + uzanti)
-                        _ffmpeg_hls(u2, None, h, ffmpeg_bin, cikti2, cb, 0.0,
-                                    mod, kesit["bas"], kesit["son"], alt_yol, hz)
-                        cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
-                        return _j({"dosya": cikti2, "boyut_mb":
-                                   round(os.path.getsize(cikti2) / 1048576.0, 1)})
-                    except Exception as e2:
-                        son_hata = e2
-                        continue
-                if son_hata is not None:
-                    raise son_hata
-            raise e_yt
+            # Guvenlik agi: ffmpeg testi yanlis olsa bile kullaniciya
+            # "indirilemedi" diye donmesin — birlesmesiz tek formati dene.
+            if "ffmpeg is not installed" in str(e_yt) or \
+                    "merging of multiple formats" in str(e_yt):
+                try:
+                    o2 = _ydl_opts(yt_klasor, hj, cb=cb, ffmpeg_bin="",
+                                   yukseklik=yh, mod="mp4", hiz=hz, kesit=kesit,
+                                   altyazi=False)
+                    o2["format"] = ("b[height<=%d][ext=mp4]/b[height<=%d]/b"
+                                    % (yh, yh)) if yh else "b[ext=mp4]/b"
+                    with yt_dlp.YoutubeDL(o2) as y2:
+                        info = y2.extract_info(j["url"], download=True)
+                    cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "Tek dosya (birlestirmesiz)")
+                except Exception:
+                    info = None
+            if info is None:
+                # Takip/toplu islerinde sayfa yt-dlp'ye taninmiyor olabilir:
+                # sayfadaki akisi bul ve dogrudan indir.
+                if int(j.get("sayfa_tara") or 0) == 1 and \
+                        ffmpeg_bin and _ff_calisir(ffmpeg_bin):
+                    cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Sayfada akis araniyor")
+                    tara = json.loads(sayfa_tara(j["url"], hj, yt_klasor))
+                    adresler = [u for u in (tara.get("adresler") or [])
+                                if ".m3u8" in u.lower() or ".mpd" in u.lower()]
+                    son_hata = None
+                    for u2 in adresler[:6]:
+                        try:
+                            cikti2 = os.path.join(outdir, ad + uzanti)
+                            _ffmpeg_hls(u2, None, h, ffmpeg_bin, cikti2, cb, 0.0,
+                                        mod, kesit["bas"], kesit["son"], alt_yol, hz)
+                            cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                            return _j({"dosya": cikti2, "boyut_mb":
+                                       round(os.path.getsize(cikti2) / 1048576.0, 1)})
+                        except Exception as e2:
+                            son_hata = e2
+                            continue
+                    if son_hata is not None:
+                        raise son_hata
+                raise e_yt
         # Playlist: tum girdiler indirildiyse hepsini bildir (sessiz kayip olmasin)
         if info.get("_type") == "playlist" and int(j.get("liste") or 0) == 1:
             dosyalar = []
@@ -1042,29 +1277,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 os.remove(hedef)
             os.replace(yol, hedef)
         # Bu is sirasinda olusan altyazi dosyalari: videonun yanina tasi
-        altyazilar = []
-        try:
-            for f in os.listdir(yt_klasor):
-                if not f.lower().endswith((".srt", ".vtt")):
-                    continue
-                eski = os.path.join(yt_klasor, f)
-                if not os.path.isfile(eski):
-                    continue
-                # "... .tr.srt" -> dil kodu
-                parca = f.rsplit(".", 2)
-                dil = parca[1] if len(parca) >= 3 else ""
-                yeni_ad = ad + ("." + dil if dil and len(dil) <= 6 else "") + ".srt"
-                yeni = os.path.join(outdir, yeni_ad)
-                try:
-                    if os.path.abspath(eski) != os.path.abspath(yeni):
-                        if os.path.isfile(yeni):
-                            os.remove(yeni)
-                        os.replace(eski, yeni)
-                    altyazilar.append(yeni)
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        altyazilar = _altyazi_tasi(yt_klasor, outdir, ad)
         _sil_klasor(yt_klasor)
 
         return _j({"dosya": hedef,
@@ -1072,7 +1285,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                    "altyazilar": altyazilar,
                    "boyut_mb": round(os.path.getsize(hedef) / 1048576.0, 1)})
     except Exception as e:
-        mesaj = "%s: %s" % (type(e).__name__, str(e)[:400])
+        mesaj = "%s: %s" % (type(e).__name__, str(e)[:1500])
         if "IPTAL" in str(e):
             try:
                 if klasor and os.path.isdir(klasor):
@@ -1083,6 +1296,37 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                        "devam": klasor if (klasor and os.path.isdir(klasor)
                                            and _klasor_dolu(klasor)) else ""})
         return _j({"hata": mesaj})
+
+
+def altyazi_indir(url, dil, oto, klasor, ad, hj="", workdir="", ffmpeg_bin=""):
+    """Tek bir videonun alt yazisini indirir (videoyu indirmeden).
+
+    Zaten inmis bir dosyanin yanina altyazi eklemek icin kullanilir.
+    """
+    try:
+        yt_dlp = _yt()
+    except Exception as e:
+        return _j({"hata": "yt-dlp yok: %s" % e})
+    dil = (dil or "tr").strip()
+    try:
+        os.makedirs(klasor, exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix=".alt_", dir=klasor)
+        o = _ydl_opts(tmp, hj, probe=True, ffmpeg_bin=ffmpeg_bin)
+        o["skip_download"] = True
+        o["writesubtitles"] = not int(oto or 0)
+        o["writeautomaticsub"] = bool(int(oto or 0))
+        o["subtitleslangs"] = [dil]
+        o["subtitlesformat"] = "srt/vtt/best" if _ff_calisir(ffmpeg_bin) \
+            else "vtt/srt/best"
+        with yt_dlp.YoutubeDL(o) as y:
+            y.download([url])
+        yollar = _altyazi_tasi(tmp, klasor, ad)
+        _sil_klasor(tmp)
+        if not yollar:
+            return _j({"hata": "Bu dilde alt yazi bulunamadi: " + dil})
+        return _j({"dosya": yollar[0], "altyazilar": yollar})
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:800])})
 
 
 def liste_info(url, hj="", workdir="", ffmpeg_bin="", limit=200):

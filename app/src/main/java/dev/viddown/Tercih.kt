@@ -34,7 +34,9 @@ object Tercih {
     @Volatile var diziTut: Int = 0                    // 0 = kapali; N = son N bolum
     @Volatile var bosEsikMb: Int = 0                  // 0 = kapali; altina dusunce temizle
     @Volatile var tekDokunus: Boolean = false          // kalite sormadan indir
-    @Volatile var altyaziDosya: Boolean = true         // ayri .srt kaydet
+    @Volatile var altyaziDosya: Boolean = true         // ayri .srt/.vtt kaydet
+    @Volatile var altyaziDil: String = ""            // "" = yok; "tr" gibi
+    @Volatile var altyaziOto: Int = 0                // 1 = otomatik altyazi
     @Volatile var sonYedek: Long = 0L                  // otomatik yedek zamani
     @Volatile var arkaPlanTakip: Boolean = true        // WorkManager ile 6 saatte bir
 
@@ -62,6 +64,8 @@ object Tercih {
         bosEsikMb = sp.getInt("bos_esik", 0)
         tekDokunus = sp.getBoolean("tek_dokunus", false)
         altyaziDosya = sp.getBoolean("altyazi_dosya", true)
+        altyaziDil = sp.getString("altyazi_dil", "") ?: ""
+        altyaziOto = sp.getInt("altyazi_oto", 0)
         sonYedek = sp.getLong("son_yedek", 0L)
         arkaPlanTakip = sp.getBoolean("arka_takip", true)
         Engel.acik = reklam
@@ -113,6 +117,12 @@ object Tercih {
     }
     fun tekDokunusKaydet(a: Boolean) { tekDokunus = a; yaz { putBoolean("tek_dokunus", a) } }
     fun altyaziKaydet(a: Boolean) { altyaziDosya = a; yaz { putBoolean("altyazi_dosya", a) } }
+
+    fun altyaziDilKaydet(dil: String, oto: Int) {
+        altyaziDil = dil
+        altyaziOto = oto
+        yaz { putString("altyazi_dil", dil); putInt("altyazi_oto", oto) }
+    }
     fun yedekZamani(t: Long) { sonYedek = t; yaz { putLong("son_yedek", t) } }
     fun arkaTakipKaydet(a: Boolean) { arkaPlanTakip = a; yaz { putBoolean("arka_takip", a) } }
 

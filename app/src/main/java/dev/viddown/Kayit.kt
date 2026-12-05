@@ -47,7 +47,7 @@ object Kayit {
         appendLine("Android " + android.os.Build.VERSION.SDK_INT +
             " · " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
         appendLine("yt-dlp: " + (Tercih.ytDlpSurum.ifBlank { "?" }))
-        appendLine("ffmpeg: " + if (Yol.ffmpeg.isNotBlank()) "var" else "yok")
+        appendLine("ffmpeg: " + Yol.ffmpegMetin())
         appendLine("cerez: " + if (Yol.cerez.isNotBlank() && File(Yol.cerez).isFile) "var" else "yok")
         appendLine("paralel: " + Tercih.paralel + " · hiz: " +
             (if (Tercih.hizSiniriKb == 0) "sinirsiz" else Tercih.hizSiniriKb.toString() + " KB/s"))

@@ -52,6 +52,8 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         adapter = IndirmeAdapter(
             { x ->
                 if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya, x.altyazi)
+                else if (x.hata.isNotBlank())
+                    Arayuz.hataGoster(requireContext(), x.ad, x.hata, x)
                 else Arayuz.tost(requireContext(), x.asama)
             },
             { x -> islemSor(x) },
@@ -250,6 +252,7 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
     private fun islemSor(x: Is) {
         val c = requireContext()
         val secenekler = ArrayList<String>()
+        if (x.hata.isNotBlank()) secenekler.add("Hatayi goruntule")
         if (!x.bitti && x.durum == Durum.CALISIYOR) secenekler.add("Iptal et")
         if (x.durum == Durum.HATA || x.hatali) secenekler.add("Yeniden dene")
         if (!x.bitti && x.isJson.isNotBlank()) secenekler.add("One al")
@@ -264,6 +267,8 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
             .setTitle(x.ad)
             .setItems(secenekler.toTypedArray()) { _, i ->
                 when (secenekler[i]) {
+                    "Hatayi goruntule" ->
+                        Arayuz.hataGoster(c, x.ad, x.hata, x)
                     "Iptal et" -> {
                         DownloadService.iptalEt(x.id)
                         Isler.sil(x.id)

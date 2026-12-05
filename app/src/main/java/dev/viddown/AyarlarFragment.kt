@@ -530,11 +530,22 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             v.findViewById<com.google.android.material.button.MaterialButton>(R.id.ffmpegGuncelle)
         val ffBilgi = v.findViewById<TextView>(R.id.ffmpegBilgi)
         fun ffYenile() {
-            val gomulu = if (Yol.ffmpegSurum == "guncel") "guncellenmis" else "gomulu (3.3.2)"
-            ffBilgi.text = "ffmpeg: " + gomulu +
-                (if (Yol.ffmpegNot.isNotBlank()) " · " + Yol.ffmpegNot else "")
+            ffBilgi.text = "ffmpeg: " + Yol.ffmpegMetin()
         }
         ffYenile()
+        // ffmpeg'in gercekten calisip calismadigini goster (uzun bas)
+        ffBilgi.setOnLongClickListener {
+            val g = Yol.test(File(Yol.ffmpeg.ifBlank { "/yok" }))
+            Arayuz.hata(
+                ctx, "ffmpeg testi",
+                "Yol: " + Yol.ffmpeg.ifBlank { "(yok)" } +
+                    "\nCalisiyor: " + (if (g.first) "EVET" else "HAYIR") +
+                    "\n\n" + Yol.ffmpegTest.take(900) +
+                    "\n\nNot: ffmpeg calismazsa video+ses ayri iner ve " +
+                    "Android'in MediaMuxer'i ile birlestirilir."
+            )
+            true
+        }
         ffDugme.setOnClickListener {
             val pd = Arayuz.yukleniyor(ctx, "ffmpeg indiriliyor (~30 MB)...")
             val hedef = File(ctx.filesDir, "ffmpeg").apply { mkdirs() }
@@ -553,7 +564,7 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                         Yol.kur(ctx)
                         ffYenile()
                         Kayit.ekle(ctx, "guncelleme", "ffmpeg " + r.optString("surum").take(60))
-                        val calisiyor = Yol.ffmpegSurum == "guncel"
+                        val calisiyor = Yol.ffmpeg.isNotBlank()
                         Arayuz.hata(
                             ctx, if (calisiyor) "ffmpeg guncellendi"
                             else "ffmpeg indirildi ama calistirilamadi",
@@ -582,6 +593,27 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         v.findViewById<MaterialSwitch>(R.id.altyaziDosya).apply {
             isChecked = Tercih.altyaziDosya
             setOnCheckedChangeListener { _, a -> Tercih.altyaziKaydet(a) }
+        }
+        // Varsayilan alt yazi dili: indirme penceresinde hazir secili gelir
+        v.findViewById<MaterialSwitch>(R.id.altyaziDosya).setOnLongClickListener {
+            val adlar = arrayOf("Yok", "Turkce (tr)", "Ingilizce (en)", "Otomatik: Turkce",
+                "Otomatik: Ingilizce")
+            val diller = arrayOf("", "tr", "en", "tr", "en")
+            val otolar = intArrayOf(0, 0, 0, 1, 1)
+            var secili = 0
+            for (i in diller.indices) {
+                if (diller[i] == Tercih.altyaziDil && otolar[i] == Tercih.altyaziOto) secili = i
+            }
+            AlertDialog.Builder(ctx)
+                .setTitle("Varsayilan alt yazi")
+                .setSingleChoiceItems(adlar, secili) { d, w ->
+                    Tercih.altyaziDilKaydet(diller[w], otolar[w])
+                    Arayuz.tost(ctx, "Alt yazi: " + adlar[w])
+                    d.dismiss()
+                }
+                .setNegativeButton("Kapat", null)
+                .show()
+            true
         }
         v.findViewById<MaterialSwitch>(R.id.arkaTakip).apply {
             isChecked = Tercih.arkaPlanTakip
