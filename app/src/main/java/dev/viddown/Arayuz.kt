@@ -112,6 +112,70 @@ object Arayuz {
         }
     }
 
+    /** Metni paylas (hata ekrani, tani vb.). */
+    fun paylas(c: Context, konu: String, metin: String) {
+        try {
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, konu)
+                putExtra(Intent.EXTRA_TEXT, metin)
+            }
+            c.startActivity(Intent.createChooser(i, "Paylas"))
+        } catch (t: Throwable) {
+            tost(c, "Paylasilamadi: " + (t.message ?: ""))
+        }
+    }
+
+    fun kopyala(c: Context, metin: String, etiket: String = "viddown") {
+        try {
+            val p = c.getSystemService(Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+            p.setPrimaryClip(android.content.ClipData.newPlainText(etiket, metin))
+            tost(c, "Kopyalandi")
+        } catch (t: Throwable) {
+            tost(c, "Kopyalanamadi")
+        }
+    }
+
+    /**
+     * Hata goruntuleyici: hatanin TAMAMINI kaydirilabilir, secilebilir
+     * metin olarak gosterir; kopyala / paylas / cihaz bilgisi ekle.
+     */
+    fun hataGoster(c: Context, baslik: String, hata: String, is: Is? = null) {
+        val ham = if (hata.isBlank()) "(hata metni yok)" else hata
+        val tv = TextView(c).apply {
+            text = ham
+            textSize = 12f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(C_FG)
+            setTextIsSelectable(true)
+            setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12))
+        }
+        val kay = ScrollView(c).apply {
+            addView(tv)
+            setPadding(0, 0, 0, 0)
+        }
+        val dlg = AlertDialog.Builder(c)
+            .setTitle(baslik.ifBlank { "Hata" })
+            .setView(kay)
+            .setPositiveButton("Kopyala") { _, _ -> kopyala(c, ham, "viddown hata") }
+            .setNeutralButton("Paylas") { _, _ ->
+                val ek = StringBuilder()
+                ek.append("viddown ").append(BuildConfig.VERSION_NAME).append("\n")
+                if (is != null) {
+                    ek.append(is.ad).append("\n").append(is.url).append("\n")
+                    ek.append("kalite: ").append(is.kalite).append(" · mod: ")
+                    ek.append(is.mod).append("\n")
+                }
+                ek.append("ffmpeg: ").append(Yol.ffmpegMetin()).append("\n\n")
+                ek.append(ham)
+                paylas(c, "viddown hata", ek.toString())
+            }
+            .setNegativeButton("Kapat", null)
+            .create()
+        dlg.show()
+    }
+
     /** Bos disk alani (MB). */
     /** "1:23" / "83" / "1:02:03" -> saniye */
     fun saniye(metin: String): Double {
@@ -217,6 +281,10 @@ object Arayuz {
 
     /** Secilen dosya bicimi: mp4 / mkv / m4a. */
     @Volatile var mod: String = "mp4"
+
+    // Kalite penceresinde secilen altyazi (tek seferlik is icin)
+    @Volatile var secAltyaziDil: String = ""
+    @Volatile var secAltyaziOto: Int = 0
 
     fun kaliteSec(f: Fragment, info: JSONObject, sec: (JSONObject, String?) -> Unit) {
         val c = f.requireContext()
@@ -330,6 +398,8 @@ object Arayuz {
         boya()
         kok.addView(bicimSatir)
 
+        altYaziSatiri(c, kok, info)
+
         val kaydir = ScrollView(c)
         val liste = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         kaydir.addView(liste)
@@ -405,6 +475,92 @@ object Arayuz {
         }
         kok.addView(iptal)
         return kok
+    }
+
+    /**
+     * Alt yazi dili satiri (YouTube). Video aday dilleri `altyazilar`
+     * alanindan gelir; secim tek seferlik is icin saklanir ve varsayilan
+     * tercih olarak da kaydedilir.
+     */
+    private fun altYaziSatiri(c: Context, kok: LinearLayout, info: JSONObject) {
+        secAltyaziDil = ""
+        secAltyaziOto = 0
+        val alts = info.optJSONArray("altyazilar") ?: JSONArray()
+        if (alts.length() == 0) return
+        val diller = ArrayList<Pair<String, Int>>()
+        val adlar = ArrayList<String>()
+        for (i in 0 until alts.length()) {
+            val a = alts.optJSONObject(i) ?: continue
+            diller.add(a.optString("dil") to a.optInt("oto", 0))
+            adlar.add(a.optString("ad", a.optString("dil")))
+        }
+        if (diller.isEmpty()) return
+
+        // Kayitli tercih bu videoda varsa hazir secili gelsin
+        if (Tercih.altyaziDil.isNotBlank()) {
+            var k = -1
+            for (i in diller.indices) {
+                if (diller[i].first == Tercih.altyaziDil &&
+                    diller[i].second == Tercih.altyaziOto
+                ) { k = i; break }
+            }
+            if (k < 0) for (i in diller.indices) {
+                if (diller[i].first == Tercih.altyaziDil) { k = i; break }
+            }
+            if (k >= 0) {
+                secAltyaziDil = diller[k].first
+                secAltyaziOto = diller[k].second
+            }
+        }
+
+        kok.addView(metin(c, "Alt yazi", 10.5f, C_DIM).apply {
+            setPadding(0, 0, 0, dp(c, 5))
+        })
+        val altTv = TextView(c).apply {
+            textSize = 12.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9))
+            isClickable = true
+            background = cam(C_CARD2, 10, true)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(c, 12)
+            }
+        }
+        val boya = {
+            var ad = "Yok"
+            if (secAltyaziDil.isNotBlank()) {
+                val k = diller.indexOfFirst {
+                    it.first == secAltyaziDil && it.second == secAltyaziOto
+                }
+                if (k >= 0 && k < adlar.size) ad = adlar[k]
+            }
+            altTv.text = ad + "  ▾"
+            altTv.setTextColor(if (secAltyaziDil.isBlank()) C_DIM else C_OK)
+            altTv.contentDescription = "Alt yazi dili: " + ad
+        }
+        altTv.setOnClickListener {
+            val secenekler = ArrayList<String>()
+            secenekler.add("Yok")
+            secenekler.addAll(adlar)
+            AlertDialog.Builder(c)
+                .setTitle("Alt yazi dili")
+                .setItems(secenekler.toTypedArray()) { _, w ->
+                    if (w == 0) {
+                        secAltyaziDil = ""
+                        secAltyaziOto = 0
+                    } else {
+                        val d = diller[w - 1]
+                        secAltyaziDil = d.first
+                        secAltyaziOto = d.second
+                    }
+                    Tercih.altyaziDilKaydet(secAltyaziDil, secAltyaziOto)
+                    boya()
+                }
+                .setNegativeButton("Kapat", null)
+                .show()
+        }
+        boya()
+        kok.addView(altTv)
     }
 
     private fun sureMetin(s: Double): String {
@@ -570,7 +726,11 @@ object Arayuz {
                     put("site", siteAdi)
                     put("bas", saniye(kesitBas.text.toString()))
                     put("son", saniye(kesitSon.text.toString()))
-                    put("altyazi_dosya", if (Tercih.altyaziDosya) 1 else 0)
+                    // Alt yazi: bu pencerede secilen dil (YouTube icin)
+                    val altDil = secAltyaziDil.ifBlank { Tercih.altyaziDil }
+                    put("altyazi_dil", altDil)
+                    put("altyazi_oto", secAltyaziOto)
+                    put("altyazi_dosya", if (Tercih.altyaziDosya || altDil.isNotBlank()) 1 else 0)
                 }
                 // #C: bu site icin secimi hatirla (sonraki bolum ayni gelir)
                 run {
@@ -628,6 +788,8 @@ object Arayuz {
             // yt-dlp sayfayi cozmezse sayfadaki akisi ara (dizi siteleri)
             put("sayfa_tara", 1)
             put("altyazi_dosya", if (Tercih.altyaziDosya) 1 else 0)
+            put("altyazi_dil", Tercih.altyaziDil)
+            put("altyazi_oto", Tercih.altyaziOto)
         }
     }
 

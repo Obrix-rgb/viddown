@@ -457,6 +457,37 @@ class DownloadService : Service() {
                             val a = r.optString("altyazi")
                             if (a.isNotBlank()) islem.altyazi = a
                         } catch (t: Throwable) { }
+                        // ffmpeg calismiyorsa Python iki parca indirdi:
+                        // birlestirmeyi Android'in MediaMuxer'i yapar.
+                        if (r.optInt("birlestir", 0) == 1) {
+                            val par = r.optJSONArray("parcalar")
+                            val vp = par?.optString(0) ?: ""
+                            val ap = par?.optString(1) ?: ""
+                            islem.asama = "Birlestiriliyor"
+                            Isler.haber()
+                            val guvenli = islem.ad
+                                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                                .take(100).ifBlank { "video" }
+                            val hedefDosya = File(klasor, guvenli + ".mp4")
+                            val s2 = Birlestir.birlestir(vp, ap, hedefDosya.absolutePath)
+                            if (s2.oldu) {
+                                yerel = s2.yol
+                                try { File(vp).delete() } catch (t: Throwable) { }
+                                try { File(ap).delete() } catch (t: Throwable) { }
+                                // bos gecici klasoru de sil
+                                try {
+                                    val g = File(vp).parentFile
+                                    if (g != null && g.absolutePath != klasor.absolutePath &&
+                                        (g.name.startsWith(".yt_") || g.name.startsWith(".tmp_"))
+                                    ) g.delete()
+                                } catch (t: Throwable) { }
+                                Kayit.ekle(this, "indirme",
+                                    "birlestirildi (MediaMuxer): " + islem.ad.take(40))
+                            } else {
+                                hata = "Birlestirme basarisiz: " + s2.hata +
+                                    "\nvideo: " + vp + "\nses: " + ap
+                            }
+                        }
                     }
                     // Devam icin yarim kalan klasor
                     try {
@@ -600,8 +631,11 @@ class DownloadService : Service() {
                 "\n\nIpucu: Ses/video kodegi konteynere uymadi. Baska kalite dene."
             a.contains("bot") || a.contains("sign in") || a.contains("cookies") ->
                 "\n\nIpucu: Ayarlar > Cerez bolumune cookies.txt icerigini ekle."
-            a.contains("ffmpeg") ->
-                "\n\nIpucu: Ses ayri geliyor; ffmpeg ikilisi gerekiyor."
+            a.contains("ffmpeg") || a.contains("merging of multiple") ->
+                "\n\nIpucu: Video ve ses ayri akislarda geliyor ve birlestirme " +
+                "basarisiz oldu. Bu surumde birlestirme Android'in kendi " +
+                "MediaMuxer'i ile yapilir; yine olmazsa Ayarlar'da ffmpeg " +
+                "satirina uzun basip test sonucunu bana gonder."
             a.contains("403") || a.contains("forbidden") ->
                 "\n\nIpucu: Akisin suresi dolmus olabilir. Sayfayi yenileyip tekrar dene."
             a.contains("drm") ->

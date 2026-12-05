@@ -41,7 +41,10 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Oturum hatırlama** — uygulama son açık sekmede ve tarayıcıdaki sekmelerle açılır
 - **Arka plan takibi** — WorkManager 6 saatte bir takip listesini kontrol eder; uygulama kapalıyken de yeni bölüm bulunur
 - **Gerçek duraklat / devam** — HLS'te inmiş parçalar saklanır, devam ederken baştan indirilmez; düz dosyalarda HTTP Range kullanılır
-- **Altyazı** — istenirse videoya gömülür, ayrıca yanına `.srt` yazılır; oynatıcı bu dosyayı gösterir (CC düğmesi)
+- **Altyazı** — istenirse videoya gömülür, ayrıca yanına `.srt`/`.vtt` yazılır; oynatıcı bu dosyayı gösterir (CC düğmesi)
+- **YouTube altyazı seçimi** — kalite penceresinde dil listesi (elle yazılan + otomatik); seçim hatırlanır, dosya videonun yanına iner
+- **Hata görüntüleyici** — başarısız işe dokun: hatanın **tamamı** kaydırılabilir metin olarak açılır; kopyala / paylaş (sürüm + ffmpeg durumu eklenir)
+- **ffmpeg çalışmıyorsa birlestirme yine olur** — video ve ses ayrı iner, Android'in kendi `MediaMuxer`'ı ile birleştirilir (yeniden kodlama yok, kalite kaybı yok)
 - **Arka planda ses** — M4A/MP3 dosyaları ekran kapalıyken bildirimden yönetilerek çalar
 - **Dizilere göre gruplama** — Geçmiş → Diziler: aynı dizinin bölümleri tek başlık altında katlanır
 - **Tek dokunuşla indir** — kalite penceresini atlar, site hafızasındaki kaliteyle kuyruğa ekler
@@ -141,7 +144,7 @@ app/src/main/python/viddown_core.py
 | Uygulama kapanınca bekleyen kuyruk | Diskten geri yüklenir (duraklatılmış işler dahil) |
 | Arka plan takibi | 6 saatte bir; Android pil kısıtlaması olan cihazlarda gecikebilir |
 | Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez |
-| ffmpeg | APK'da 7.x gömülü. Ayarlar'daki "ffmpeg güncelle" yalnızca yazılabilir klasöre indirir; Android 10+ buradan çalıştırmayı (W^X) engellediği için ikili denenir, çalışmazsa **silinir** ve gömülü sürüm kullanılır |
+| ffmpeg | APK'da 7.x gömülü. Uygulama her açılışta `-version` ile **gerçekten çalışıyor mu** diye test eder; çalışmayan ikili kullanılmaz. Çalışmıyorsa video+ses ayrı iner ve **MediaMuxer** ile birleştirilir (YouTube 1080p dahil). Ayarlar'daki "ffmpeg güncelle" yalnızca yazılabilir klasöre indirir; Android 10+ buradan çalıştırmayı (W^X) engellediği için ikili denenir, çalışmazsa **silinir** |
 | YouTube bot kontrolü | Çerez (`cookies.txt`) gerekir |
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
 
