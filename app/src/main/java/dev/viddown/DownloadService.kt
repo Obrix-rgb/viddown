@@ -48,13 +48,25 @@ class DownloadService : Service() {
 
         @Volatile private var duraklat = false
 
-        /** Kuyruga is ekle. */
-        fun ekle(c: Context, job: JSONObject) {
+        /** Kuyruga is ekle. Ayni adres zaten sirada/calisiyorsa eklenmez. */
+        fun ekle(c: Context, job: JSONObject): Boolean {
+            val url = try { job.optString("url") } catch (t: Throwable) { "" }
+            if (url.isNotBlank()) {
+                val ayni = kuyruk.any { it.optString("url") == url } ||
+                    acil.any { it.optString("url") == url } ||
+                    duran.any { it.optString("url") == url } ||
+                    calisanIdler.values.any { it.url == url }
+                if (ayni) {
+                    Kayit.ekle(c, "kuyruk", "yinelenen is atlandi: " + url.take(80))
+                    return false
+                }
+            }
             kuyruk.add(job)
             Bekleyen.kaydet(c.applicationContext, hepsi())
             val i = Intent(c, DownloadService::class.java)
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i)
             else c.startService(i)
+            return true
         }
 
         fun bekleyen(): Int = kuyruk.size + acil.size + calisan.get()
@@ -451,7 +463,17 @@ class DownloadService : Service() {
                             "download", job.toString(), klasor.absolutePath, Yol.ffmpeg, prog
                         ).toString()
                     )
-                    if (r.has("hata")) hata = r.optString("hata") else {
+                    if (r.has("hata")) {
+                        hata = r.optString("hata")
+                        // Hata olsa bile yarim segmentler varsa KAYBETME:
+                        // sonraki deneme kaldigi yerden devam eder.
+                        try {
+                            val d = r.optString("devam")
+                            if (d.isNotBlank()) job.put("devam", d)
+                        } catch (t: Throwable) { }
+                        val km = r.optDouble("kismi_mb", 0.0)
+                        if (km > 0) islem.mb = km
+                    } else {
                         yerel = r.optString("dosya")
                         try {
                             val a = r.optString("altyazi")
@@ -502,7 +524,12 @@ class DownloadService : Service() {
                 deneme++
                 islem.deneme = deneme
                 if (deneme > 2 || !yenidenDenenir(hata)) break
-                islem.asama = "Tekrar deneniyor (" + deneme + "/2)"
+                val devamVar = try {
+                    job.optString("devam").isNotBlank()
+                } catch (t: Throwable) { false }
+                islem.asama = if (devamVar)
+                    "Kaldigi yerden deneniyor (" + deneme + "/2)"
+                else "Tekrar deneniyor (" + deneme + "/2)"
                 Isler.haber()
                 Kayit.ekle(this, "indirme", "yeniden: " + islem.ad + " #" + deneme)
                 var b = 0
@@ -605,6 +632,8 @@ class DownloadService : Service() {
             islem.asama = "Hata"
             islem.bitti = true
             islem.durum = Durum.HATA
+            // "Yeniden dene" basta indirmesin: yarim segmentlerin yolu kayda gecsin
+            try { islem.isJson = job.toString() } catch (t: Throwable) { }
             Depo.ekle(this, islem)
             bildirGuncelle(
                 "Indirme basarisiz: " + islem.ad, islem.hata.take(120), 0.0, bitti = true
@@ -628,13 +657,25 @@ class DownloadService : Service() {
         } catch (t: Throwable) { }
     }
 
+    /**
+     * Yalnizca GECICI hatalarda tekrar dene. Kalici hatalarda tekrar denemek
+     * dosyayi bastan indirmekten baska ise yaramaz (film sitelerinde "tekrar
+     * tekrar iniyor" sikayetinin sebeplerinden biri buydu).
+     */
     private fun yenidenDenenir(h: String): Boolean {
         val a = h.lowercase()
-        if (a.contains("drm")) return false
-        if (a.contains("unsupported url")) return false
+        val kalici = arrayOf(
+            "drm", "unsupported url", "permission denied", "eperm",
+            "aes", "sifreli", "ffmpeg ikilisi", "no space", "enospc",
+            "disk dolu", "http error 40", " 401", " 403", " 404", " 410",
+            "is not a valid url", "birlestir", "mergemuxer",
+            "not supported", "desteklemiyor"
+        )
+        for (k in kalici) if (a.contains(k)) return false
         return a.contains("timeout") || a.contains("timed out") ||
-            a.contains("403") || a.contains("429") || a.contains("connection") ||
-            a.contains("temporary") || a.contains("5") && a.contains("http error")
+            a.contains("connection") || a.contains("reset by peer") ||
+            a.contains("temporary") || a.contains("too many requests") ||
+            a.contains("429") || a.contains("http error 5")
     }
 
     private fun ipucu(h: String): String {

@@ -229,16 +229,24 @@ object Medya {
             } catch (t: Throwable) { }
         }
 
+        // Gecici indirme klasorleri: yalnizca 6 saatten eskiyse temizle.
+        // (Devam eden bir filmin parcalarini silmek dosyayi bozardi.)
+        fun geciciSil(f: File) {
+            try {
+                if (simdi - f.lastModified() < 6L * 60 * 60 * 1000) return
+                f.listFiles()?.forEach { it.delete() }
+                f.delete()
+            } catch (t: Throwable) { }
+        }
+
         // 1) uygulama ici indirme klasoru (Android/data/.../files/Download)
         try {
             val kok = c.getExternalFilesDir("Download") ?: File(c.filesDir, "Download")
             kok.listFiles()?.forEach { f ->
                 if (f.isDirectory) {
-                    // yarim kalmis .tmp_* klasorleri
-                    if (f.name.startsWith(".tmp_")) {
-                        f.listFiles()?.forEach { sil(it) }
-                        try { f.delete() } catch (t: Throwable) { }
-                    }
+                    if (f.name.startsWith(".tmp_") || f.name.startsWith(".yt_") ||
+                        f.name.startsWith(".alt_")
+                    ) geciciSil(f)
                 } else if (f.absolutePath !in korunacak) {
                     sil(f)
                 }
@@ -251,10 +259,9 @@ object Medya {
                 if (f.isFile && (f.extension.lowercase() in MEDYA_UZANTI) &&
                     f.absolutePath !in korunacak
                 ) sil(f)
-                if (f.isDirectory && f.name.startsWith(".tmp_")) {
-                    f.listFiles()?.forEach { sil(it) }
-                    try { f.delete() } catch (t: Throwable) { }
-                }
+                if (f.isDirectory && (f.name.startsWith(".tmp_") ||
+                        f.name.startsWith(".yt_") || f.name.startsWith(".alt_"))
+                ) geciciSil(f)
             }
         } catch (t: Throwable) { }
 

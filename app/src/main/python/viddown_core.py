@@ -1,5 +1,6 @@
 """viddown_core - APK icindeki indirme cekirdegi. Girdi/cikti JSON string."""
 import json
+import hashlib
 import os
 import re
 import subprocess
@@ -132,7 +133,7 @@ def _attr(s):
 def parse_m3u8(text, base):
     d = {"master": False, "variants": [], "audio": [], "duration": 0.0,
          "segments": [], "drm": False, "live": False, "type": None,
-         "aes": False}
+         "aes": False, "init": ""}
     a = text.lower()
     if "widevine" in a or "playready" in a or "sample-aes" in a:
         d["drm"] = True
@@ -176,6 +177,13 @@ def parse_m3u8(text, base):
                     "name": at.get("NAME") or "",
                     "default": (at.get("DEFAULT") or "").lower() == "yes",
                     "url": urllib.parse.urljoin(base, at["URI"])})
+        elif s.startswith("#EXT-X-MAP:"):
+            # fMP4 / CMAF: parcalardan ONCE init segment yazilmali, yoksa
+            # birlestirilen dosya oynatilamaz.
+            at = _attr(s.split(":", 1)[1])
+            if at.get("URI"):
+                d["init"] = urllib.parse.urljoin(
+                    base, at["URI"].strip('"'))
         elif s.startswith("#EXTINF:"):
             try:
                 d["duration"] += float(s.split(":", 1)[1].split(",")[0])
@@ -443,6 +451,19 @@ def _indir_dosya(url, h, cikti, cb, hiz=0):
     return cikti
 
 
+def _klasor_bayt(klasor):
+    """Klasordeki toplam bayt (devam eden isin ne kadar indirdigini olcmek icin)."""
+    t = 0
+    try:
+        for f in os.listdir(klasor):
+            p = os.path.join(klasor, f)
+            if os.path.isfile(p):
+                t += os.path.getsize(p)
+    except Exception:
+        pass
+    return t
+
+
 def _sil_klasor(klasor):
     try:
         for f in os.listdir(klasor):
@@ -470,6 +491,58 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
     if not segs:
         raise RuntimeError("parca bulunamadi")
     os.makedirs(klasor, exist_ok=True)
+
+    # Devam eden klasorde FAZLA parca varsa (playlist kismis) karisiklik
+    # olusmasin: eski parcalari at, bastan indir.
+    # Ayrica playlist DEGISTIYSE (parca sayisi/yollari farkli) eski parcalar
+    # baska icerige ait olabilir: onlari kullanmak bozuk video uretir.
+    try:
+        def _yol(u):
+            return urllib.parse.urlsplit(u).path
+        imza = hashlib.md5((str(len(segs)) + "|" + _yol(segs[0]) + "|" +
+                            _yol(segs[-1])).encode("utf-8")).hexdigest()[:16]
+        imza_yol = os.path.join(klasor, ad + "_plan.txt")
+        eski = ""
+        if os.path.isfile(imza_yol):
+            try:
+                eski = open(imza_yol, "r").read().strip()
+            except Exception:
+                eski = ""
+        if eski and eski != imza:
+            for f in os.listdir(klasor):
+                if f.endswith(".part") or f.endswith("_init.seg"):
+                    try:
+                        os.remove(os.path.join(klasor, f))
+                    except Exception:
+                        pass
+        try:
+            with open(imza_yol, "w") as f:
+                f.write(imza)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+    try:
+        for f in os.listdir(klasor):
+            if not f.endswith(".part"):
+                continue
+            m = re.search(r"_(\d+)\.part$", f)
+            if m and int(m.group(1)) >= len(segs):
+                os.remove(os.path.join(klasor, f))
+    except Exception:
+        pass
+
+    # fMP4 init segmenti: parcalardan once yazilir
+    init_yol = ""
+    if d.get("init"):
+        init_yol = os.path.join(klasor, ad + "_init.seg")
+        if not (os.path.isfile(init_yol) and os.path.getsize(init_yol) > 0):
+            try:
+                _seg(d["init"], h, init_yol)
+            except Exception:
+                init_yol = ""
+
     toplam, bitti, bayt = len(segs), [0], [0]
     t0 = time.time()
     kilit = threading.Lock()
@@ -525,8 +598,15 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
         for f in [ex.submit(isle2, x) for x in enumerate(segs)]:
             f.result()
 
-    hedef = os.path.join(klasor, ad + ".ts")
+    hedef = os.path.join(klasor, ad + (".m4s" if init_yol else ".ts"))
     with open(hedef, "wb") as out:
+        if init_yol and os.path.isfile(init_yol):
+            with open(init_yol, "rb") as f:
+                while True:
+                    b = f.read(1048576)
+                    if not b:
+                        break
+                    out.write(b)
         for i in range(toplam):
             p = os.path.join(klasor, "%s_%05d.part" % (ad, i))
             with open(p, "rb") as f:
@@ -1018,7 +1098,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         if j.get("kind") == "dosya":
             sure = float(j.get("sure") or 0)
             cikti = os.path.join(outdir, ad + uzanti)
-            if ffmpeg_bin and os.path.isfile(ffmpeg_bin):
+            if _ff_calisir(ffmpeg_bin):
                 _ffmpeg_hls(j["url"], None, h, ffmpeg_bin, cikti, cb, sure, mod,
                             kesit["bas"], kesit["son"], alt_yol,
                             int(j.get("hiz") or 0))
@@ -1033,35 +1113,42 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             sure = float(j.get("sure") or 0)
             cikti = os.path.join(outdir, ad + uzanti)
             hz_j = int(j.get("hiz") or 0)
-            ff_var = bool(ffmpeg_bin and os.path.isfile(ffmpeg_bin))
+            # DIKKAT: dosya var diye ffmpeg "calisiyor" sayilmaz. Calismayan
+            # ikiliyle yola cikmak, koca filmi indirip BIRLESTIRME asamasinda
+            # kaybetmeye ve her denemede bastan indirmeye yol aciyordu.
+            ff_ok = _ff_calisir(ffmpeg_bin)
+            ses_var = bool(j.get("audio"))
+            ses_modu = mod in ("m4a", "mp3")
 
-            # Hiz siniri isteniyor ama ffmpeg -bandwidth desteklemiyorsa:
-            # once sifrelenmemis mi diye bak, oyleyse segment yolu (sinirli) kullan.
-            segment_once = False
-            if ff_var and hz_j > 0 and not _bw_destek(ffmpeg_bin):
+            # --- strateji secimi -------------------------------------------
+            # Sifreli (AES-128) akis: tek yol ffmpeg.
+            # Sifresiz akis: PARCA YOLU — cunku kaldigi yerden devam eder ve
+            # ffmpeg calismasa da MediaMuxer ile birlestirilebilir.
+            sifreli = False
+            if ff_ok:
                 try:
                     raw0, fin0 = _get(j["url"], h, limit=3000000, timeout=30)
                     dm = parse_m3u8(raw0.decode("utf-8", "ignore"), fin0)
-                    segment_once = (not dm["aes"]) and (not dm["drm"])
                     if dm["master"] and dm["variants"]:
                         vu = sorted(dm["variants"], key=lambda x: -(x["h"] or 0))[0]["url"]
                         raw1, fin1 = _get(vu, h, limit=3000000, timeout=30)
-                        dm1 = parse_m3u8(raw1.decode("utf-8", "ignore"), fin1)
-                        segment_once = (segment_once and not dm1["aes"]
-                                        and not dm1["drm"])
+                        dm = parse_m3u8(raw1.decode("utf-8", "ignore"), fin1)
+                    sifreli = bool(dm.get("aes") or dm.get("drm"))
                 except Exception:
-                    segment_once = False
+                    sifreli = False
 
-            # Devam eden iste yarim segmentler var: ffmpeg basa donemez,
-            # bu yuzden segment yolu (kaldigi yerden) kullanilir.
             if devam_var:
-                segment_once = True
-                son = "devam: segment yolu"
+                klasor = devam
+                hazir_mb = round(_klasor_bayt(klasor) / 1048576.0, 1)
+                cb.onProgress(0.0, hazir_mb, 0.0, 0.0, 0,
+                              "Devam: %.1f MB hazir" % hazir_mb)
+            else:
+                klasor = tempfile.mkdtemp(prefix=".tmp_", dir=outdir)
 
-            # 1) ffmpeg dogrudan (AES-128 / ayri ses / altyazi hepsi cozulur)
-            if ff_var and not segment_once:
+            # 1) Yalnizca sifreli akista ya da sadece-ses isteginde ffmpeg
+            if ff_ok and (sifreli or ses_modu):
                 try:
-                    cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Indiriliyor")
+                    cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Indiriliyor (sifreli)")
                     _ffmpeg_hls(j["url"], j.get("audio") or None, h,
                                 ffmpeg_bin, cikti, cb, sure, mod,
                                 kesit["bas"], kesit["son"], alt_yol, hz_j)
@@ -1069,61 +1156,87 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                     return _j({"dosya": cikti, "boyut_mb":
                                round(os.path.getsize(cikti) / 1048576.0, 1)})
                 except Exception as e:
-                    son = str(e)[:200]
+                    if "IPTAL" in str(e):
+                        raise
                     if os.path.isfile(cikti):
                         try:
                             os.remove(cikti)
                         except Exception:
                             pass
-                    # ffmpeg basarisizsa asagida Python indiricisi denenir
-            else:
-                son = "hiz siniri icin segment yolu" if ff_var else "ffmpeg yok"
+                    raise RuntimeError(
+                        "Sifreli akis ffmpeg ile indirilemedi: %s" % str(e)[:300])
 
-            # 2) Python segment indiricisi (hiz sinirini uygular)
-            # Devam eden is ayni klasoru kullanir; yeni is benzersiz klasor alir.
-            if devam_var:
-                klasor = devam
-            else:
-                klasor = tempfile.mkdtemp(prefix=".tmp_", dir=outdir)
-            ses_var = bool(j.get("audio"))
+            if ses_modu:
+                raise RuntimeError(
+                    "Sadece ses (m4a/mp3) icin ffmpeg gerekiyor; bu cihazda "
+                    "calismiyor. MP4 olarak indirip oynatabilirsin.")
+
+            # 2) Parca yolu (sifresiz) — kaldigi yerden devam eder
             try:
                 v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,
                               0.5 if ses_var else 1.0, "Video", hz_j)
                 a = _indir_pl(j["audio"], h, klasor, "a", cb, 45.0, 0.5,
                               "Ses", hz_j) if ses_var else None
             except Exception as e_seg:
-                # Sifreli akista segment yolu olmaz: ffmpeg'e geri don
-                if ff_var and "AES" in str(e_seg):
-                    _sil_klasor(klasor)
-                    cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Sifreli akis: ffmpeg")
-                    _ffmpeg_hls(j["url"], j.get("audio") or None, h,
-                                ffmpeg_bin, cikti, cb, sure, mod,
-                                kesit["bas"], kesit["son"], alt_yol, hz_j)
-                    cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
-                    return _j({"dosya": cikti, "boyut_mb":
-                               round(os.path.getsize(cikti) / 1048576.0, 1)})
+                if "IPTAL" in str(e_seg):
+                    raise
+                # Erken hata + sifreli olabilir: ffmpeg son bir sans (ancak
+                # neredeyse hic veri inmemediyse; yoksa bastan indirmeyiz).
+                if ff_ok and _klasor_bayt(klasor) < 5 * 1048576:
+                    try:
+                        _sil_klasor(klasor)
+                        cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "ffmpeg deneniyor")
+                        _ffmpeg_hls(j["url"], j.get("audio") or None, h,
+                                    ffmpeg_bin, cikti, cb, sure, mod,
+                                    kesit["bas"], kesit["son"], alt_yol, hz_j)
+                        cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                        return _j({"dosya": cikti, "boyut_mb":
+                                   round(os.path.getsize(cikti) / 1048576.0, 1)})
+                    except Exception:
+                        pass
                 raise
+
             cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
-            if not ff_var:
+
+            # ffmpeg yok: iki parcayi MediaMuxer'a birak (Kotlin birlestirir)
+            if not ff_ok:
                 if a:
-                    raise RuntimeError(
-                        "Ses ayri akista: ffmpeg ikilisi gerekli "
-                        "(jniLibs/arm64-v8a/libffmpeg.so)")
-                cikti = os.path.join(outdir, ad + ".ts")
+                    return _j({"parcalar": [v, a], "birlestir": 1,
+                               "boyut_mb": round((os.path.getsize(v) +
+                                                  os.path.getsize(a)) / 1048576.0, 1)})
+                # fMP4 (init + parcalar) zaten gecerli bir MP4'tur
+                yeni_uz = ".mp4" if v.lower().endswith(".m4s") else ".ts"
+                cikti = os.path.join(outdir, ad + yeni_uz)
+                if os.path.isfile(cikti):
+                    os.remove(cikti)
                 os.replace(v, cikti)
-            else:
-                cikti = os.path.join(outdir, ad + ".mp4")
-                cmd = [ffmpeg_bin, "-hide_banner", "-nostdin", "-y",
-                       "-loglevel", "error", "-i", v]
+                _sil_klasor(klasor)
+                cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                return _j({"dosya": cikti, "boyut_mb":
+                           round(os.path.getsize(cikti) / 1048576.0, 1)})
+
+            # ffmpeg var: tekrar kodlamadan birlestir
+            cikti = os.path.join(outdir, ad + ".mp4")
+            cmd = [ffmpeg_bin, "-hide_banner", "-nostdin", "-y",
+                   "-loglevel", "error", "-i", v]
+            if a:
+                cmd += ["-i", a]
+            cmd += ["-map", "0:v:0"]
+            cmd += (["-map", "1:a:0?"] if a else ["-map", "0:a:0?"])
+            cmd += ["-c", "copy", "-movflags", "+faststart", cikti]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=7200)
+            if r.returncode != 0 or not os.path.isfile(cikti):
+                # ffmpeg birlestiremedi: MediaMuxer'a sans ver (veri kaybi yok)
+                try:
+                    if os.path.isfile(cikti):
+                        os.remove(cikti)
+                except Exception:
+                    pass
                 if a:
-                    cmd += ["-i", a]
-                cmd += ["-map", "0:v:0"]
-                cmd += (["-map", "1:a:0?"] if a else ["-map", "0:a:0?"])
-                cmd += ["-c", "copy", "-movflags", "+faststart", cikti]
-                r = subprocess.run(cmd, capture_output=True, text=True,
-                                   timeout=7200)
-                if r.returncode != 0 or not os.path.isfile(cikti):
-                    raise RuntimeError("ffmpeg: " + (r.stderr or "")[-300:])
+                    return _j({"parcalar": [v, a], "birlestir": 1,
+                               "boyut_mb": round((os.path.getsize(v) +
+                                                  os.path.getsize(a)) / 1048576.0, 1)})
+                raise RuntimeError("ffmpeg birlestirme: " + (r.stderr or "")[-300:])
             for p in (v, a):
                 try:
                     if p and os.path.isfile(p):
@@ -1144,9 +1257,13 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         alt_iste = (int(j.get("altyazi_dosya") or 0) == 1) and bool(alt_dil or True)
         # ffmpeg gercekten calisiyor mu? (dosya olmasi yetmez)
         ff_ok = _ff_calisir(ffmpeg_bin)
-        # Her is KENDI gecici klasorune indirir: paralel indirmelerde ayni
-        # baslikli dosyalar ve altyazilar birbirine karismasin.
-        yt_klasor = tempfile.mkdtemp(prefix=".yt_", dir=outdir)
+        # Her is KENDI gecici klasorune indirir. Klasor adi URL+kalite+mod'dan
+        # turetilir: ayni is yeniden denenirse yt-dlp .part dosyalarini bulur ve
+        # BASTAN indirmez (film/dizi sitelerinde "tekrar tekrar iniyor" sikayeti).
+        _h = hashlib.md5(((j.get("url") or "") + "|" + str(yh) + "|" +
+                          mod_j).encode("utf-8")).hexdigest()[:12]
+        yt_klasor = os.path.join(outdir, ".yt_" + _h)
+        os.makedirs(yt_klasor, exist_ok=True)
 
         # ffmpeg calismiyorsa birlestirme YAPILAMAZ: iki parcayi ayri indirip
         # MediaMuxer'a birak. Boylece "ffmpeg is not installed" hatasi olusmaz.
@@ -1218,6 +1335,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                     adresler = [u for u in (tara.get("adresler") or [])
                                 if ".m3u8" in u.lower() or ".mpd" in u.lower()]
                     son_hata = None
+                    bas_t = time.time()
                     for u2 in adresler[:6]:
                         try:
                             cikti2 = os.path.join(outdir, ad + uzanti)
@@ -1228,6 +1346,15 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                                        round(os.path.getsize(cikti2) / 1048576.0, 1)})
                         except Exception as e2:
                             son_hata = e2
+                            try:
+                                if os.path.isfile(cikti2):
+                                    os.remove(cikti2)
+                            except Exception:
+                                pass
+                            # Bir aday gercekten indirmeye basladi ve uzun surdu:
+                            # digerlerini denemek bastan indirmek olur.
+                            if time.time() - bas_t > 90:
+                                break
                             continue
                     if son_hata is not None:
                         raise son_hata
@@ -1286,6 +1413,13 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                    "boyut_mb": round(os.path.getsize(hedef) / 1048576.0, 1)})
     except Exception as e:
         mesaj = "%s: %s" % (type(e).__name__, str(e)[:1500])
+        # Alt yazi gibi yardimci dosyalari da say, ama karar segmentler icin:
+        kalan = 0
+        try:
+            if klasor and os.path.isdir(klasor):
+                kalan = _klasor_bayt(klasor)
+        except Exception:
+            kalan = 0
         if "IPTAL" in str(e):
             try:
                 if klasor and os.path.isdir(klasor):
@@ -1295,7 +1429,18 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             return _j({"hata": mesaj, "iptal": True,
                        "devam": klasor if (klasor and os.path.isdir(klasor)
                                            and _klasor_dolu(klasor)) else ""})
-        return _j({"hata": mesaj})
+        # ONEMLI: hata olsa bile yarim segmentleri KAYBETME. Sonraki deneme
+        # "devam" klasorunu gorur ve bastan indirmez (tekrar tekrar indirme
+        # sikayetinin kok nedeni buydu).
+        devam_yol = ""
+        try:
+            if klasor and os.path.isdir(klasor) and \
+                    any(f.endswith(".part") for f in os.listdir(klasor)):
+                devam_yol = klasor
+        except Exception:
+            devam_yol = ""
+        return _j({"hata": mesaj, "devam": devam_yol,
+                   "kismi_mb": round(kalan / 1048576.0, 1) if kalan else 0})
 
 
 def altyazi_indir(url, dil, oto, klasor, ad, hj="", workdir="", ffmpeg_bin=""):
