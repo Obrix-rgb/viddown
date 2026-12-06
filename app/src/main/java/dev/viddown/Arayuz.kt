@@ -743,8 +743,8 @@ object Arayuz {
                         } catch (t: Throwable) { }
                     }
                 }
-                DownloadService.ekle(c2, job)
-                tost(c2, "Kuyruga eklendi")
+                val eklendi = DownloadService.ekle(c2, job)
+                tost(c2, if (eklendi) "Kuyruga eklendi" else "Bu adres zaten kuyrukta")
             }
             .setNegativeButton("Vazgec", null)
             .show()
@@ -797,7 +797,6 @@ object Arayuz {
     fun otoKuyruk(c: Context, url: String, ad: String, site: String = ""): Boolean {
         return try {
             DownloadService.ekle(c.applicationContext, otoJob(url, ad, site))
-            true
         } catch (t: Throwable) { false }
     }
 
@@ -925,8 +924,10 @@ object Arayuz {
             val etiket = if (sec != null && sec.length() > 0) {
                 sec.optJSONObject(0)?.optString("etiket") ?: ""
             } else ""
-            DownloadService.ekle(c.applicationContext, otoJob(link, baslik, site, "", yuk, etiket))
-            tost(c, "Kuyruga eklendi (tek dokunus)")
+            val eklendi = DownloadService.ekle(
+                c.applicationContext, otoJob(link, baslik, site, "", yuk, etiket))
+            tost(c, if (eklendi) "Kuyruga eklendi (tek dokunus)"
+            else "Bu adres zaten kuyrukta")
         } catch (t: Throwable) {
             tost(c, "Eklenemedi: " + (t.message ?: ""))
         }

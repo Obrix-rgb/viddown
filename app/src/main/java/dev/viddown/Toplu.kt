@@ -87,8 +87,7 @@ object Toplu {
                                 put("kapak", r.optString("kapak"))
                                 put("site", "")
                             }
-                            DownloadService.ekle(uyg, job)
-                            eklenen++
+                            if (DownloadService.ekle(uyg, job)) eklenen++ else hatali++
                         }
                     }
                 } catch (t: Throwable) {

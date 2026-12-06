@@ -144,11 +144,27 @@ app/src/main/python/viddown_core.py
 | Uygulama kapanınca bekleyen kuyruk | Diskten geri yüklenir (duraklatılmış işler dahil) |
 | Arka plan takibi | 6 saatte bir; Android pil kısıtlaması olan cihazlarda gecikebilir |
 | Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez |
+| Tekrar deneme | Yalnızca geçici ağ hatalarında; yarım parçalar saklandığı için yeniden deneme **baştan indirmez** |
 | ffmpeg | APK'da 7.x gömülü. Uygulama her açılışta `-version` ile **gerçekten çalışıyor mu** diye test eder; çalışmayan ikili kullanılmaz. Çalışmıyorsa video+ses ayrı iner ve **MediaMuxer** ile birleştirilir (YouTube 1080p dahil). Ayarlar'daki "ffmpeg güncelle" yalnızca yazılabilir klasöre indirir; Android 10+ buradan çalıştırmayı (W^X) engellediği için ikili denenir, çalışmazsa **silinir** |
 | YouTube bot kontrolü | Çerez (`cookies.txt`) gerekir |
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
 
 ## Sürüm notları
+
+**6.8**
+- **"Tekrar tekrar indiriyor" düzeltildi** (film/dizi siteleri): hata alınca yarım kalan parçalar artık silinmez; yeniden deneme **kaldığı yerden** sürer
+- HLS'te strateji baştan seçilir: şifresiz akış → parça yolu (devam edebilir), AES-128 → ffmpeg. Çalışmayan ffmpeg ile boşuna indirmeye başlanmaz
+- ffmpeg çalışmasa bile **ayrı sesli HLS** indirilir: video+ses ayrı iner, MediaMuxer birleştirir (`Ses ayri akista: ffmpeg gerekli` hatası bitti)
+- fMP4/CMAF (`EXT-X-MAP`) desteği: init segmenti parçalardan önce yazılır
+- Aynı adres kuyrukta/çalışıyorsa **ikinci kez eklenmez**
+- Kalıcı hatalarda (403, DRM, izin, birleştirme) yeniden deneme yapılmaz; sadece geçici ağ hatalarında denenir
+- Geçici klasör temizliği 6 saatten eskilerle sınırlandı (devam eden filmin parçaları silinmiyor)
+- Playlist değişirse (bölüm sayısı/yolları farklı) eski parçalar otomatik atılır
+
+**6.7** (özet)
+- YouTube altyazı seçimi (elle + otomatik diller), `.srt`/`.vtt` videonun yanına
+- Hata görüntüleyici (tam metin, kopyala/paylaş)
+- ffmpeg gerçekten çalışıyor mu testi + MediaMuxer ile birleştirme (`ffmpeg is not installed` bitti)
 
 **6.5**
 - Arka plan takibi (WorkManager, 6 saatte bir) — uygulama kapalıyken de yeni bölüm bulunur

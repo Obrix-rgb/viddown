@@ -298,9 +298,16 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                             Arayuz.tost(c, "Bu is yeniden baslatilamaz")
                         } else {
                             try {
-                                DownloadService.ekle(c, org.json.JSONObject(ham))
+                                // Hata kaydinda "devam" klasoru varsa korunur:
+                                // yeniden denerken bastan indirmez.
+                                val eklendi = DownloadService.ekle(
+                                    c, org.json.JSONObject(ham))
                                 Isler.sil(x.id)
-                                Arayuz.tost(c, "Kuyruga geri eklendi")
+                                Arayuz.tost(
+                                    c,
+                                    if (eklendi) "Kuyruga geri eklendi"
+                                    else "Bu adres zaten kuyrukta"
+                                )
                                 yenile()
                             } catch (t: Throwable) {
                                 Arayuz.tost(c, "Hata: " + (t.message ?: ""))
@@ -358,9 +365,13 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                         var n = 0
                         l.filter { it.hatali && it.isJson.isNotBlank() }.forEach {
                             try {
-                                DownloadService.ekle(requireContext(), org.json.JSONObject(it.isJson))
-                                Isler.sil(it.id)
-                                n++
+                                if (DownloadService.ekle(
+                                        requireContext(), org.json.JSONObject(it.isJson)
+                                    )
+                                ) {
+                                    Isler.sil(it.id)
+                                    n++
+                                }
                             } catch (t: Throwable) { }
                         }
                         Arayuz.tost(requireContext(), n.toString() + " is kuyruga eklendi")
