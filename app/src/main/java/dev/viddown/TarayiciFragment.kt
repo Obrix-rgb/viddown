@@ -1217,11 +1217,22 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                             (if (tasinan > 0) " · Downloads/Viddown" else "")
                     )
                 } else {
+                    var ayrinti = hata
+                    if (ayrinti.isBlank()) {
+                        try {
+                            val hs = r.optJSONArray("hatalar")
+                            if (hs != null) {
+                                val sb = StringBuilder()
+                                for (i in 0 until hs.length()) {
+                                    sb.append(hs.optString(i)).append("\n")
+                                }
+                                ayrinti = sb.toString().trim()
+                            }
+                        } catch (t: Throwable) { }
+                    }
                     Arayuz.hata(
                         c, "Altyazi indirilemedi",
-                        hata.ifBlank {
-                            r.optJSONArray("hatalar")?.joinToString("\n") ?: "bilinmeyen hata"
-                        }.take(600)
+                        ayrinti.ifBlank { "bilinmeyen hata" }.take(600)
                     )
                 }
             }

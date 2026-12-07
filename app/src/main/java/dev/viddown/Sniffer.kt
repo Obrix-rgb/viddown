@@ -114,14 +114,6 @@ object Sniffer {
         return ADAY_UZANTI.containsMatchIn(u) && ANAHTAR.containsMatchIn(u)
     }
 
-    /** Altyazi (VTT / sublist) adresi mi? */
-    fun altyaziMi(url: String): Boolean {
-        val u = url.lowercase().substringBefore("?")
-        if (u.endsWith(".vtt") || u.endsWith(".webvtt") || u.endsWith(".srt")) return true
-        val yol = u.substringAfterLast("/")
-        return yol.startsWith("sublist") && yol.endsWith(".txt")
-    }
-
     fun segmentMi(url: String): Boolean {
         val u = url.lowercase().substringBefore("?").substringBefore("#")
         return Regex("\\.(ts|m4s|mp4|aac|m4a|vtt|key)$").containsMatchIn(u) &&
@@ -312,9 +304,11 @@ object Sniffer {
     /** Altyazi/segment listesi gibi video olmayan girdiler. */
     fun altyaziMi(url: String): Boolean {
         val u = url.lowercase()
-        return u.contains("sublist") || u.contains("subtitle") ||
-            Regex("(^|[/._-])sub([._-]|s?[0-9])").containsMatchIn(u) ||
-            u.endsWith(".vtt") || u.endsWith(".srt")
+        val yol = u.substringBefore("?").substringBefore("#").substringAfterLast("/")
+        if (u.contains(".vtt") || u.contains(".srt")) return true
+        // sublist_2.txt = altyazi; sublist_aud1.txt = SES akisi (altyazi degil)
+        if (yol.startsWith("sublist")) return !yol.contains("aud")
+        return u.contains("subtitle") && !u.contains("aud")
     }
 
     fun list(): List<Cap> = m.values.sortedByDescending { it.kaynak.startsWith("govde") }
