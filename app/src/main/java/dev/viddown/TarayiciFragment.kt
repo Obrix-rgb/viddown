@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
@@ -838,8 +839,18 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     return@runOnUiThread
                 }
                 bilgi.text = bilgiMetni(r)
+                // Altyazi: master'da SUBTITLES grubu varsa listeye ekle
+                try {
+                    val alts = r.optJSONArray("altyazilar")
+                    if (alts != null) {
+                        for (i in 0 until alts.length()) {
+                            val a = alts.optJSONObject(i) ?: continue
+                            val u = a.optString("url")
+                            if (u.isNotBlank()) Sniffer.altyaziEkle(u)
+                        }
+                    }
+                } catch (t: Throwable) { }
                 val sec = r.optJSONArray("secenekler") ?: return@runOnUiThread
-                if (sec.length() <= 1) return@runOnUiThread
                 secenekKutu.addView(TextView(c).apply {
                     text = "Kalite sec (dogrudan indir)"
                     textSize = 10.5f
@@ -850,12 +861,14 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     val o = sec.optJSONObject(i) ?: continue
                     val u = o.optString("url")
                     if (u.isBlank()) continue
+                    val uz = o.optString("uzanti")
                     val satir = TextView(c).apply {
                         text = o.optString("etiket") + "  ·  " +
                             (if (o.optInt("kbps") > 0)
                                 "%.1f Mbps".format(o.optInt("kbps") / 1000.0) else "-") +
                             (if (o.optDouble("mb") > 0)
-                                "  ·  ~%.0f MB".format(o.optDouble("mb")) else "")
+                                "  ·  ~%.0f MB".format(o.optDouble("mb")) else "") +
+                            (if (uz.isNotBlank()) "  ·  " + uz else "")
                         textSize = 12.5f
                         setTextColor(0xFFE4F2E9.toInt())
                         background = cam(0xFF14211A.toInt())
@@ -863,12 +876,26 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         setPadding(dp(12), dp(10), dp(12), dp(10))
                         setOnClickListener {
                             dlgKapat()
-                            coz(Cap(u, en.headers, en.host, en.path, en.sayfa, en.kaynak))
+                            if (o.optInt("ses_only") == 1) sesIndir(u, en, o.optString("etiket"))
+                            else coz(Cap(u, en.headers, en.host, en.path, en.sayfa, en.kaynak))
                         }
                         setOnLongClickListener { kopyala(u); true }
                     }
                     secenekKutu.addView(satir, LinearLayout.LayoutParams(-1, -2).apply {
                         bottomMargin = dp(5)
+                    })
+                }
+                // ---- altyazilar: .srt olarak indir ----
+                val alts2 = Sniffer.altyaziListe()
+                if (alts2.isNotEmpty()) {
+                    secenekKutu.addView(TextView(c).apply {
+                        text = "Altyazıları .srt indir (" + alts2.size + ")"
+                        textSize = 12.5f
+                        setTextColor(0xFF6FD58C.toInt())
+                        gravity = android.view.Gravity.CENTER
+                        isClickable = true
+                        setPadding(0, dp(12), 0, dp(6))
+                        setOnClickListener { dlgKapat(); altyaziIndir(alts2) }
                     })
                 }
             }
@@ -932,6 +959,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         } else if (r.optDouble("boyut_mb", 0.0) > 0) {
             parca.add("~%.0f MB".format(r.optDouble("boyut_mb")))
         }
+        val uz = r.optString("uzanti")
+        if (uz.isNotBlank()) parca.add(uz)
+        val alt = r.optJSONArray("altyazilar")
+        if (alt != null && alt.length() > 0) parca.add(alt.length().toString() + " altyazı")
         return parca.joinToString("  ·  ")
     }
 
@@ -1082,13 +1113,19 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 .show()
             return
         }
-        val etiketler = hs.take(120).map {
-            (if (it.tip == "aday") "\u2605 " else "\u00b7 ") + it.ozet
-        }.toTypedArray()
+        val alts = Sniffer.altyaziListe()
+        val onek = if (alts.isNotEmpty()) 1 else 0
+        val etiketler = ArrayList<String>()
+        if (onek == 1) etiketler.add("\u2b07 Altyazıları .srt indir (" + alts.size + ")")
+        hs.take(120).forEach {
+            etiketler.add((if (it.tip == "aday") "\u2605 " else "\u00b7 ") + it.ozet)
+        }
 
         AlertDialog.Builder(ctx)
             .setTitle("Yakalanan istekler (" + hs.size + ")")
-            .setItems(etiketler) { _, i -> istekSec(hs[i]) }
+            .setItems(etiketler.toTypedArray()) { _, i ->
+                if (onek == 1 && i == 0) altyaziIndir(alts) else istekSec(hs[i - onek])
+            }
             .setNeutralButton("Tumu kopyala") { _, _ ->
                 kopyala(hs.joinToString("\n") { it.url })
             }
@@ -1097,7 +1134,111 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             .show()
     }
 
+    /** Ayri ses akisini (hdfilmcehennemi vb.) m4a olarak kuyruga atar. */
+    private fun sesIndir(url: String, en: Cap, etiket: String) {
+        val c = requireContext()
+        try {
+            val bas = JSONObject()
+            en.headers.forEach { (k, v) -> bas.put(k, v) }
+            Profil.tamamla(bas, url, sayfaUrl)
+            if (!bas.has("Referer") && sayfaUrl.isNotBlank()) bas.put("Referer", sayfaUrl)
+            cerezEkle(bas, url, sayfaUrl)
+            val ad = (en.path.substringAfterLast("/").substringBefore(".")
+                .ifBlank { "ses" }) + " ses"
+            val job = JSONObject().apply {
+                put("kind", "hls")
+                put("url", url)
+                put("audio", "")
+                put("ses_only", 1)
+                put("headers", bas.toString())
+                put("ad", ad.take(90))
+                put("kalite", etiket)
+                put("yukseklik", 0)
+                put("sure", 0.0)
+                put("mod", "m4a")
+                put("kapak", "")
+                put("site", en.host)
+                put("bas", 0.0)
+                put("son", 0.0)
+                put("altyazi_dosya", 0)
+            }
+            DownloadService.ekle(c.applicationContext, job)
+            Arayuz.tost(c, "Ses indirme kuyruga eklendi")
+        } catch (t: Throwable) {
+            Arayuz.tost(c, "Eklenemedi: " + (t.message ?: ""))
+        }
+    }
+
+    /** Yakalanan VTT/sublist adreslerini indirip .srt'ye cevirir. */
+    private fun altyaziIndir(liste: List<String>) {
+        if (liste.isEmpty()) return
+        val c = requireContext()
+        val app = c.applicationContext
+        val pd = Arayuz.yukleniyor(c, "Altyazi indiriliyor (" + liste.size + ")...")
+        Thread {
+            val bas = JSONObject()
+            try {
+                Profil.tamamla(bas, liste[0], sayfaUrl)
+                if (!bas.has("Referer") && sayfaUrl.isNotBlank()) bas.put("Referer", sayfaUrl)
+            } catch (t: Throwable) { }
+            val r = try {
+                Arayuz.py(
+                    app, "altyazi_toplu", JSONArray(liste).toString(), bas.toString(),
+                    app.filesDir.absolutePath, "altyazi"
+                )
+            } catch (t: Throwable) {
+                JSONObject().put("hata", t.message ?: "hata")
+            }
+            // Downloads/Viddown'a da kopyala
+            var tasinan = 0
+            try {
+                val ds = r.optJSONArray("dosyalar")
+                if (ds != null) {
+                    for (i in 0 until ds.length()) {
+                        val y = ds.optString(i)
+                        if (y.isBlank()) continue
+                        val f = java.io.File(y)
+                        if (f.isFile) {
+                            val u = Medya.yayinla(app, f)
+                            if (u.isNotBlank()) tasinan++
+                        }
+                    }
+                }
+            } catch (t: Throwable) { }
+            val adet = r.optInt("adet", 0)
+            val hata = r.optString("hata")
+            activity?.runOnUiThread {
+                try { pd.dismiss() } catch (t: Throwable) { }
+                if (!isAdded) return@runOnUiThread
+                if (adet > 0) {
+                    Arayuz.tost(
+                        c,
+                        adet.toString() + " altyazi .srt kaydedildi" +
+                            (if (tasinan > 0) " · Downloads/Viddown" else "")
+                    )
+                } else {
+                    Arayuz.hata(
+                        c, "Altyazi indirilemedi",
+                        hata.ifBlank {
+                            r.optJSONArray("hatalar")?.joinToString("\n") ?: "bilinmeyen hata"
+                        }.take(600)
+                    )
+                }
+            }
+        }.start()
+    }
+
     private fun istekSec(h: Ham) {
+        if (Sniffer.altyaziMi(h.url)) {
+            AlertDialog.Builder(requireContext())
+                .setTitle("Altyazi")
+                .setMessage(h.url.take(400))
+                .setPositiveButton("Altyazi (.srt) indir") { _, _ -> altyaziIndir(listOf(h.url)) }
+                .setNeutralButton("Kopyala") { _, _ -> kopyala(h.url) }
+                .setNegativeButton("Kapat", null)
+                .show()
+            return
+        }
         AlertDialog.Builder(requireContext())
             .setTitle(h.host)
             .setMessage(h.url.take(500))

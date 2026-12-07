@@ -78,6 +78,8 @@ object Sniffer {
 
     private val m = ConcurrentHashMap<String, Cap>()
     private val ham = CopyOnWriteArrayList<Ham>()
+    /** Yakalanan altyazi adresleri (VTT / sublist) — .srt'ye cevirmek icin. */
+    private val altyazilar = CopyOnWriteArrayList<String>()
     private val alinan = HashSet<String>()      // yanıtı işlenmiş URL'ler
     /** Indirmeye tasinmamasi gereken basliklar. Digerleri AYNEN korunur. */
     private val at = setOf(
@@ -103,8 +105,21 @@ object Sniffer {
         if (GURULTU.containsMatchIn(u)) return false
         if (u.contains(".m3u8") || u.contains(".mpd")) return true
         if (u.contains("chunklist")) return true
+        // .txt manifestleri: master.txt / sublist_2.txt / index.txt (playmix vb.)
+        val yol = u.substringBefore("?").substringAfterLast("/")
+        if (yol.endsWith(".txt") && (yol.contains("master") || yol.contains("sublist") ||
+                yol.contains("playlist") || yol.contains("index") || yol.contains("chunklist"))
+        ) return true
         if (Regex("\\.(mp4|webm|mkv|mov)(\\?|$)").containsMatchIn(u)) return true
         return ADAY_UZANTI.containsMatchIn(u) && ANAHTAR.containsMatchIn(u)
+    }
+
+    /** Altyazi (VTT / sublist) adresi mi? */
+    fun altyaziMi(url: String): Boolean {
+        val u = url.lowercase().substringBefore("?")
+        if (u.endsWith(".vtt") || u.endsWith(".webvtt") || u.endsWith(".srt")) return true
+        val yol = u.substringAfterLast("/")
+        return yol.startsWith("sublist") && yol.endsWith(".txt")
     }
 
     fun segmentMi(url: String): Boolean {
@@ -136,6 +151,7 @@ object Sniffer {
         if (u.endsWith(".js") || u.endsWith(".jsx")) return false
         // json / metin / uzantısız
         if (t.contains("json") || t.startsWith("text/") || t.contains("plain")) return true
+        if (u.contains("sublist") || u.contains("master") || u.contains("chunklist")) return true
         val yol = u.substringBefore("?").substringAfterLast("/")
         if (yol.endsWith(".m3u8") || yol.endsWith(".mpd")) return true
         if (!yol.contains(".") && !t.startsWith("image")) return true
@@ -195,12 +211,22 @@ object Sniffer {
         if (m.size > 400) m.keys.firstOrNull()?.let { m.remove(it) }
     }
 
+    fun altyaziListe(): List<String> = altyazilar.toList()
+
+    fun altyaziEkle(url: String) {
+        try {
+            if (!altyaziMi(url)) return
+            if (altyazilar.size < 40 && !altyazilar.contains(url)) altyazilar.add(url)
+        } catch (t: Throwable) { }
+    }
+
     fun add(url: String, headers: Map<String, String>, sayfa: String = "") {
         try {
             val u = Uri.parse(url)
             val host = u.host ?: return
             val yol = u.path ?: ""
             if (host in GURULTU_HOST) return
+            altyaziEkle(url)
             val aday = medyaMi(url)
             val ilgili = aday || ilgiliMi(url)
             if (ilgili) {
@@ -218,6 +244,7 @@ object Sniffer {
     /** JS köprüsünden gelen adres. */
     fun js(url: String, sayfa: String) {
         try {
+            altyaziEkle(url)
             if (!medyaMi(url)) return
             ekleCap(url, emptyMap(), sayfa, "js")
         } catch (t: Throwable) { }

@@ -480,7 +480,8 @@ class DownloadService : Service() {
                             if (a.isNotBlank()) islem.altyazi = a
                         } catch (t: Throwable) { }
                         // ffmpeg calismiyorsa Python iki parca indirdi:
-                        // birlestirmeyi Android'in MediaMuxer'i yapar.
+                        // birlestirmeyi Android'in MediaMuxer'i yapar; olmazsa
+                        // TS bayt birlestirmesine duser (her zaman oynatilir).
                         if (r.optInt("birlestir", 0) == 1) {
                             val par = r.optJSONArray("parcalar")
                             val vp = par?.optString(0) ?: ""
@@ -504,10 +505,32 @@ class DownloadService : Service() {
                                     ) g.delete()
                                 } catch (t: Throwable) { }
                                 Kayit.ekle(this, "indirme",
-                                    "birlestirildi (MediaMuxer): " + islem.ad.take(40))
+                                    (if (s2.yedek) "birlestirildi (TS yedek): "
+                                    else "birlestirildi (MediaMuxer): ") +
+                                        islem.ad.take(40))
                             } else {
                                 hata = "Birlestirme basarisiz: " + s2.hata +
                                     "\nvideo: " + vp + "\nses: " + ap
+                            }
+                        }
+                        // Yalnizca ses: TS'ten m4a'ya paketle
+                        if (r.optInt("ses_birlestir", 0) == 1) {
+                            val par = r.optJSONArray("parcalar")
+                            val ap = par?.optString(1) ?: ""
+                            islem.asama = "Ses paketleniyor"
+                            Isler.haber()
+                            val guvenli = islem.ad
+                                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                                .take(100).ifBlank { "ses" }
+                            val hedefDosya = File(klasor, guvenli + ".m4a")
+                            val s3 = Birlestir.birlestir("", ap, hedefDosya.absolutePath)
+                            if (s3.oldu) {
+                                yerel = s3.yol
+                                try { File(ap).delete() } catch (t: Throwable) { }
+                                Kayit.ekle(this, "indirme", "ses paketlendi: " +
+                                    islem.ad.take(40))
+                            } else {
+                                hata = "Ses paketlenemedi: " + s3.hata
                             }
                         }
                     }

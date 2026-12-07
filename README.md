@@ -151,6 +151,14 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.9**
+- **Birleştirme hatası düzeltildi** (`Error during stop(), muxer would have stopped already`): zaman damgaları normalize edilir, kodek desteği önceden kontrol edilir, hata olursa **TS bayt birleştirme** yedeğine düşülür — dosya her durumda sesli ve oynatılabilir çıkar
+- **Ayri ses indirme** (hdfilmcehennemi vb.): kalite listesinde “Ses — Türkçe / Orijinal” satırı; ses akışı indirilip **MediaMuxer ile m4a**'ya paketlenir (ffmpeg gerekmez)
+- **`.txt` manifest desteği**: `master.txt`, `sublist_2.txt`, `index.txt` (playmix tabanlı siteler) artık yakalanır ve kalite/süre/boyut bilgisi gösterilir
+- **Kalite listesinde uzantı**: her satırda `.ts` / `.m4s` / `.mp4` etiketi
+- **Altyazıları .srt indir**: VTT ve `sublist*.txt` altyazı listeleri indirilip birleştirilir, **ffmpeg olmadan** SRT'ye çevrilir; videonun yanına ve `Downloads/Viddown`'a yazılır
+- Altyazı adresleri yakalama listesinde ayrı gösterilir; tek bir VTT'ye uzun bas → “Altyazı (.srt) indir”
+
 **6.8**
 - **"Tekrar tekrar indiriyor" düzeltildi** (film/dizi siteleri): hata alınca yarım kalan parçalar artık silinmez; yeniden deneme **kaldığı yerden** sürer
 - HLS'te strateji baştan seçilir: şifresiz akış → parça yolu (devam edebilir), AES-128 → ffmpeg. Çalışmayan ffmpeg ile boşuna indirmeye başlanmaz
