@@ -133,7 +133,7 @@ def _attr(s):
 def parse_m3u8(text, base):
     d = {"master": False, "variants": [], "audio": [], "duration": 0.0,
          "segments": [], "drm": False, "live": False, "type": None,
-         "aes": False, "init": ""}
+         "aes": False, "init": "", "altyazilar": [], "uzanti": ""}
     a = text.lower()
     if "widevine" in a or "playready" in a or "sample-aes" in a:
         d["drm"] = True
@@ -170,12 +170,20 @@ def parse_m3u8(text, base):
                 i = j
         elif s.startswith("#EXT-X-MEDIA:"):
             at = _attr(s.split(":", 1)[1])
-            if (at.get("TYPE") or "").upper() == "AUDIO" and at.get("URI"):
+            tip = (at.get("TYPE") or "").upper()
+            if tip == "AUDIO" and at.get("URI"):
                 d["audio"].append({
                     "group": at.get("GROUP-ID") or "",
                     "lang": (at.get("LANGUAGE") or "und").lower(),
                     "name": at.get("NAME") or "",
                     "default": (at.get("DEFAULT") or "").lower() == "yes",
+                    "url": urllib.parse.urljoin(base, at["URI"])})
+            elif tip == "SUBTITLES" and at.get("URI"):
+                d["altyazilar"].append({
+                    "grup": at.get("GROUP-ID") or "",
+                    "dil": (at.get("LANGUAGE") or "und").lower(),
+                    "ad": at.get("NAME") or "",
+                    "varsayilan": (at.get("DEFAULT") or "").lower() == "yes",
                     "url": urllib.parse.urljoin(base, at["URI"])})
         elif s.startswith("#EXT-X-MAP:"):
             # fMP4 / CMAF: parcalardan ONCE init segment yazilmali, yoksa
@@ -193,9 +201,19 @@ def parse_m3u8(text, base):
             d["type"] = s.split(":", 1)[1].strip().upper()
         elif not s.startswith("#"):
             d["segments"].append(urllib.parse.urljoin(base, s))
+            if not d["uzanti"]:
+                yol = urllib.parse.urlsplit(d["segments"][-1]).path
+                e = os.path.splitext(yol)[1].lower()
+                if e in (".ts", ".m4s", ".mp4", ".aac", ".m4a", ".vtt"):
+                    d["uzanti"] = e
         i += 1
     if not d["master"] and d["type"] != "VOD":
         d["live"] = "#EXT-X-ENDLIST" not in text.upper()
+    # altyazi listesi mi? (sublist*.txt gibi)
+    if d["segments"] and all(
+            urllib.parse.urlsplit(x).path.lower().endswith((".vtt", ".webvtt"))
+            for x in d["segments"]):
+        d["tip"] = "ALTYAZI"
     return d
 
 
@@ -281,6 +299,8 @@ def _hls_govde(text, final, h, istenen_url=""):
     bas = urllib.parse.urlparse(istenen_url or final).path.rsplit("/", 1)[-1] or "video"
     return {"tur": "hls", "baslik": bas[:80], "sure": sure or None,
             "drm": d["drm"], "live": d["live"],
+            "uzanti": d.get("uzanti") or "",
+            "altyazilar": d.get("altyazilar") or [],
             "secenekler": sec, "ses_gruplari": sg}
 
 
@@ -295,6 +315,117 @@ def hls_metin(metin, taban_url, hj="", istenen_url=""):
         return _j(d)
     except Exception as e:
         return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:300])})
+
+
+def _dil_tahmin(metin):
+    """VTT metninden dil tahmini (etiketleme icin, kesin degil)."""
+    kucuk = (metin or "").lower()
+    if any(c in kucuk for c in "ğış"):
+        return "tr"
+    return ""
+
+
+def vtt_srt(metin):
+    """WebVTT -> SRT cevirici (ffmpeg gerekmez)."""
+    t = (metin or "").replace("\ufeff", "").replace("\r\n", "\n")
+    t = t.replace("\r", "\n")
+    bloklar = re.split(r"\n\s*\n", t)
+    cikti = []
+    for b in bloklar:
+        satirlar = [x for x in b.split("\n") if x.strip() != ""]
+        if not satirlar:
+            continue
+        # baslik/meta bloklarini atla
+        if satirlar[0].strip().upper().startswith(
+                ("WEBVTT", "NOTE", "STYLE", "REGION", "X-TIMESTAMP")):
+            satirlar = [x for x in satirlar[1:]
+                        if not x.strip().upper().startswith(
+                            ("NOTE", "STYLE", "REGION", "X-TIMESTAMP"))]
+        idx = -1
+        for i, s in enumerate(satirlar):
+            if "-->" in s:
+                idx = i
+                break
+        if idx < 0:
+            continue
+        zaman = satirlar[idx].split("-->")
+        if len(zaman) < 2:
+            continue
+        bas = zaman[0].strip().split(" ")[0].replace(".", ",")
+        son = zaman[1].strip().split(" ")[0].replace(".", ",")
+        govde = "\n".join(satirlar[idx + 1:]).strip()
+        govde = re.sub(r"<[^>]+>", "", govde)          # <c>, <i gibi etiketler
+        govde = govde.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+        if not govde:
+            continue
+        cikti.append("%s --> %s\n%s" % (bas, son, govde))
+    if not cikti:
+        return ""
+    return "\n".join("%d\n%s" % (i + 1, x) for i, x in enumerate(cikti)) + "\n"
+
+
+def altyazi_hls(url, hj="", outdir="", ad="altyazi", dil=""):
+    """HLS/VTT altyazisini indirip .srt olarak kaydeder.
+
+    - URL bir altyazi *listesi* ise (sublist*.txt): parcalari indirilip birlestirilir
+    - Tek .vtt dosyasi ise dogrudan cevrilir
+    - Cikti: <ad>[.<dil>].srt
+    """
+    h = _hdr(hj)
+    try:
+        raw, final = _get(url, h, limit=8000000, timeout=40)
+    except Exception as e:
+        return _j({"hata": "ulasilamadi: %s" % str(e)[:160]})
+    metin = raw.decode("utf-8", "ignore")
+    if "#EXTM3U" in metin.upper():
+        d = parse_m3u8(metin, final)
+        parcalar = []
+        for s in d["segments"]:
+            try:
+                r2, _ = _get(s, h, limit=4000000, timeout=40)
+                parcalar.append(r2.decode("utf-8", "ignore"))
+            except Exception:
+                continue
+        if not parcalar:
+            return _j({"hata": "altyazi parcalari indirilemedi"})
+        vtt = "\n".join(parcalar)
+    elif "WEBVTT" in metin[:400].upper() or "-->" in metin:
+        vtt = metin
+    else:
+        return _j({"hata": "bu adres altyazi degil"})
+    srt = vtt_srt(vtt)
+    if not srt:
+        return _j({"hata": "altyazi cevrilemedi (bos)"})
+    d2 = (dil or "").strip() or _dil_tahmin(srt)
+    os.makedirs(outdir or ".", exist_ok=True)
+    ad2 = _temiz(ad or "altyazi")
+    yol = os.path.join(outdir or ".", ad2 + (("." + d2) if d2 else "") + ".srt")
+    try:
+        with open(yol, "w", encoding="utf-8") as f:
+            f.write(srt)
+    except Exception as e:
+        return _j({"hata": "yazilamadi: %s" % e})
+    return _j({"dosya": yol, "dil": d2, "boyut": os.path.getsize(yol),
+               "satir": srt.count("\n")})
+
+
+def altyazi_toplu(urls_json, hj="", outdir="", ad="altyazi"):
+    """Birden fazla altyazi adresini tek seferde .srt'ye cevirir."""
+    try:
+        urls = json.loads(urls_json) if isinstance(urls_json, str) else list(urls_json)
+    except Exception:
+        urls = []
+    yollar, hatalar = [], []
+    for i, u in enumerate(urls[:12]):
+        try:
+            r = json.loads(altyazi_hls(u, hj, outdir, "%s-%d" % (ad, i + 1)))
+            if r.get("dosya"):
+                yollar.append(r["dosya"])
+            else:
+                hatalar.append(str(r.get("hata"))[:80])
+        except Exception as e:
+            hatalar.append("%s: %s" % (type(e).__name__, str(e)[:80]))
+    return _j({"dosyalar": yollar, "adet": len(yollar), "hatalar": hatalar})
 
 
 def hls_info(url, hj="", workdir=""):
@@ -1167,9 +1298,27 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                         "Sifreli akis ffmpeg ile indirilemedi: %s" % str(e)[:300])
 
             if ses_modu:
-                raise RuntimeError(
-                    "Sadece ses (m4a/mp3) icin ffmpeg gerekiyor; bu cihazda "
-                    "calismiyor. MP4 olarak indirip oynatabilirsin.")
+                # Sadece ses: ayri ses akisi varsa onu indir, MediaMuxer ile
+                # m4a'ya paketle (ffmpeg gerekmez). Yoksa videodan ayiklama
+                # yapilamaz — net hata ver.
+                ses_url = (j.get("audio") or "").strip() or (
+                    j["url"] if j.get("ses_only") else "")
+                if not ses_url:
+                    raise RuntimeError(
+                        "Sadece ses icin ayri ses akisi yok ve ffmpeg "
+                        "calismiyor. MP4 olarak indir.")
+                try:
+                    cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Ses indiriliyor")
+                    a2 = _indir_pl(ses_url, h, klasor, "a", cb, 0.0, 1.0,
+                                   "Ses", hz_j)
+                except Exception as e_a:
+                    if "IPTAL" in str(e_a):
+                        raise
+                    raise RuntimeError(
+                        "Ses akisi indirilemedi: %s" % str(e_a)[:200])
+                cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "Ses paketleniyor")
+                return _j({"parcalar": ["", a2], "ses_birlestir": 1,
+                           "boyut_mb": round(os.path.getsize(a2) / 1048576.0, 1)})
 
             # 2) Parca yolu (sifresiz) — kaldigi yerden devam eder
             try:
@@ -1672,26 +1821,40 @@ def akis_bilgi(url, hj="", workdir="", limit=10):
                                    "url": final}]})
     metin = raw.decode("utf-8", "ignore")
     if "#EXTM3U" not in metin.upper():
+        # WebVTT tek dosya olabilir
+        if "WEBVTT" in metin[:400].upper() or "-->" in metin:
+            return _j({"tur": "altyazi", "sure": None, "secenekler": [],
+                       "uzanti": ".vtt", "altyazilar": [],
+                       "boyut_mb": round(len(raw) / 1048576.0, 2)})
         return _j({"hata": "manifest degil"})
     try:
         d = parse_m3u8(metin, final)
     except Exception as e:
         return _j({"hata": "cozulemedi: %s" % str(e)[:160]})
+    if d.get("tip") == "ALTYAZI":
+        return _j({"tur": "altyazi", "sure": round(d["duration"], 1),
+                   "secenekler": [], "uzanti": ".vtt", "altyazilar": [],
+                   "parca": len(d["segments"])})
 
     sonuc = {"tur": "hls", "canli": bool(d["live"]), "aes": bool(d["aes"]),
-             "drm": bool(d["drm"]), "sure": 0.0, "secenekler": []}
+             "drm": bool(d["drm"]), "sure": 0.0, "secenekler": [],
+             "uzanti": d.get("uzanti") or "",
+             "altyazilar": d.get("altyazilar") or []}
 
     if d["master"] and d["variants"]:
         vs = sorted(d["variants"], key=lambda x: -(x["h"] or 0))[:limit]
         # sure: en yuksek kaliteli varyantin medya listesinden
         sure = 0.0
+        uzanti = d.get("uzanti") or ""
         try:
             r2, f2 = _get(vs[0]["url"], h, limit=6000000, timeout=30)
             d2 = parse_m3u8(r2.decode("utf-8", "ignore"), f2)
             sure = d2["duration"]
+            uzanti = d2.get("uzanti") or uzanti
         except Exception:
             pass
         sonuc["sure"] = round(sure, 1)
+        sonuc["uzanti"] = uzanti
         for v in vs:
             bw = v["bw"] or 0
             mb = (bw / 8.0 * sure / 1048576.0) if (bw and sure) else 0
@@ -1699,8 +1862,19 @@ def akis_bilgi(url, hj="", workdir="", limit=10):
                 "etiket": ("%dp" % v["h"]) if v["h"] else "?",
                 "kalite": v["h"] or 0,
                 "kbps": int(bw / 1000),
+                "hiz": ("%.1f Mbps" % (bw / 1000000.0)) if bw >= 1000000
+                       else (("%d kbps" % (bw // 1000)) if bw else ""),
+                "uzanti": uzanti,
                 "mb": round(mb, 1) if mb else 0,
                 "url": v["url"]})
+        # Ayri ses akislari: "ses indir" secenegi (hdfilmcehennemi gibi)
+        for au in (d["audio"] or []):
+            amb = round(128000 / 8.0 * sure / 1048576.0, 1) if sure else 0
+            sonuc["secenekler"].append({
+                "etiket": "Ses — " + DIL.get(au["lang"], au["name"] or au["lang"]),
+                "kalite": 0, "kbps": 128, "hiz": "128 kbps",
+                "uzanti": uzanti, "ses_only": 1, "ses_dil": au["lang"],
+                "mb": amb, "url": au["url"]})
         if not sonuc["secenekler"]:
             return _j({"hata": "varyant yok"})
         return _j(sonuc)
@@ -1719,6 +1893,7 @@ def akis_bilgi(url, hj="", workdir="", limit=10):
     sonuc["sure"] = round(sure, 1)
     sonuc["secenekler"] = [{
         "etiket": "Tek kalite", "kalite": 0, "kbps": 0,
+        "uzanti": d.get("uzanti") or "",
         "mb": toplam_mb, "url": final,
         "parca": len(segs)}]
     return _j(sonuc)

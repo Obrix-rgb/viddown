@@ -5,93 +5,246 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 
 /**
- * Video + ses parcalarini **ffmpeg olmadan** birlestirir.
+ * Video + ses (veya sadece ses) parcalarini **ffmpeg olmadan** birlestirir.
  *
- * Neden: Android 10+ sistemlerde uygulama, indirdigi bir programi
- * calistiramaz (W^X). APK'ya gomulu ffmpeg bazi cihazlarda
- * `nativeLibraryDir` icinden de calismiyor; o zaman yt-dlp
- * "merging of multiple formats but ffmpeg is not installed" hatasi verip
- * indirmeyi iptal ediyordu (YouTube 720p/1080p tam olarak bunu gerektiriyor).
+ * Neden: Android 10+ uygulamanin indirdigi bir programi calistirmasini
+ * engelliyor (W^X). APK'ya gomulu ffmpeg bazi cihazlarda nativeLibraryDir
+ * icinden de calismiyor; o zaman yt-dlp "merging of multiple formats but
+ * ffmpeg is not installed" deyip indirmeyi iptal ediyordu.
  *
- * Cozum: videoyu ve sesi ayri indirip Android'in kendi `MediaMuxer`'i ile
- * BIRLESTIRMEK. Yeniden kodlama yok — parcalar oldugu gibi kopyalanir, yani
- * kalite kaybi ve ek islem suresi yok.
+ * KRITIK (6.9): eskiden her hata "Error during stop(), muxer would have
+ * stopped already" olarak doniyordu. Sebep: MediaMuxer'da tek bir ornek
+ * reddedilince (kodek desteklenmiyor / tampon kucuk / zaman damgasi geri
+ * gidiyor) muxer kilitleniyor, sonra stop() ayri bir hata firlatiyor ve
+ * asil sebep kayboluyordu. Artik:
+ *   1. zaman damgalari normalize edilir (ilk ornek 0, geri gidenler atlanir)
+ *   2. kodek destegi ONCEDEN kontrol edilir (mp4a/avc1/hevc...)
+ *   3. hata olursa muxer birakilir ve **TS birlestirme** yedegine dusulur:
+ *      iki MPEG-TS dosyasi bayt bayt eklenir — gecerli, sesli, oynatilabilir.
  */
 object Birlestir {
 
-    class Sonuc(val yol: String, val hata: String) {
+    class Sonuc(val yol: String, val hata: String, val yedek: Boolean = false) {
         val oldu: Boolean get() = hata.isBlank() && yol.isNotBlank()
     }
 
     private const val VARSAYILAN_BOYUT = 8 * 1024 * 1024
 
-    fun birlestir(video: String, ses: String, hedef: String): Sonuc {
-        if (!File(video).isFile) return Sonuc("", "video parcasi yok")
-        if (!File(ses).isFile) return Sonuc("", "ses parcasi yok")
+    /** MP4/M4A konteynerine yazilabilen kodekler. */
+    private val VIDEO_OK = setOf("video/avc", "video/hevc", "video/mp4v-es", "video/av01")
+    private val AUDIO_OK = setOf("audio/mp4a-latm", "audio/opus", "audio/flac", "audio/ac3",
+        "audio/eac3")
 
+    // ------------------------------------------------ genel giris
+
+    /**
+     * Iki parcayi birlestirir. Cikti uzantisi basarisizlikla degisebilir
+     * (`hedef` "x.mp4" ise yedek yol "x.ts" olur).
+     */
+    fun birlestir(video: String, ses: String, hedef: String): Sonuc {
+        val vF = File(video)
+        val aF = File(ses)
+        val vVar = vF.isFile && vF.length() > 0
+        val aVar = aF.isFile && aF.length() > 0
+        if (!vVar && !aVar) return Sonuc("", "parca dosyalari yok")
+        // yalnizca ses
+        if (!vVar) return sesPaketle(aF.absolutePath, hedef)
+
+        // 1) MP4 konteynerine yazmayi dene
+        val muxHedef = hedef
+        val r = mux(vF.absolutePath, if (aVar) aF.absolutePath else "", muxHedef)
+        if (r.oldu) return r
+
+        // 2) Yedek: iki TS dosyasini birlestir (bayt birlestirme)
+        if (aVar && tsMi(vF) && tsMi(aF)) {
+            val tsHedef = hedef.removeSuffix(".mp4").removeSuffix(".m4a") + ".ts"
+            val t = tsBirlestir(listOf(vF, aF), tsHedef)
+            if (t.oldu) return Sonuc(t.yol, "", yedek = true)
+            return Sonuc("", r.hata + " · yedek de basarisiz: " + t.hata)
+        }
+        // 3) Ses yok, video TS ise: oldugu gibi birak
+        if (!aVar && tsMi(vF)) {
+            val tsHedef = hedef.removeSuffix(".mp4") + ".ts"
+            return try {
+                val f = File(tsHedef)
+                if (f.exists()) f.delete()
+                vF.copyTo(f, overwrite = true)
+                Sonuc(f.absolutePath, "", yedek = true)
+            } catch (t: Throwable) {
+                Sonuc("", r.hata)
+            }
+        }
+        return Sonuc("", r.hata)
+    }
+
+    /** Sadece ses parcasini m4a'ya paketler; olmazsa TS olarak birakir. */
+    private fun sesPaketle(ses: String, hedef: String): Sonuc {
+        val r = mux("", ses, hedef)
+        if (r.oldu) return r
+        val src = File(ses)
+        if (tsMi(src)) {
+            val tsHedef = hedef.removeSuffix(".mp4").removeSuffix(".m4a") + ".aac.ts"
+            return try {
+                val f = File(tsHedef)
+                if (f.exists()) f.delete()
+                src.copyTo(f, overwrite = true)
+                Sonuc(f.absolutePath, "", yedek = true)
+            } catch (t: Throwable) {
+                Sonuc("", r.hata)
+            }
+        }
+        return Sonuc("", r.hata)
+    }
+
+    /** MPEG-TS mi? (ilk bayt 0x47 ve 188'in katlarinda tekrar ediyor) */
+    private fun tsMi(f: File): Boolean {
+        return try {
+            RandomAccessFile(f, "r").use { raf ->
+                val n = minOf(f.length(), 188L * 6).toInt()
+                if (n < 188) return false
+                val b = ByteArray(n)
+                raf.readFully(b)
+                if (b[0] != 0x47.toByte()) return false
+                var ok = 0
+                var i = 0
+                while (i + 188 < n) {
+                    if (b[i] == 0x47.toByte()) ok++
+                    i += 188
+                }
+                ok >= 3
+            }
+        } catch (t: Throwable) { false }
+    }
+
+    /** MPEG-TS dosyalarini bayt bayt birlestirir (gecerli tek TS uretir). */
+    fun tsBirlestir(parcalar: List<File>, hedef: String): Sonuc {
+        return try {
+            val f = File(hedef)
+            f.parentFile?.mkdirs()
+            if (f.exists()) f.delete()
+            FileOutputStream(f).use { out ->
+                for (p in parcalar) {
+                    if (!p.isFile || p.length() == 0L) continue
+                    p.inputStream().use { it.copyTo(out, 1 shl 20) }
+                }
+            }
+            if (!f.isFile || f.length() == 0L) Sonuc("", "birlestirilen dosya bos")
+            else Sonuc(f.absolutePath, "")
+        } catch (t: Throwable) {
+            Sonuc("", "ts birlestirme: " + (t.message ?: t.javaClass.simpleName).take(200))
+        }
+    }
+
+    // ------------------------------------------------ MediaMuxer
+
+    private fun mux(video: String, ses: String, hedef: String): Sonuc {
         var vEx: MediaExtractor? = null
         var aEx: MediaExtractor? = null
         var mux: MediaMuxer? = null
         var basladi = false
-        return try {
-            vEx = MediaExtractor().apply { setDataSource(video) }
-            aEx = MediaExtractor().apply { setDataSource(ses) }
-            val vi = izBul(vEx, "video/")
-            val ai = izBul(aEx, "audio/")
-            if (vi < 0) return Sonuc("", "video izi bulunamadi (kodek desteklenmiyor olabilir)")
-            if (ai < 0) return Sonuc("", "ses izi bulunamadi")
+        var kismi = ""
+        try {
+            if (video.isNotBlank()) {
+                vEx = MediaExtractor().apply { setDataSource(video) }
+            }
+            if (ses.isNotBlank()) {
+                aEx = MediaExtractor().apply { setDataSource(ses) }
+            }
+            val vi = if (vEx != null) izBul(vEx, "video/") else -1
+            val ai = if (aEx != null) izBul(aEx, "audio/") else -1
+            if (vEx != null && vi < 0) return Sonuc("", "video izi yok (TS icinde bulunamadi)")
+            if (aEx != null && ai < 0) return Sonuc("", "ses izi yok (TS icinde bulunamadi)")
 
-            vEx.selectTrack(vi)
-            aEx.selectTrack(ai)
-            val vf = vEx.getTrackFormat(vi)
-            val af = aEx.getTrackFormat(ai)
+            val vf = if (vi >= 0) vEx!!.getTrackFormat(vi) else null
+            val af = if (ai >= 0) aEx!!.getTrackFormat(ai) else null
+            if (vf == null && af == null) return Sonuc("", "iz bulunamadi")
+
+            // kodek destegi: MP4'e yazilamayan kodek varsa hemen yedege dus
+            val vm = vf?.getString(MediaFormat.KEY_MIME) ?: ""
+            val am = af?.getString(MediaFormat.KEY_MIME) ?: ""
+            if (vm.isNotBlank() && vm !in VIDEO_OK) {
+                return Sonuc("", "video kodegi MP4'e yazilamiyor: $vm")
+            }
+            if (am.isNotBlank() && am !in AUDIO_OK) {
+                return Sonuc("", "ses kodegi MP4'e yazilamiyor: $am")
+            }
+
+            if (vi >= 0) vEx!!.selectTrack(vi)
+            if (ai >= 0) aEx!!.selectTrack(ai)
 
             val f = File(hedef)
-            if (f.exists()) f.delete()
             f.parentFile?.mkdirs()
+            if (f.exists()) f.delete()
 
             mux = MediaMuxer(f.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            // dikey video varsa yon bilgisini koru
             try {
-                val d = if (vf.containsKey(MediaFormat.KEY_ROTATION))
+                val d = if (vf != null && vf.containsKey(MediaFormat.KEY_ROTATION))
                     vf.getInteger(MediaFormat.KEY_ROTATION) else 0
                 if (d != 0) mux.setOrientationHint(d)
             } catch (t: Throwable) { }
 
-            val vt = mux.addTrack(vf)
-            val at = mux.addTrack(af)
+            val vt = if (vf != null) mux.addTrack(vf) else -1
+            val at = if (af != null) mux.addTrack(af) else -1
             mux.start()
             basladi = true
 
-            val vn = kopyala(vEx, vt, mux, boyut(vf))
-            val an = kopyala(aEx, at, mux, boyut(af))
-            if (vn <= 0 && an <= 0) {
-                return Sonuc("", "hic ornek yazilamadi")
+            // Zaman damgalari: her izin ilk ornegi 0'a cekilir, geri giden
+            // ornekler atlanir. (TS'ten gelen damgalar 0'dan baslamayabilir;
+            // MediaMuxer bunu reddedip "muxer would have stopped already" verir.)
+            var vn = 0L
+            var an = 0L
+            val vBas = if (vi >= 0) vEx!!.sampleTime else 0L
+            if (vi >= 0) {
+                val s = kopyala(vEx!!, vt, mux, boyut(vf!!), vBas)
+                vn = s.first
+                kismi = s.second
+                if (s.second.isNotBlank()) return Sonuc("", s.second)
             }
-            mux.stop()
+            if (ai >= 0) {
+                val aBas = aEx!!.sampleTime
+                val s = kopyala(aEx!!, at, mux, boyut(af!!), aBas)
+                an = s.first
+                if (s.second.isNotBlank()) return Sonuc("", s.second)
+            }
+            if (vn <= 0 && an <= 0) return Sonuc("", "hic ornek yazilamadi")
+
+            try {
+                mux.stop()
+            } catch (t: Throwable) {
+                return Sonuc("", "stop: " + (t.message ?: "bilinmeyen"))
+            }
             basladi = false
             if (!f.isFile || f.length() <= 0) return Sonuc("", "cikti dosyasi bos")
-            Sonuc(f.absolutePath, "")
+            return Sonuc(f.absolutePath, "")
         } catch (t: Throwable) {
-            val m = (t.message ?: t.javaClass.simpleName ?: "hata")
+            val m = t.message ?: t.javaClass.simpleName ?: "hata"
+            if (kismi.isNotBlank()) return Sonuc("", kismi)
+            return Sonuc("", "mux: " + m.take(220))
+        } finally {
             if (basladi) {
                 try { mux?.stop() } catch (x: Throwable) { }
             }
-            try { File(hedef).delete() } catch (x: Throwable) { }
-            Sonuc("", "birlestirme: " + m.take(300))
-        } finally {
             try { vEx?.release() } catch (t: Throwable) { }
             try { aEx?.release() } catch (t: Throwable) { }
             try { mux?.release() } catch (t: Throwable) { }
+            // basarisiz/yarim cikti birakma
+            try {
+                val f = File(hedef)
+                if (f.isFile && f.length() <= 0) f.delete()
+            } catch (t: Throwable) { }
         }
     }
 
     private fun izBul(ex: MediaExtractor, tur: String): Int {
         for (i in 0 until ex.trackCount) {
-            val m = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+            val m = try {
+                ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: ""
+            } catch (t: Throwable) { "" }
             if (m.startsWith(tur)) return i
         }
         return -1
@@ -103,29 +256,57 @@ object Birlestir {
         else VARSAYILAN_BOYUT
     } catch (t: Throwable) { VARSAYILAN_BOYUT }
 
-    /** Tum ornekleri sirayla muxer'a yazar; yazilan bayt sayisini dondurur. */
-    private fun kopyala(ex: MediaExtractor, iz: Int, mux: MediaMuxer, boyut: Int): Long {
+    /**
+     * Ornekleri yazar. (yazilan, hata) dondurur — hata bos ise basarili.
+     * llk ornek zamani [bas]'a gore 0'a cekilir; geri giden damgalar atlanir.
+     */
+    private fun kopyala(
+        ex: MediaExtractor, iz: Int, mux: MediaMuxer, boyut: Int, bas: Long
+    ): Pair<Long, String> {
         var buf = ByteBuffer.allocateDirect(boyut)
         val bilgi = MediaCodec.BufferInfo()
         var toplam = 0L
+        var son = -1L
+        var ornek = 0
         while (true) {
             var n: Int
             try {
                 n = ex.readSampleData(buf, 0)
             } catch (t: Throwable) {
-                // ornek tampondan buyuk: tamponu buyutup son bir kez dene
-                val yeni = ByteBuffer.allocateDirect(minOf(buf.capacity() * 2, 96 * 1024 * 1024))
-                if (yeni.capacity() == buf.capacity()) throw t
+                val yeni = try {
+                    ByteBuffer.allocateDirect(minOf(buf.capacity() * 2, 96 * 1024 * 1024))
+                } catch (e: Throwable) { buf }
+                if (yeni.capacity() == buf.capacity()) {
+                    return Pair(toplam, "ornek tampona sigmadi (" + buf.capacity() + ")")
+                }
                 buf = yeni
-                n = ex.readSampleData(buf, 0)
+                try {
+                    n = ex.readSampleData(buf, 0)
+                } catch (e: Throwable) {
+                    return Pair(toplam, "ornek okunamadi: " + (e.message ?: ""))
+                }
             }
             if (n < 0) break
-            val zaman = ex.sampleTime
-            bilgi.set(0, n, zaman, ex.sampleFlags)
-            mux.writeSampleData(iz, buf, bilgi)
+            val z = ex.sampleTime - bas
+            if (z <= son) {                     // geri giden/ayni damga: atla
+                if (!ex.advance()) break
+                continue
+            }
+            son = z
+            bilgi.set(0, n, z, ex.sampleFlags)
+            try {
+                mux.writeSampleData(iz, buf, bilgi)
+            } catch (t: Throwable) {
+                return Pair(
+                    toplam,
+                    "ornek yazilamadi: " + (t.message ?: t.javaClass.simpleName) +
+                        " (#" + ornek + ")"
+                )
+            }
             toplam += n.toLong()
+            ornek++
             if (!ex.advance()) break
         }
-        return toplam
+        return Pair(toplam, "")
     }
 }
