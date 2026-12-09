@@ -151,6 +151,12 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.10**
+- **Sessiz `.ts` düzeltildi** (ayrı ses / “Orijinal Audio”): Python'a gerçek bir **MPEG-TS birleştirici** eklendi. İki TS (video + ses) PTS sırasına göre tek programa, iki PID'ye (0x100 video / 0x101 ses) yazılır; PAT+PMT yeniden üretilir. Böylece tek dosyada **hem görüntü hem ses** olur.
+- Eski “iki dosyayı bayt bayt ekle” yedeği kaldırıldı — oynatıcılar ilk programı açtığı için **sessiz** dosya üretiyordu.
+- `.ts` çıktı otomatik **MP4'e remux** denenir (MediaMuxer, iki iz birlikte); olmazsa sesli `.ts` kalır.
+- MediaMuxer başarısız olursa artık sessiz dosya değil, Python TS birleştirici devreye girer.
+
 **6.9**
 - **Birleştirme hatası düzeltildi** (`Error during stop(), muxer would have stopped already`): zaman damgaları normalize edilir, kodek desteği önceden kontrol edilir, hata olursa **TS bayt birleştirme** yedeğine düşülür — dosya her durumda sesli ve oynatılabilir çıkar
 - **Ayri ses indirme** (hdfilmcehennemi vb.): kalite listesinde “Ses — Türkçe / Orijinal” satırı; ses akışı indirilip **MediaMuxer ile m4a**'ya paketlenir (ffmpeg gerekmez)

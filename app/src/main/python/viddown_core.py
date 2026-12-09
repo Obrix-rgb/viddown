@@ -1113,6 +1113,284 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
     return cikti
 
 
+"""MPEG-TS birlestirici (ffmpeg olmadan video+ses tek dosya).
+
+Iki ayri TS dosyasini (video, ses) TEK bir TS'ye, PTS'e gore siralayarak
+birlestirir. Boylece:
+  * tek dosya olur (.ts)
+  * SES ve GORUNTU birlikte olur (eski "bayt bayt ekle" yontemi sessiz
+    dosya uretiyordu: iki ayri program/PID seti, oynaticilar ilkini aliyordu)
+"""
+
+_PID_PMT = 0x1000
+_PID_VIDEO = 0x0100
+_PID_AUDIO = 0x0101
+
+
+def _ts_paketler(veri):
+    for i in range(0, len(veri) - 187, 188):
+        if veri[i] == 0x47:
+            yield veri[i:i + 188]
+
+
+def _ts_pid(p):
+    return ((p[1] & 0x1F) << 8) | p[2]
+
+
+def _ts_pusi(p):
+    return bool(p[1] & 0x40)
+
+
+def _ts_yuk(p):
+    """(yuk_baslangici, yuk) veya None."""
+    if not (p[3] & 0x10):        # payload yok
+        return None
+    af = p[3] & 0x20
+    if af:
+        afl = p[4]
+        bas = 5 + afl
+    else:
+        bas = 4
+    if bas >= 188:
+        return None
+    return bas, p[bas:]
+
+
+def _ts_es_bul(yol, limit=188 * 4000):
+    """Dosyadaki temel akis PID'lerini bulur: [(pid, stream_type)]."""
+    try:
+        with open(yol, "rb") as f:
+            veri = f.read(limit)
+    except Exception:
+        return []
+    pmt_pid = None
+    for p in _ts_paketler(veri):
+        if _ts_pid(p) != 0 or not _ts_pusi(p):
+            continue
+        y = _ts_yuk(p)
+        if not y:
+            continue
+        bas, bolum = y
+        ptr = bolum[0] if bolum else 0
+        sec = bolum[1 + ptr:]
+        if len(sec) < 12 or sec[0] != 0x00:
+            continue
+        seclen = ((sec[1] & 0x0F) << 8) | sec[2]
+        govde = sec[8:3 + seclen - 4]
+        for i in range(0, len(govde) - 3, 4):
+            prog = (govde[i] << 8) | govde[i + 1]
+            pid = ((govde[i + 2] & 0x1F) << 8) | govde[i + 3]
+            if prog != 0:
+                pmt_pid = pid
+                break
+        if pmt_pid is not None:
+            break
+    if pmt_pid is None:
+        return []
+    for p in _ts_paketler(veri):
+        if _ts_pid(p) != pmt_pid or not _ts_pusi(p):
+            continue
+        y = _ts_yuk(p)
+        if not y:
+            continue
+        bas, bolum = y
+        ptr = bolum[0] if bolum else 0
+        sec = bolum[1 + ptr:]
+        if len(sec) < 16 or sec[0] != 0x02:
+            continue
+        seclen = ((sec[1] & 0x0F) << 8) | sec[2]
+        ifo = ((sec[10] & 0x0F) << 8) | sec[11]
+        i = 12 + ifo
+        son = 3 + seclen - 4
+        esler = []
+        while i + 5 <= min(son, len(sec)):
+            tip = sec[i]
+            pid = ((sec[i + 1] & 0x1F) << 8) | sec[i + 2]
+            eilen = ((sec[i + 3] & 0x0F) << 8) | sec[i + 4]
+            esler.append((pid, tip))
+            i += 5 + eilen
+        return esler
+    return []
+
+
+def _ts_pts(p):
+    """PUSI paketinden PTS (90 kHz) veya None."""
+    y = _ts_yuk(p)
+    if not y:
+        return None
+    bas, bolum = y
+    if len(bolum) < 14 or bolum[0:3] != b"\x00\x00\x01":
+        return None
+    bayrak = bolum[7]
+    if not (bayrak & 0x80):
+        return None
+    b = bolum[9:14]
+    if len(b) < 5:
+        return None
+    pts = (((b[0] >> 1) & 0x07) << 30) | (b[1] << 22) | \
+          (((b[2] >> 1) & 0x7F) << 15) | (b[3] << 7) | ((b[4] >> 1) & 0x7F)
+    return pts
+
+
+def _ts_birimler(yol, pid, cikti_pid):
+    """(pts, [paketler]) birimleri — PUSI'den sonraki PUSI'ye kadar."""
+    with open(yol, "rb") as f:
+        birim = None
+        while True:
+            p = f.read(188)
+            if len(p) < 188:
+                break
+            if p[0] != 0x47:
+                continue
+            if _ts_pid(p) != pid:
+                continue
+            if _ts_pusi(p):
+                if birim:
+                    yield birim
+                pts = _ts_pts(p)
+                birim = [pts if pts is not None else -1, [p]]
+            elif birim is not None:
+                birim[1].append(p)
+        if birim:
+            yield birim
+
+
+def _ts_paket_yaz(p, out_pid, cc):
+    """Paketi yeni PID ve sirayla artan CC ile dondurur."""
+    b = bytearray(p)
+    b[1] = (b[1] & 0xE0) | ((out_pid >> 8) & 0x1F)
+    b[2] = out_pid & 0xFF
+    b[3] = (b[3] & 0xF0) | cc[0]
+    cc[0] = (cc[0] + 1) & 0x0F
+    return bytes(b)
+
+
+def _crc32_mpeg(veri):
+    crc = 0xFFFFFFFF
+    for x in veri:
+        crc ^= x << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x04C11DB7) if (crc & 0x80000000) else (crc << 1)
+            crc &= 0xFFFFFFFF
+    return crc
+
+
+def _ts_baslik_paketleri(tipler):
+    """PAT + PMT paketleri. tipler: [(out_pid, stream_type)]"""
+    # PAT
+    bolum = bytearray()
+    bolum.append(0x00)                     # table_id
+    bolum += b"\xB0\x0D"                   # section_length = 13
+    bolum += b"\x00\x01"                   # transport_stream_id
+    bolum += b"\xC1"                       # version 0, current
+    bolum += b"\x00\x00"                   # section_number, last
+    bolum += b"\x00\x01"                   # program_number 1
+    bolum += bytes([0xE0 | ((_PID_PMT >> 8) & 0x1F), _PID_PMT & 0xFF])
+    crc = _crc32_mpeg(bytes(bolum))
+    bolum += crc.to_bytes(4, "big")
+    pat = bytearray([0x47, 0x40, 0x00, 0x10, 0x00])
+    pat += bolum
+    pat += b"\xFF" * (188 - len(pat))
+
+    # PMT
+    pmt = bytearray()
+    pmt.append(0x02)
+    govde = bytearray()
+    govde += b"\x00\x01"                   # program_number
+    govde += b"\xC1\x00\x00"               # version, sec_no, last
+    govde += b"\xE0" + bytes([(_PID_VIDEO >> 8) & 0x1F, _PID_VIDEO & 0xFF])
+    govde += b"\xF0\x00"                   # program_info_length 0
+    for pid, tip in tipler:
+        govde += bytes([tip])
+        govde += bytes([0xE0 | ((pid >> 8) & 0x1F), pid & 0xFF])
+        govde += b"\xF0\x00"               # es_info_length 0
+    seclen = len(govde) + 4
+    pmt += bytes([0xB0 | ((seclen >> 8) & 0x0F), seclen & 0xFF])
+    pmt += govde
+    crc = _crc32_mpeg(bytes(pmt))
+    pmt += crc.to_bytes(4, "big")
+    pkt = bytearray([0x47, 0x40 | ((_PID_PMT >> 8) & 0x1F), _PID_PMT & 0xFF, 0x10, 0x00])
+    pkt += pmt
+    pkt += b"\xFF" * (188 - len(pkt))
+    return bytes(pat), bytes(pkt)
+
+
+def ts_birlestir(parcalar, cikti, ilerleme=None):
+    """[(yol, "video"|"ses")] -> tek TS. Basarili ise cikti yolu doner."""
+    isler = []
+    for yol, tur in parcalar:
+        es = _ts_es_bul(yol)
+        if not es:
+            raise RuntimeError("TS akisi okunamadi: " + os.path.basename(yol))
+        # ilk uygun PID (video tercih)
+        if tur == "video":
+            uygun = [x for x in es if x[1] in (0x1B, 0x24, 0x02, 0x01, 0x10)]
+            pid = (uygun or es)[0][0]
+            tip = (uygun or es)[0][1]
+            isler.append((yol, pid, _PID_VIDEO, tip))
+        else:
+            uygun = [x for x in es if x[1] in (0x0F, 0x11, 0x03, 0x04, 0x81, 0x87)]
+            pid = (uygun or es)[0][0]
+            tip = (uygun or es)[0][1]
+            isler.append((yol, pid, _PID_AUDIO, tip))
+
+    tipler = [(x[2], x[3]) for x in isler]
+    pat, pmt = _ts_baslik_paketleri(tipler)
+
+    uretici = []
+    for yol, pid, cpid, tip in isler:
+        uretici.append(_ts_birimler(yol, pid, cpid))
+
+    cc = {_PID_VIDEO: [0], _PID_AUDIO: [0]}
+    yazilan = 0
+    tmp = cikti + ".ind"
+    with open(tmp, "wb") as out:
+        out.write(pat)
+        out.write(pmt)
+        # her ureticiden birer birim cek, PTS sirasina gore yaz
+        mevcut = []
+        for u in uretici:
+            try:
+                mevcut.append(next(u))
+            except StopIteration:
+                mevcut.append(None)
+        son_pts = -1
+        while any(x is not None for x in mevcut):
+            # PTS'i olmayan birimler son PTS'i devralir
+            for i, m in enumerate(mevcut):
+                if m is not None and m[0] < 0:
+                    m[0] = son_pts if son_pts >= 0 else 0
+            aday = [i for i, m in enumerate(mevcut) if m is not None]
+            i = min(aday, key=lambda k: mevcut[k][0])
+            birim = mevcut[i]
+            son_pts = max(son_pts, birim[0])
+            cpid = isler[i][2]
+            for p in birim[1]:
+                out.write(_ts_paket_yaz(p, cpid, cc[cpid]))
+            yazilan += 1
+            try:
+                mevcut[i] = next(uretici[i])
+            except StopIteration:
+                mevcut[i] = None
+            if ilerleme and yazilan % 400 == 0:
+                try:
+                    ilerleme(yazilan)
+                except Exception:
+                    pass
+    os.replace(tmp, cikti)
+    return cikti
+
+
+def ts_iki(video, ses, cikti):
+    """Kotlin'den cagrilir: iki TS dosyasini tek, sesli TS'ye birlestirir."""
+    try:
+        f = ts_birlestir([(video, "video"), (ses, "ses")], cikti)
+        return _j({"dosya": f,
+                   "boyut_mb": round(os.path.getsize(f) / 1048576.0, 1)})
+    except Exception as e:
+        return _j({"hata": "%s: %s" % (type(e).__name__, str(e)[:300])})
+
+
 def _altyazi_tasi(klasor, outdir, ad):
     """Gecici klasordeki altyazilari videonun yanina tasir.
 
@@ -1350,6 +1628,34 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             # ffmpeg yok: iki parcayi MediaMuxer'a birak (Kotlin birlestirir)
             if not ff_ok:
                 if a:
+                    # Iki TS'yi PYTHON'da birlestir: tek dosya, hem goruntu
+                    # hem ses. (Eskiden Kotlin'e veriliyordu; MediaMuxer
+                    # basarisiz olunca iki dosya bayt bayt ekleniyor ve
+                    # oynaticilar yalniz ilk programi (video) aciyordu ->
+                    # "sessiz .ts" sikayeti.)
+                    ts_mi = v.lower().endswith((".ts", ".m4s")) or \
+                        os.path.splitext(v)[1].lower() in (".ts", ".m4s")
+                    if ts_mi and not v.lower().endswith(".m4s"):
+                        try:
+                            cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
+                                          "Birlestiriliyor")
+                            hedef_ts = os.path.join(outdir, ad + ".ts")
+                            ts_birlestir([(v, "video"), (a, "ses")], hedef_ts)
+                            _sil_klasor(klasor)
+                            cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                            return _j({
+                                "dosya": hedef_ts, "mp4_dene": 1,
+                                "boyut_mb": round(
+                                    os.path.getsize(hedef_ts) / 1048576.0, 1)})
+                        except Exception as e_ts:
+                            # olmazsa eski yol (Kotlin MediaMuxer)
+                            try:
+                                if os.path.isfile(os.path.join(outdir, ad + ".ts")):
+                                    os.remove(os.path.join(outdir, ad + ".ts"))
+                            except Exception:
+                                pass
+                            cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
+                                          "MediaMuxer'a devrediliyor")
                     return _j({"parcalar": [v, a], "birlestir": 1,
                                "boyut_mb": round((os.path.getsize(v) +
                                                   os.path.getsize(a)) / 1048576.0, 1)})
@@ -1361,7 +1667,9 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 os.replace(v, cikti)
                 _sil_klasor(klasor)
                 cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
-                return _j({"dosya": cikti, "boyut_mb":
+                return _j({"dosya": cikti,
+                           "mp4_dene": 1 if yeni_uz == ".ts" else 0,
+                           "boyut_mb":
                            round(os.path.getsize(cikti) / 1048576.0, 1)})
 
             # ffmpeg var: tekrar kodlamadan birlestir

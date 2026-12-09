@@ -475,6 +475,25 @@ class DownloadService : Service() {
                         if (km > 0) islem.mb = km
                     } else {
                         yerel = r.optString("dosya")
+                        // .ts cikti: MediaMuxer ile MP4'e cevirmeyi dene
+                        // (basari olmazsa .ts kalir; ses zaten icindedir)
+                        if (r.optInt("mp4_dene", 0) == 1 && yerel.endsWith(".ts")) {
+                            try {
+                                islem.asama = "MP4'e ceviriyor"
+                                Isler.haber()
+                                val m = Birlestir.remux(
+                                    yerel, yerel.removeSuffix(".ts") + ".mp4"
+                                )
+                                if (m.oldu) {
+                                    try { File(yerel).delete() } catch (t: Throwable) { }
+                                    yerel = m.yol
+                                } else {
+                                    Kayit.ekle(this, "indirme",
+                                        "mp4 cevrilemedi (.ts kaldi): " +
+                                            m.hata.take(80))
+                                }
+                            } catch (t: Throwable) { }
+                        }
                         try {
                             val a = r.optString("altyazi")
                             if (a.isNotBlank()) islem.altyazi = a
@@ -509,8 +528,35 @@ class DownloadService : Service() {
                                     else "birlestirildi (MediaMuxer): ") +
                                         islem.ad.take(40))
                             } else {
-                                hata = "Birlestirme basarisiz: " + s2.hata +
-                                    "\nvideo: " + vp + "\nses: " + ap
+                                // MediaMuxer olmadi: Python'da TS birlestir
+                                // (tek dosya, sesli).
+                                var tsOldu = false
+                                try {
+                                    islem.asama = "Birlestiriliyor (TS)"
+                                    Isler.haber()
+                                    val tsHedef = File(klasor, guvenli + ".ts")
+                                    val rr = Arayuz.py(
+                                        this, "ts_iki", vp, ap, tsHedef.absolutePath
+                                    )
+                                    val ty = rr.optString("dosya")
+                                    if (ty.isNotBlank() && File(ty).isFile) {
+                                        yerel = ty
+                                        tsOldu = true
+                                        try { File(vp).delete() } catch (t: Throwable) { }
+                                        try { File(ap).delete() } catch (t: Throwable) { }
+                                        Kayit.ekle(this, "indirme",
+                                            "birlestirildi (TS, sesli): " +
+                                                islem.ad.take(40))
+                                    } else {
+                                        Kayit.ekle(this, "indirme",
+                                            "ts birlestirme hatasi: " +
+                                                rr.optString("hata").take(120))
+                                    }
+                                } catch (t: Throwable) { }
+                                if (!tsOldu) {
+                                    hata = "Birlestirme basarisiz: " + s2.hata +
+                                        "\nvideo: " + vp + "\nses: " + ap
+                                }
                             }
                         }
                         // Yalnizca ses: TS'ten m4a'ya paketle

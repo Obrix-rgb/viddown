@@ -60,14 +60,9 @@ object Birlestir {
         val r = mux(vF.absolutePath, if (aVar) aF.absolutePath else "", muxHedef)
         if (r.oldu) return r
 
-        // 2) Yedek: iki TS dosyasini birlestir (bayt birlestirme)
-        if (aVar && tsMi(vF) && tsMi(aF)) {
-            val tsHedef = hedef.removeSuffix(".mp4").removeSuffix(".m4a") + ".ts"
-            val t = tsBirlestir(listOf(vF, aF), tsHedef)
-            if (t.oldu) return Sonuc(t.yol, "", yedek = true)
-            return Sonuc("", r.hata + " · yedek de basarisiz: " + t.hata)
-        }
-        // 3) Ses yok, video TS ise: oldugu gibi birak
+        // 2) Yedek: TS birlestirme ARTIK Python'da yapilir (bkz. DownloadService).
+        //    Burada iki dosyayi bayt bayt eklemek SESI KAYBETTIRIYORDU
+        //    (oynaticilar ilk programi acar) — o yuzden yapmiyoruz.
         if (!aVar && tsMi(vF)) {
             val tsHedef = hedef.removeSuffix(".mp4") + ".ts"
             return try {
@@ -99,6 +94,66 @@ object Birlestir {
             }
         }
         return Sonuc("", r.hata)
+    }
+
+    /** Tek dosyadaki tum izleri (video+ses) MP4'e remux eder. */
+    fun remux(girdi: String, hedef: String): Sonuc {
+        val f = File(girdi)
+        if (!f.isFile || f.length() == 0L) return Sonuc("", "girdi yok")
+        var ex: MediaExtractor? = null
+        var mux: MediaMuxer? = null
+        var basladi = false
+        try {
+            ex = MediaExtractor().apply { setDataSource(girdi) }
+            val izler = ArrayList<Pair<Int, MediaFormat>>()
+            for (i in 0 until ex.trackCount) {
+                val mf = try { ex.getTrackFormat(i) } catch (t: Throwable) { continue }
+                val mime = mf.getString(MediaFormat.KEY_MIME) ?: ""
+                when {
+                    mime.startsWith("video/") && mime in VIDEO_OK -> izler.add(i to mf)
+                    mime.startsWith("audio/") && mime in AUDIO_OK -> izler.add(i to mf)
+                }
+            }
+            if (izler.isEmpty()) return Sonuc("", "MP4'e yazilabilir iz yok")
+
+            val h = File(hedef)
+            h.parentFile?.mkdirs()
+            if (h.exists()) h.delete()
+            mux = MediaMuxer(h.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+
+            val ciktiIz = ArrayList<Pair<Int, Int>>()
+            for ((i, mf) in izler) {
+                ciktiIz.add(i to mux.addTrack(mf))
+            }
+            mux.start()
+            basladi = true
+
+            var toplam = 0L
+            for ((girisIz, cikisIz) in ciktiIz) {
+                ex.selectTrack(girisIz)
+                val bas = ex.sampleTime
+                val boy = boyut(izler.first { it.first == girisIz }.second)
+                val s = kopyala(ex, cikisIz, mux, boy, bas)
+                if (s.second.isNotBlank()) return Sonuc("", s.second)
+                toplam += s.first
+                ex.unselectTrack(girisIz)
+            }
+            if (toplam <= 0) return Sonuc("", "hic ornek yazilamadi")
+            mux.stop()
+            basladi = false
+            if (!h.isFile || h.length() <= 0) return Sonuc("", "cikti bos")
+            return Sonuc(h.absolutePath, "")
+        } catch (t: Throwable) {
+            return Sonuc("", "remux: " + (t.message ?: t.javaClass.simpleName).take(200))
+        } finally {
+            if (basladi) { try { mux?.stop() } catch (x: Throwable) { } }
+            try { ex?.release() } catch (t: Throwable) { }
+            try { mux?.release() } catch (t: Throwable) { }
+            try {
+                val h = File(hedef)
+                if (h.isFile && h.length() <= 0) h.delete()
+            } catch (t: Throwable) { }
+        }
     }
 
     /** MPEG-TS mi? (ilk bayt 0x47 ve 188'in katlarinda tekrar ediyor) */
