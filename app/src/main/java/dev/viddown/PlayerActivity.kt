@@ -154,7 +154,7 @@ class PlayerActivity : Activity() {
         val alt = TextView(this).apply {
             text = File(yol.substringAfterLast("/")).name +
                 (if (satirlar.isNotEmpty()) "  ·  altyazi: " + satirlar.size + " satir" else "")
-            setTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFF8FAC9B.toInt())
             textSize = 11f
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(8), dp(12), dp(12))
@@ -219,7 +219,7 @@ class PlayerActivity : Activity() {
     private fun dugme(m: String, islev: () -> Unit): TextView = TextView(this).apply {
         text = m
         textSize = 12f
-        setTextColor(0xFFE4F2E9.toInt())
+        setTextColor(0xFFECF5EF.toInt())
         gravity = Gravity.CENTER
         setPadding(dp(12), dp(8), dp(12), dp(8))
         background = android.graphics.drawable.GradientDrawable().apply {

@@ -11,13 +11,14 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
+        <!-- ============ baslik ============ -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingTop="14dp"
-            android:paddingEnd="16dp"
+            android:paddingStart="20dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="12dp"
             android:paddingBottom="6dp">
 
             <LinearLayout
@@ -26,70 +27,98 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Indirmeler"
-                    android:textColor="@color/fg"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
-
-                <View
+                <LinearLayout
                     android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Yazi.Baslik"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="İndirmeler" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/surum"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/cip"
+                            android:paddingStart="8dp"
+                            android:paddingTop="3dp"
+                            android:paddingEnd="8dp"
+                            android:paddingBottom="3dp"
+                            android:textColor="@color/vurgu_acik"
+                            android:textSize="9.5sp"
+                            android:textStyle="bold"
+                            tools:ignore="MissingPrefix" />
+
+                        <TextView
+                            android:id="@+id/ozet"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:text="Hazır"
+                            android:textColor="@color/soluk"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/menu"
-                    android:layout_width="48dp"
-                    android:layout_height="40dp"
-                    android:contentDescription="Islemler menusu"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/halka"
+                    android:contentDescription="İşlemler menüsü"
                     android:gravity="center"
                     android:text="⋮"
                     android:textColor="@color/fg"
                     android:textSize="20sp" />
-
-                <TextView
-                    android:id="@+id/surum"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/cip"
-                    android:paddingStart="7dp"
-                    android:paddingTop="2dp"
-                    android:paddingEnd="7dp"
-                    android:paddingBottom="2dp"
-                    android:textColor="@color/iyi"
-                    android:textSize="9.5sp"
-                    tools:ignore="MissingPrefix" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/ozet"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="Hazir"
-                android:textColor="@color/soluk"
-                android:textSize="11.5sp" />
         </LinearLayout>
 
-        <EditText
-            android:id="@+id/ara"
+        <!-- ============ arama ============ -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginStart="12dp"
-            android:layout_marginTop="2dp"
-            android:layout_marginEnd="12dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginEnd="16dp"
             android:background="@drawable/kutu"
-            android:hint="Listede ara"
-            android:inputType="text"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:singleLine="true"
-            android:textColor="@color/fg"
-            android:textColorHint="@color/soluk"
-            android:textSize="12.5sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="6dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:text="⌕"
+                android:textColor="@color/soluk2"
+                android:textSize="17sp" />
+
+            <EditText
+                android:id="@+id/ara"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="Listede ara"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:singleLine="true"
+                android:textColor="@color/fg"
+                android:textColorHint="@color/soluk2"
+                android:textSize="13.5sp" />
+        </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/liste"
@@ -97,12 +126,13 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:clipToPadding="false"
-            android:paddingStart="12dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="96dp" />
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="104dp" />
     </LinearLayout>
 
+    <!-- ============ bos durum ============ -->
     <LinearLayout
         android:id="@+id/bos"
         android:layout_width="match_parent"
@@ -110,36 +140,42 @@
         android:layout_gravity="center"
         android:gravity="center"
         android:orientation="vertical"
-        android:paddingStart="32dp"
-        android:paddingEnd="32dp">
+        android:paddingStart="40dp"
+        android:paddingEnd="40dp">
+
+        <FrameLayout
+            android:layout_width="84dp"
+            android:layout_height="84dp"
+            android:background="@drawable/halka">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="⬇"
+                android:textColor="@color/vurgu_acik"
+                android:textSize="34sp" />
+        </FrameLayout>
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="⬇"
-            android:textColor="@color/soluk"
-            android:textSize="42sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="16dp"
             android:gravity="center"
-            android:lineSpacingExtra="4dp"
-            android:text="Henuz indirme yok"
+            android:text="Henüz indirme yok"
             android:textColor="@color/fg"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="7dp"
             android:gravity="center"
-            android:lineSpacingExtra="3dp"
-            android:text="Baglanti yapistir, ya da Tarayici sekmesinde videoyu oynat."
+            android:lineSpacingExtra="4dp"
+            android:text="Bağlantı yapıştır ya da Tarayıcı sekmesinde videoyu oynat."
             android:textColor="@color/soluk"
-            android:textSize="12sp" />
+            android:textSize="12.5sp" />
     </LinearLayout>
 
     <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
@@ -147,10 +183,12 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_margin="16dp"
-        android:text="Baglanti ekle"
-        android:textColor="#FFFFFF"
-        app:backgroundTint="@color/vurgu"
+        android:layout_margin="18dp"
+        android:text="Bağlantı ekle"
+        android:textColor="#06140C"
+        android:textStyle="bold"
+        app:backgroundTint="@color/vurgu_acik"
+        app:elevation="8dp"
         app:icon="@android:drawable/ic_input_add"
-        app:iconTint="#FFFFFF" />
+        app:iconTint="#06140C" />
 </FrameLayout>

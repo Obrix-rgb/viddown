@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- #29: Yatay mod / tablet duzeni. Gezinme cubugu solda dikey ray olur,
-     icerik sagdaki sutunda kalir. Boylece ekran iki sutuna ayrilir. -->
+     icerik sagdaki sutunda kalir. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/kok"
@@ -13,9 +13,18 @@
         android:id="@+id/altbar"
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
-        android:background="@color/kart"
-        app:itemIconTint="@color/fg"
-        app:itemTextColor="@color/fg"
+        android:background="@drawable/ray_zemin"
+        android:elevation="8dp"
+        android:minWidth="88dp"
+        app:itemIconSize="24dp"
+        app:itemIconTint="@color/nav_renk"
+        app:itemPaddingTop="10dp"
+        app:itemPaddingBottom="10dp"
+        app:itemRippleColor="@color/vurgu_18"
+        app:itemTextAppearanceActive="@style/AltBar.Yazi.Secili"
+        app:itemTextAppearanceInactive="@style/AltBar.Yazi"
+        app:itemTextColor="@color/nav_renk"
+        app:labelVisibilityMode="labeled"
         app:menu="@menu/alt_menu" />
 
     <androidx.fragment.app.FragmentContainerView

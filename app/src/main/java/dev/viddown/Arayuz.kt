@@ -32,13 +32,13 @@ object Arayuz {
     const val UA_MASAUSTU = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
-    private const val C_CARD = 0xFF14211A.toInt()
-    private const val C_CARD2 = 0xFF1B2C22.toInt()
-    private const val C_LINE = 0xFF27392E.toInt()
-    private const val C_FG = 0xFFE4F2E9.toInt()
-    private const val C_DIM = 0xFF8FB39C.toInt()
-    private const val C_ACC = 0xFF4EA86A.toInt()
-    private const val C_OK = 0xFF6FD58C.toInt()
+    private const val C_CARD = 0xFF121C16.toInt()
+    private const val C_CARD2 = 0xFF0E1712.toInt()
+    private const val C_LINE = 0xFF22322A.toInt()
+    private const val C_FG = 0xFFECF5EF.toInt()
+    private const val C_DIM = 0xFF8FAC9B.toInt()
+    private const val C_ACC = 0xFF3FBE76.toInt()
+    private const val C_OK = 0xFF6FE3A2.toInt()
 
     fun tost(c: Context, s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
 
@@ -82,8 +82,8 @@ object Arayuz {
             hint = "https://..."
             textSize = 14f
             setSingleLine()
-            setTextColor(0xFFE4F2E9.toInt())
-            setHintTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFFECF5EF.toInt())
+            setHintTextColor(0xFF8FAC9B.toInt())
             setPadding(dp(c, 12), dp(c, 12), dp(c, 12), dp(c, 12))
         }
         AlertDialog.Builder(c)
@@ -321,7 +321,7 @@ object Arayuz {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = dp(c, 14)
             }
-            background = cam(0xFF3A4F42.toInt(), 2)
+            background = cam(0xFF2E443A.toInt(), 2)
         }
         kok.addView(tutamac)
 
@@ -371,7 +371,7 @@ object Arayuz {
         fun boya() {
             dugmeler.forEach { (kod, tv) ->
                 val seciliMi = kod == mod
-                tv.setTextColor(if (seciliMi) 0xFF0B120F.toInt() else C_FG)
+                tv.setTextColor(if (seciliMi) 0xFF06140C.toInt() else C_FG)
                 tv.background = cam(if (seciliMi) C_OK else C_CARD2, 10, !seciliMi)
             }
         }
@@ -651,8 +651,8 @@ object Arayuz {
             setSelectAllOnFocus(true)
             textSize = 14f
             setSingleLine()
-            setTextColor(0xFFE4F2E9.toInt())
-            setHintTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFFECF5EF.toInt())
+            setHintTextColor(0xFF8FAC9B.toInt())
             setPadding(dp(c2, 12), dp(c2, 12), dp(c2, 12), dp(c2, 12))
             background = cam(C_CARD, 10, true)
         }
@@ -671,8 +671,8 @@ object Arayuz {
             hint = "bas 0:00"
             textSize = 12f
             setSingleLine()
-            setTextColor(0xFFE4F2E9.toInt())
-            setHintTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFFECF5EF.toInt())
+            setHintTextColor(0xFF8FAC9B.toInt())
             setPadding(dp(c2, 8), dp(c2, 8), dp(c2, 8), dp(c2, 8))
             background = cam(C_CARD, 10, true)
         }
@@ -680,8 +680,8 @@ object Arayuz {
             hint = "son 0:00"
             textSize = 12f
             setSingleLine()
-            setTextColor(0xFFE4F2E9.toInt())
-            setHintTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFFECF5EF.toInt())
+            setHintTextColor(0xFF8FAC9B.toInt())
             setPadding(dp(c2, 8), dp(c2, 8), dp(c2, 8), dp(c2, 8))
             background = cam(C_CARD, 10, true)
         }
@@ -691,7 +691,7 @@ object Arayuz {
         govde.addView(TextView(c2).apply {
             text = "Bos birakirsan tamami iner. Ornek: bas 0:30 · son 2:15"
             textSize = 10f
-            setTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFF8FAC9B.toInt())
             setPadding(0, dp(c2, 4), 0, 0)
         })
 

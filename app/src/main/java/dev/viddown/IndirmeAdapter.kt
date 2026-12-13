@@ -82,19 +82,19 @@ class IndirmeAdapter(
         when {
             x.hata.isNotBlank() -> {
                 h.durum.text = "Hata"
-                h.durum.setTextColor(0xFFE88A8A.toInt())
+                h.durum.setTextColor(0xFFF08C8C.toInt())
                 h.yuzde.visibility = View.GONE
                 h.ilerleme.visibility = View.GONE
             }
             x.bitti -> {
                 h.durum.text = "Tamamlandi"
-                h.durum.setTextColor(0xFF6FD58C.toInt())
+                h.durum.setTextColor(0xFF6FE3A2.toInt())
                 h.yuzde.text = "100%"
                 h.ilerleme.visibility = View.GONE
             }
             else -> {
                 h.durum.text = if (x.asama.isBlank()) "Indiriliyor" else x.asama
-                h.durum.setTextColor(0xFFE3C06A.toInt())
+                h.durum.setTextColor(0xFFEDCB77.toInt())
                 h.yuzde.visibility = View.VISIBLE
                 h.ilerleme.visibility = View.VISIBLE
             }

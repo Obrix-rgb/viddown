@@ -6,39 +6,68 @@
     android:background="@color/arkaplan"
     android:orientation="vertical">
 
+    <!-- adres cubugu -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="8dp">
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="4dp">
 
-        <EditText
-            android:id="@+id/adres"
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="46dp"
             android:layout_weight="1"
             android:background="@drawable/kutu"
-            android:hint="adres veya arama"
-            android:imeOptions="actionGo"
-            android:inputType="textUri"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:singleLine="true"
-            android:textColor="@color/fg"
-            android:textColorHint="@color/soluk"
-            android:textSize="13sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="8dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:text="⌕"
+                android:textColor="@color/soluk2"
+                android:textSize="16sp" />
+
+            <EditText
+                android:id="@+id/adres"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="adres veya arama"
+                android:imeOptions="actionGo"
+                android:importantForAutofill="no"
+                android:inputType="textUri"
+                android:singleLine="true"
+                android:textColor="@color/fg"
+                android:textColorHint="@color/soluk2"
+                android:textSize="13sp" />
+        </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/git"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:layout_marginStart="6dp"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginStart="8dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
             android:text="Git"
-            app:backgroundTint="@color/vurgu" />
+            android:textSize="11sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/vurgu"
+            app:cornerRadius="23dp" />
     </LinearLayout>
 
+    <!-- hizli islemler -->
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -48,76 +77,125 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="4dp">
+            android:paddingStart="12dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/sekme"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:text="Sekmeler"
-                android:textColor="@color/soluk"
-                android:textSize="11sp" />
+                android:textColor="@color/fg2"
+                android:textSize="11sp"
+                app:backgroundTint="@color/kart2"
+                app:cornerRadius="18dp"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/masaustu"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
+                android:layout_marginStart="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="Masaustu"
-                android:textColor="@color/soluk"
-                android:textSize="11sp" />
+                android:minWidth="0dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="Masaüstü"
+                android:textColor="@color/fg2"
+                android:textSize="11sp"
+                app:backgroundTint="@color/kart2"
+                app:cornerRadius="18dp"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/bul"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
+                android:layout_marginStart="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:text="Sayfada bul"
-                android:textColor="@color/soluk"
-                android:textSize="11sp" />
+                android:textColor="@color/fg2"
+                android:textSize="11sp"
+                app:backgroundTint="@color/kart2"
+                app:cornerRadius="18dp"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/topla"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
+                android:layout_marginStart="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="Bolumleri topla"
-                android:textColor="@color/soluk"
-                android:textSize="11sp" />
+                android:minWidth="0dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="Bölümleri topla"
+                android:textColor="@color/fg2"
+                android:textSize="11sp"
+                app:backgroundTint="@color/kart2"
+                app:cornerRadius="18dp"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/takip"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
+                android:layout_marginStart="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:text="Takip et"
-                android:textColor="@color/soluk"
-                android:textSize="11sp" />
+                android:textColor="@color/fg2"
+                android:textSize="11sp"
+                app:backgroundTint="@color/kart2"
+                app:cornerRadius="18dp"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/gizliEtiket"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
+                android:layout_marginStart="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:text="GIZLI"
+                android:minWidth="0dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="GİZLİ"
                 android:textColor="@color/uyari"
                 android:textSize="11sp"
-                android:visibility="gone" />
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:backgroundTint="@color/uyari_14"
+                app:cornerRadius="18dp"
+                app:strokeColor="@color/uyari"
+                app:strokeWidth="1dp" />
         </LinearLayout>
     </HorizontalScrollView>
 
@@ -131,13 +209,19 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/akis"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:layout_margin="8dp"
+        android:layout_height="50dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="10dp"
         android:insetTop="0dp"
         android:insetBottom="0dp"
         android:text="Akışlar (0)"
-        android:textColor="@color/fg"
+        android:textColor="@color/vurgu_acik"
+        android:textSize="13sp"
+        android:textStyle="bold"
         app:backgroundTint="@color/kart"
-        app:strokeColor="@color/cizgi"
+        app:cornerRadius="16dp"
+        app:strokeColor="@color/cizgi2"
         app:strokeWidth="1dp" />
 </LinearLayout>

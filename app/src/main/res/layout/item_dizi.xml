@@ -3,12 +3,13 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="6dp"
+    android:layout_marginBottom="8dp"
     android:clickable="true"
     android:focusable="true"
-    app:cardBackgroundColor="@color/kart2"
-    app:cardCornerRadius="14dp"
+    app:cardBackgroundColor="@color/kart"
+    app:cardCornerRadius="16dp"
     app:cardElevation="0dp"
+    app:rippleColor="@color/vurgu_10"
     app:strokeColor="@color/cizgi"
     app:strokeWidth="1dp">
 
@@ -17,24 +18,24 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="13dp"
-        android:paddingTop="11dp"
-        android:paddingEnd="13dp"
-        android:paddingBottom="11dp">
+        android:paddingStart="14dp"
+        android:paddingTop="13dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="13dp">
 
         <TextView
             android:id="@+id/diziOk"
-            android:layout_width="26dp"
+            android:layout_width="24dp"
             android:layout_height="wrap_content"
             android:gravity="center"
             android:text="▸"
-            android:textColor="@color/iyi"
-            android:textSize="15sp" />
+            android:textColor="@color/vurgu_acik"
+            android:textSize="14sp" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -52,7 +53,7 @@
                 android:id="@+id/diziAlt"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:textColor="@color/soluk"
                 android:textSize="10.5sp" />
         </LinearLayout>

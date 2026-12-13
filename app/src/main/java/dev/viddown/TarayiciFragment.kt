@@ -98,7 +98,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             userAgentString = if (masaustu) Arayuz.UA_MASAUSTU else Arayuz.UA_MOBIL
         }
         web.addJavascriptInterface(Kopru(), "VD")
-        web.setBackgroundColor(0xFF0B120F.toInt())
+        web.setBackgroundColor(0xFF06140C.toInt())
 
         web.webViewClient = object : WebViewClient() {
 
@@ -303,8 +303,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             hint = "Sayfada ara"
             textSize = 14f
             setSingleLine()
-            setTextColor(0xFFE4F2E9.toInt())
-            setHintTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFFECF5EF.toInt())
+            setHintTextColor(0xFF8FAC9B.toInt())
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         AlertDialog.Builder(c)
@@ -422,7 +422,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             val tv = TextView(c).apply {
                 text = (if (i == sekmeIndeks) "● " else "○ ") + k.url.takeLast(40)
                 textSize = 12f
-                setTextColor(if (i == sekmeIndeks) 0xFF6FD58C.toInt() else 0xFFE4F2E9.toInt())
+                setTextColor(if (i == sekmeIndeks) 0xFF6FE3A2.toInt() else 0xFFECF5EF.toInt())
                 setPadding(0, dp(10), 0, dp(10))
                 isClickable = true
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -436,7 +436,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 text = m
                 textSize = 15f
                 setPadding(dp(10), dp(8), dp(10), dp(8))
-                setTextColor(if (islevGecerli(m, i)) 0xFF6FD58C.toInt() else 0xFF3A4F42.toInt())
+                setTextColor(if (islevGecerli(m, i)) 0xFF6FE3A2.toInt() else 0xFF2E443A.toInt())
                 isClickable = true
                 contentDescription = if (m == "◀") "Sekmede geri" else "Sekmede ileri"
                 setOnClickListener {
@@ -458,7 +458,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 text = "✕"
                 textSize = 13f
                 setPadding(dp(10), dp(8), dp(4), dp(8))
-                setTextColor(0xFFE88A8A.toInt())
+                setTextColor(0xFFF08C8C.toInt())
                 isClickable = true
                 contentDescription = "Sekmeyi kapat"
                 setOnClickListener {
@@ -479,7 +479,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val ekle = TextView(c).apply {
             text = "+ Yeni sekme"
             textSize = 12.5f
-            setTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFF8FAC9B.toInt())
             setPadding(0, dp(12), 0, dp(6))
             isClickable = true
             contentDescription = "Yeni sekme ac"
@@ -771,14 +771,14 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         govde.addView(TextView(c).apply {
             text = "Video bulundu"
             textSize = 17f
-            setTextColor(0xFFE4F2E9.toInt())
+            setTextColor(0xFFECF5EF.toInt())
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
 
         val hostSatir = TextView(c).apply {
             text = en.host + buAdet(hepsi.size) + "  ·  uzun bas: kopyala"
             textSize = 11.5f
-            setTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFF8FAC9B.toInt())
             setPadding(0, dp(4), 0, dp(10))
             isClickable = true
             setOnLongClickListener { kopyala(en.url); true }
@@ -789,7 +789,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val bilgi = TextView(c).apply {
             text = "Sorgulaniyor..."
             textSize = 12f
-            setTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFF8FAC9B.toInt())
             setPadding(0, 0, 0, dp(12))
         }
         govde.addView(bilgi)
@@ -797,10 +797,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val indir = TextView(c).apply {
             text = "Indir"
             textSize = 15f
-            setTextColor(0xFF0B120F.toInt())
+            setTextColor(0xFF06140C.toInt())
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = android.view.Gravity.CENTER
-            background = cam(0xFF6FD58C.toInt())
+            background = cam(0xFF6FE3A2.toInt())
             isClickable = true
             setPadding(0, dp(15), 0, dp(15))
             setOnClickListener { dlgKapat(); coz(en) }
@@ -854,7 +854,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 secenekKutu.addView(TextView(c).apply {
                     text = "Kalite sec (dogrudan indir)"
                     textSize = 10.5f
-                    setTextColor(0xFF8FB39C.toInt())
+                    setTextColor(0xFF8FAC9B.toInt())
                     setPadding(0, 0, 0, dp(4))
                 })
                 for (i in 0 until sec.length()) {
@@ -870,8 +870,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                                 "  ·  ~%.0f MB".format(o.optDouble("mb")) else "") +
                             (if (uz.isNotBlank()) "  ·  " + uz else "")
                         textSize = 12.5f
-                        setTextColor(0xFFE4F2E9.toInt())
-                        background = cam(0xFF14211A.toInt())
+                        setTextColor(0xFFECF5EF.toInt())
+                        background = cam(0xFF121C16.toInt())
                         isClickable = true
                         setPadding(dp(12), dp(10), dp(12), dp(10))
                         setOnClickListener {
@@ -891,7 +891,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     secenekKutu.addView(TextView(c).apply {
                         text = "Altyazıları .srt indir (" + alts2.size + ")"
                         textSize = 12.5f
-                        setTextColor(0xFF6FD58C.toInt())
+                        setTextColor(0xFF6FE3A2.toInt())
                         gravity = android.view.Gravity.CENTER
                         isClickable = true
                         setPadding(0, dp(12), 0, dp(6))
@@ -905,7 +905,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             govde.addView(TextView(c).apply {
                 text = "Baska akis dene (" + (hepsi.size - 1) + ")"
                 textSize = 12.5f
-                setTextColor(0xFF8FB39C.toInt())
+                setTextColor(0xFF8FAC9B.toInt())
                 gravity = android.view.Gravity.CENTER
                 isClickable = true
                 setPadding(0, dp(12), 0, dp(8))
@@ -916,7 +916,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         govde.addView(TextView(c).apply {
             text = "Sorun mu var? Tum istekleri gor"
             textSize = 11f
-            setTextColor(0xFF8FB39C.toInt())
+            setTextColor(0xFF8FAC9B.toInt())
             gravity = android.view.Gravity.CENTER
             isClickable = true
             setPadding(0, dp(8), 0, 0)
