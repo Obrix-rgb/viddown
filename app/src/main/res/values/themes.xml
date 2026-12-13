@@ -1,42 +1,141 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+
     <style name="Tema.Viddown" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/vurgu</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorOnPrimary">#06140C</item>
+        <item name="colorPrimaryContainer">@color/vurgu_18</item>
+        <item name="colorOnPrimaryContainer">@color/vurgu_acik</item>
+        <item name="colorSecondary">@color/vurgu_acik</item>
+        <item name="colorOnSecondary">#06140C</item>
         <item name="colorSurface">@color/kart</item>
         <item name="colorSurfaceVariant">@color/kart2</item>
+        <item name="colorSurfaceContainer">@color/kart</item>
         <item name="colorOnSurface">@color/fg</item>
         <item name="colorOnSurfaceVariant">@color/soluk</item>
         <item name="colorOutline">@color/cizgi</item>
+        <item name="colorOutlineVariant">@color/cizgi</item>
         <item name="android:colorBackground">@color/arkaplan</item>
-        <item name="android:statusBarColor">@color/arkaplan</item>
-        <item name="android:navigationBarColor">@color/kart</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">@color/arkaplan</item>
+        <item name="android:textColorPrimary">@color/fg</item>
+        <item name="android:textColorSecondary">@color/soluk</item>
+        <item name="android:textColorHint">@color/soluk2</item>
+        <item name="android:colorControlActivated">@color/vurgu</item>
+        <item name="materialAlertDialogTheme">@style/Tema.Viddown.Dialog</item>
     </style>
 
     <style name="Tema.Viddown.Acik" parent="Theme.Material3.Light.NoActionBar">
-        <item name="colorPrimary">#2E7D4F</item>
+        <item name="colorPrimary">#1F7A4A</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorSurface">#FFFFFF</item>
-        <item name="colorOnSurface">#13231A</item>
-        <item name="colorOutline">#C6D6CB</item>
-        <item name="android:colorBackground">#F3F7F4</item>
-        <item name="android:statusBarColor">#F3F7F4</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="colorSurfaceVariant">#F1F6F2</item>
+        <item name="colorOnSurface">#0F1F16</item>
+        <item name="colorOnSurfaceVariant">#5B7264</item>
+        <item name="colorOutline">#CFDDD3</item>
+        <item name="android:colorBackground">#F4F8F5</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">#F4F8F5</item>
+        <item name="materialAlertDialogTheme">@style/Tema.Viddown.Dialog</item>
     </style>
 
     <style name="Tema.Viddown.Amoled" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/vurgu</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorOnPrimary">#06140C</item>
         <item name="colorSurface">#000000</item>
-        <item name="colorSurfaceVariant">#0A0A0A</item>
-        <item name="colorOnSurface">#E4F2E9</item>
-        <item name="colorOnSurfaceVariant">#8FB39C</item>
-        <item name="colorOutline">#1E1E1E</item>
+        <item name="colorSurfaceVariant">#070707</item>
+        <item name="colorOnSurface">@color/fg</item>
+        <item name="colorOnSurfaceVariant">@color/soluk</item>
+        <item name="colorOutline">#1A1A1A</item>
         <item name="android:colorBackground">#000000</item>
-        <item name="android:statusBarColor">#000000</item>
-        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="materialAlertDialogTheme">@style/Tema.Viddown.Dialog</item>
+    </style>
+
+    <style name="Tema.Viddown.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">@color/kart3</item>
+        <item name="colorOnSurface">@color/fg</item>
+        <item name="shapeAppearanceMediumComponent">@style/Sekil.Buyuk</item>
+    </style>
+
+    <!-- ====== sekiller ====== -->
+    <style name="Sekil.Kucuk" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">10dp</item>
+    </style>
+
+    <style name="Sekil.Orta" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+
+    <style name="Sekil.Buyuk" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">22dp</item>
+    </style>
+
+    <style name="Sekil.Hap" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <!-- ====== alt menu (Material3 etkin gosterge) ====== -->
+    <style name="AltBar.Gosterge" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/vurgu_18</item>
+        <item name="shapeAppearance">@style/Sekil.Hap</item>
+    </style>
+
+    <!-- ====== metin gorunumleri ====== -->
+    <style name="Yazi.Baslik" parent="">
+        <item name="android:textColor">@color/fg</item>
+        <item name="android:textSize">26sp</item>
+        <item name="android:letterSpacing">-0.02</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Yazi.AltBaslik" parent="">
+        <item name="android:textColor">@color/soluk</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.01</item>
+    </style>
+
+    <style name="Yazi.Bolum" parent="">
+        <item name="android:textColor">@color/soluk</item>
+        <item name="android:textSize">10.5sp</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- arama kutusu -->
+    <style name="Kutu.Arama" parent="">
+        <item name="android:background">@drawable/kutu</item>
+        <item name="android:textColor">@color/fg</item>
+        <item name="android:textColorHint">@color/soluk2</item>
+        <item name="android:textSize">13.5sp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:singleLine">true</item>
+    </style>
+    <style name="AltBar.Yazi" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">10.5sp</item>
+        <item name="android:textColor">@color/soluk</item>
+        <item name="android:letterSpacing">0.02</item>
+    </style>
+
+    <style name="AltBar.Yazi.Secili" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">10.5sp</item>
+        <item name="android:textColor">@color/vurgu_acik</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.02</item>
     </style>
 </resources>

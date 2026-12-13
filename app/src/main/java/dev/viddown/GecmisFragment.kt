@@ -124,8 +124,8 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
     }
 
     private fun modCiz() {
-        val sec = 0xFF6FD58C.toInt()
-        val dim = 0xFF8FB39C.toInt()
+        val sec = 0xFF6FE3A2.toInt()
+        val dim = 0xFF8FAC9B.toInt()
         sayilariYenile()
         sekIndirmeler.setTextColor(if (mod == 0) sec else dim)
         sekTarayici.setTextColor(if (mod == 1) sec else dim)

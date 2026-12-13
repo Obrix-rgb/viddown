@@ -10,29 +10,37 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="14dp"
-        android:paddingEnd="16dp">
+        android:paddingStart="20dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="14dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Gecmis"
-            android:textColor="@color/fg"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-
-        <View
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/Yazi.Baslik"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Geçmiş" />
+
+            <TextView
+                android:id="@+id/istatistik"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textColor="@color/soluk"
+                android:textSize="11.5sp" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/temizle"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:background="@drawable/cip"
-            android:contentDescription="Tarayici gecmisini temizle"
+            android:contentDescription="Tarayıcı geçmişini temizle"
             android:gravity="center"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
@@ -43,21 +51,12 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/istatistik"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginEnd="16dp"
-        android:textColor="@color/soluk"
-        android:textSize="11sp" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="12dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
         android:orientation="horizontal">
 
         <TextView
@@ -65,11 +64,11 @@
             android:layout_width="0dp"
             android:layout_height="38dp"
             android:layout_weight="1"
-            android:background="@drawable/kutu"
-            android:contentDescription="Indirme gecmisi"
+            android:background="@drawable/sek_secili"
+            android:contentDescription="İndirme geçmişi"
             android:gravity="center"
-            android:text="Indirmeler"
-            android:textColor="@color/iyi"
+            android:text="İndirmeler"
+            android:textColor="@color/vurgu_acik"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -77,12 +76,12 @@
             android:id="@+id/sekTarayici"
             android:layout_width="0dp"
             android:layout_height="38dp"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="7dp"
             android:layout_weight="1"
-            android:background="@drawable/kutu"
-            android:contentDescription="Tarayici gecmisi"
+            android:background="@drawable/sek_bos"
+            android:contentDescription="Tarayıcı geçmişi"
             android:gravity="center"
-            android:text="Tarayici"
+            android:text="Tarayıcı"
             android:textColor="@color/soluk"
             android:textSize="12sp" />
 
@@ -90,32 +89,50 @@
             android:id="@+id/sekDiziler"
             android:layout_width="0dp"
             android:layout_height="38dp"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="7dp"
             android:layout_weight="1"
-            android:background="@drawable/kutu"
-            android:contentDescription="Dizilere gore gruplanmis"
+            android:background="@drawable/sek_bos"
+            android:contentDescription="Dizilere göre gruplanmış"
             android:gravity="center"
             android:text="Diziler"
             android:textColor="@color/soluk"
             android:textSize="12sp" />
     </LinearLayout>
 
-    <EditText
-        android:id="@+id/ara"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="6dp"
-        android:layout_marginEnd="12dp"
+        android:layout_height="46dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginEnd="16dp"
         android:background="@drawable/kutu"
-        android:hint="Gecmiste ara"
-        android:inputType="text"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:singleLine="true"
-        android:textColor="@color/fg"
-        android:textColorHint="@color/soluk"
-        android:textSize="12.5sp" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="⌕"
+            android:textColor="@color/soluk2"
+            android:textSize="16sp" />
+
+        <EditText
+            android:id="@+id/ara"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@null"
+            android:hint="Geçmişte ara"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textColor="@color/fg"
+            android:textColorHint="@color/soluk2"
+            android:textSize="13sp" />
+    </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/liste"
@@ -123,7 +140,10 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:padding="10dp" />
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="16dp" />
 
     <TextView
         android:id="@+id/bos"
@@ -131,6 +151,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:gravity="center"
+        android:lineSpacingExtra="4dp"
         android:text="Geçmiş boş.&#10;Tamamlanan indirmeler burada birikir."
         android:textColor="@color/soluk"
         android:textSize="13sp" />

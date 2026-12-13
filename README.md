@@ -151,6 +151,18 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.11 — yeni arayüz**
+- Yeni palet: derin yeşil-siyah zemin (`#0A0F0C`), canlı yeşil vurgu (`#3FBE76`), yumuşak yüzeyler
+- Alt menü: üst köşeleri yuvarlatılmış yüzen çubuk, seçili öğede hap biçimli gösterge
+- Başlıklar büyütüldü (26sp, sıkı harf aralığı), sürüm rozeti ve özet tek satırda
+- Arama kutusu hap biçiminde, büyüteç simgesiyle; 48dp dokunma yüksekliği
+- İndirme kartları: 18dp köşe, 76dp kapak, sağda yüzde, altta ince ilerleme çubuğu
+- Tarayıcı: hap adres çubuğu, yuvarlak "Git" düğmesi, işlemler hap düğmeler oldu
+- Geçmiş: hap biçimli sekme seçici, ikonlu arama
+- Boş durum: halka içinde simge + açıklama
+- Ayarlar bölümleri 18dp yuvarlatılmış kartlara alındı
+- Tüm `id`'ler ve davranışlar aynı: işlevsellik bozulmadı
+
 **6.10**
 - **Sessiz `.ts` düzeltildi** (ayrı ses / “Orijinal Audio”): Python'a gerçek bir **MPEG-TS birleştirici** eklendi. İki TS (video + ses) PTS sırasına göre tek programa, iki PID'ye (0x100 video / 0x101 ses) yazılır; PAT+PMT yeniden üretilir. Böylece tek dosyada **hem görüntü hem ses** olur.
 - Eski “iki dosyayı bayt bayt ekle” yedeği kaldırıldı — oynatıcılar ilk programı açtığı için **sessiz** dosya üretiyordu.

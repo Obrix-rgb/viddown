@@ -19,7 +19,8 @@
             android:layout_height="wrap_content"
             android:text="Ayarlar"
             android:textColor="@color/fg"
-            android:textSize="22sp"
+            android:textSize="26sp"
+            android:letterSpacing="-0.02"
             android:textStyle="bold" />
 
         <!-- ================= INDIRME ================= -->
@@ -28,7 +29,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
             android:text="Indirme"
-            android:textColor="@color/iyi"
+            android:textColor="@color/vurgu_acik"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -36,7 +37,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/kutu"
+            android:background="@drawable/kart_kutu"
             android:orientation="vertical"
             android:padding="12dp">
 
@@ -186,7 +187,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Dosya"
-            android:textColor="@color/iyi"
+            android:textColor="@color/vurgu_acik"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -194,7 +195,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/kutu"
+            android:background="@drawable/kart_kutu"
             android:orientation="vertical"
             android:padding="12dp">
 
@@ -218,7 +219,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="44dp"
                 android:layout_marginTop="6dp"
-                android:background="@drawable/kutu"
+                android:background="@drawable/kart_kutu"
                 android:hint="{ad}"
                 android:inputType="text"
                 android:paddingStart="10dp"
@@ -340,7 +341,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Tarayici"
-            android:textColor="@color/iyi"
+            android:textColor="@color/vurgu_acik"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -348,7 +349,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/kutu"
+            android:background="@drawable/kart_kutu"
             android:orientation="vertical"
             android:padding="12dp">
 
@@ -483,7 +484,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Gorunum"
-            android:textColor="@color/iyi"
+            android:textColor="@color/vurgu_acik"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -491,7 +492,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/kutu"
+            android:background="@drawable/kart_kutu"
             android:orientation="vertical"
             android:padding="12dp">
 
@@ -536,7 +537,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Cerez (YouTube icin)"
-            android:textColor="@color/iyi"
+            android:textColor="@color/vurgu_acik"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -553,7 +554,7 @@
             android:layout_width="match_parent"
             android:layout_height="110dp"
             android:layout_marginTop="6dp"
-            android:background="@drawable/kutu"
+            android:background="@drawable/kart_kutu"
             android:gravity="top|start"
             android:hint="# Netscape HTTP Cookie File"
             android:inputType="textMultiLine"
@@ -629,7 +630,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Davranis"
-            android:textColor="@color/iyi"
+            android:textColor="@color/vurgu_acik"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -637,7 +638,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/kutu"
+            android:background="@drawable/kart_kutu"
             android:orientation="vertical"
             android:padding="12dp">
 
@@ -761,7 +762,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="Sistem"
-            android:textColor="@color/iyi"
+            android:textColor="@color/vurgu_acik"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -836,7 +837,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="@drawable/kutu"
+            android:background="@drawable/kart_kutu"
             android:fontFamily="monospace"
             android:maxLines="16"
             android:padding="10dp"
