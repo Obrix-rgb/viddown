@@ -609,7 +609,7 @@
             android:layout_marginTop="8dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="ffmpeg'yi guncelle (6.x)"
+            android:text="ffmpeg durumu"
             android:textColor="@color/fg"
             android:textSize="12.5sp"
             app:backgroundTint="@color/kart2"
