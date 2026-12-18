@@ -151,6 +151,13 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.12**
+- **"MP4 seçtim, .ts indi" düzeltildi.** `.ts` → MP4 çevirisi (MediaMuxer remux) izleri **sırayla** okuyordu; bir izin sonuna gelince okuma konumu dosyanın sonunda kalıyor, ikinci iz (ses) hiç okunmuyordu. Muxer'da ornek yazilmamis iz kaldigi icin `stop()` patliyor ve dosya `.ts` olarak kaliyordu.
+- Artık tüm izler **birlikte seçilir**, ornekler geliş sırasına göre (`sampleTrackIndex`) yazılır.
+- İki deneme: (1) zaman damgaları olduğu gibi, (2) olmazsa monotonik düzeltme (`+1 µs`).
+- Çeviri başarısız olursa neden artık kayda geçer (`ornek yazilamadi: ... (iz, #n)` / `iz bos kaldi: n`).
+- `.ts` çıktı `.mp4`'e dönüşürse eski `.ts` silinir.
+
 **6.11 — yeni arayüz**
 - Yeni palet: derin yeşil-siyah zemin (`#0A0F0C`), canlı yeşil vurgu (`#3FBE76`), yumuşak yüzeyler
 - Alt menü: üst köşeleri yuvarlatılmış yüzen çubuk, seçili öğede hap biçimli gösterge
