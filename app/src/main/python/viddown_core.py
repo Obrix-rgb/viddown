@@ -2048,8 +2048,13 @@ def ffmpeg_guncelle(hedef_klasor, adres=_FF_URL):
                     f.write(b)
                     tamam += len(b)
         ikili = ""
+        sur_arsiv = ""
         with tarfile.open(gecici, "r:xz") as t:
             for uye in t.getmembers():
+                if not sur_arsiv:
+                    mm = re.search(r"ffmpeg-([0-9][0-9.]*)-static", uye.name)
+                    if mm:
+                        sur_arsiv = mm.group(1)
                 if uye.isfile() and uye.name.rstrip("/").endswith("/ffmpeg"):
                     g = t.extractfile(uye)
                     if g is None:
@@ -2075,6 +2080,9 @@ def ffmpeg_guncelle(hedef_klasor, adres=_FF_URL):
                 sur = satir[0][:120]
         except Exception:
             pass
+        if not sur and sur_arsiv:
+            # ikili bu cihazda calistirilamazsa (Android 10+ W^X) surumu arsiv adindan
+            sur = "ffmpeg " + sur_arsiv + "-static (arsiv adindan)"
         return _j({"dosya": ikili, "surum": sur,
                    "boyut": round(os.path.getsize(ikili) / 1048576.0, 1),
                    "bandwidth": _bw_destek(ikili)})

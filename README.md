@@ -145,7 +145,7 @@ app/src/main/python/viddown_core.py
 | Arka plan takibi | 6 saatte bir; Android pil kısıtlaması olan cihazlarda gecikebilir |
 | Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez |
 | Tekrar deneme | Yalnızca geçici ağ hatalarında; yarım parçalar saklandığı için yeniden deneme **baştan indirmez** |
-| ffmpeg | APK'da 7.x gömülü. Uygulama her açılışta `-version` ile **gerçekten çalışıyor mu** diye test eder; çalışmayan ikili kullanılmaz. Çalışmıyorsa video+ses ayrı iner ve **MediaMuxer** ile birleştirilir (YouTube 1080p dahil). Ayarlar'daki "ffmpeg güncelle" yalnızca yazılabilir klasöre indirir; Android 10+ buradan çalıştırmayı (W^X) engellediği için ikili denenir, çalışmazsa **silinir** |
+| ffmpeg | APK'da 7.x gömülü. Uygulama her açılışta `-version` ile **gerçekten çalışıyor mu** diye test eder; çalışmayan ikili kullanılmaz. Çalışmıyorsa video+ses ayrı iner ve **MediaMuxer** ile birleştirilir (YouTube 1080p dahil). Ayarlar'daki ffmpeg düğmesi durumu gösterir: gömülü ikili çalışıyorsa **"ffmpeg hazır"** der, çalışmıyorsa nedenini (Android 10+ W^X kısıtı) yazar ve 30 MB boşuna indirmez |
 | YouTube bot kontrolü | Çerez (`cookies.txt`) gerekir |
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
 

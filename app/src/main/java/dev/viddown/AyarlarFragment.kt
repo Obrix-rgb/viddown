@@ -531,6 +531,10 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         val ffBilgi = v.findViewById<TextView>(R.id.ffmpegBilgi)
         fun ffYenile() {
             ffBilgi.text = "ffmpeg: " + Yol.ffmpegMetin()
+            ffDugme.text = if (Yol.ffmpeg.isNotBlank()) {
+                "ffmpeg hazir: " + Yol.ffmpegSurum.ifBlank { "var" } +
+                    " (" + Yol.ffmpegKaynak + ")"
+            } else "ffmpeg bu cihazda calistirilamiyor · detay"
         }
         ffYenile()
         // ffmpeg'in gercekten calisip calismadigini goster (uzun bas)
@@ -540,6 +544,8 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                 ctx, "ffmpeg testi",
                 "Yol: " + Yol.ffmpeg.ifBlank { "(yok)" } +
                     "\nCalisiyor: " + (if (g.first) "EVET" else "HAYIR") +
+                    (if (Yol.gomuluHata.isNotBlank())
+                        "\nGomulu hata: " + Yol.gomuluHata.take(300) else "") +
                     "\n\n" + Yol.ffmpegTest.take(900) +
                     "\n\nNot: ffmpeg calismazsa video+ses ayri iner ve " +
                     "Android'in MediaMuxer'i ile birlestirilir."
@@ -547,42 +553,27 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             true
         }
         ffDugme.setOnClickListener {
-            val pd = Arayuz.yukleniyor(ctx, "ffmpeg indiriliyor (~30 MB)...")
-            val hedef = File(ctx.filesDir, "ffmpeg").apply { mkdirs() }
-            Thread {
-                val r = try {
-                    Arayuz.py(ctx, "ffmpeg_guncelle", hedef.absolutePath)
-                } catch (t: Throwable) {
-                    org.json.JSONObject().put("hata", t.message ?: "")
-                }
-                activity?.runOnUiThread {
-                    try { pd.dismiss() } catch (t: Throwable) { }
-                    if (!isAdded) return@runOnUiThread
-                    if (r.has("hata")) {
-                        Arayuz.hata(ctx, "ffmpeg guncellenemedi", r.optString("hata"))
-                    } else {
-                        Yol.kur(ctx)
-                        ffYenile()
-                        Kayit.ekle(ctx, "guncelleme", "ffmpeg " + r.optString("surum").take(60))
-                        val calisiyor = Yol.ffmpeg.isNotBlank()
-                        Arayuz.hata(
-                            ctx, if (calisiyor) "ffmpeg guncellendi"
-                            else "ffmpeg indirildi ama calistirilamadi",
-                            "Surum: " + r.optString("surum") +
-                                "\nBoyut: " + r.optDouble("boyut") + " MB" +
-                                "\n-bandwidth destegi: " +
-                                (if (r.optBoolean("bandwidth")) "VAR" else "yok") +
-                                (if (calisiyor) {
-                                    "\n\nYeni ikili bir sonraki indirmede kullanilir."
-                                } else {
-                                    "\n\nAndroid 10+ yazilabilir klasorden program " +
-                                        "calistirmayi engelliyor. Gomulu ffmpeg kullanilmaya " +
-                                        "devam eder; hiz siniri HLS'te segment yolundan uygulanir."
-                                })
-                        )
-                    }
-                }
-            }.start()
+            if (Yol.ffmpeg.isNotBlank()) {
+                Arayuz.hata(
+                    ctx, "ffmpeg hazir",
+                    "Surum: " + Yol.ffmpegSurum.ifBlank { "var" } +
+                        " (" + Yol.ffmpegKaynak + ")" +
+                        "\n\nffmpeg calisiyor; guncellemeye gerek yok." +
+                        "\nGomulu ffmpeg APK'nin icinde gelir ve her yeni surumde yenilenir."
+                )
+                return@setOnClickListener
+            }
+            // Calisan ffmpeg yok: Android 10+ uygulama klasorunden program
+            // calistirmayi engelliyor (W^X). 30 MB indirmek sonucu degistirmez.
+            Arayuz.hata(
+                ctx, "ffmpeg calistirilamiyor",
+                "Gomulu ffmpeg bu cihazda baslatilamadi" +
+                    (if (Yol.gomuluHata.isNotBlank()) "\n" + Yol.gomuluHata.take(300) else ".") +
+                    "\n\nAndroid 10+ uygulama klasorunden program calistirmayi engelledigi " +
+                    "icin indirilen ikili de calistirilamaz.\n\n" +
+                    "Yapilacak bir sey yok: video+ses birlestirme Android'in kendi " +
+                    "MediaMuxer'i ile yapiliyor; ffmpeg gerekmiyor."
+            )
         }
 
         // ---- davranis anahtarlari ----

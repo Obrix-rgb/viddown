@@ -20,6 +20,9 @@ object Yol {
     @Volatile var ffmpegNot: String = ""
     @Volatile var ffmpegKaynak: String = ""      // gomulu | indirilen
 
+    /** Gomulu ikili neden calismadi (tani ekrani icin, kisa). */
+    @Volatile var gomuluHata: String = ""
+
     /** Son testin ham ciktisi (tani ekrani icin). */
     @Volatile var ffmpegTest: String = ""
 
@@ -35,7 +38,8 @@ object Yol {
         adaylar.add(File(c.applicationInfo.nativeLibraryDir, "libffmpeg.so") to "gomulu")
         adaylar.add(File(File(c.filesDir, "ffmpeg"), "ffmpeg") to "indirilen")
 
-        var ilkHata = ""
+        gomuluHata = ""
+        var indirilenSilindi = false
         for ((f, kaynak) in adaylar) {
             if (!f.isFile || f.length() < 1048576L) continue
             if (testOnbellek(c, f)) {
@@ -54,15 +58,18 @@ object Yol {
             }
             if (kaynak == "indirilen") {
                 try { f.delete() } catch (t: Throwable) { }
-                ffmpegNot = "indirilen ffmpeg calistirilamadi (Android kisiti) · silindi"
-            } else if (ilkHata.isBlank()) {
-                ilkHata = test(f).second.take(200)
+                indirilenSilindi = true
+            } else if (gomuluHata.isBlank()) {
+                // testOnbellek() basarisizlikta ffmpegTest'i doldurur (test ciktisi)
+                gomuluHata = ffmpegTest.take(200).replace("\n", " ").ifBlank { "hata" }
             }
         }
-        if (ffmpegNot.isBlank()) {
-            ffmpegNot = if (ilkHata.isNotBlank())
-                "gomulu ffmpeg calistirilamadi: " + ilkHata
-            else "ffmpeg yok"
+        ffmpegNot = when {
+            gomuluHata.isNotBlank() && indirilenSilindi ->
+                "gomulu ve indirilen ikili bu cihazda calistirilamiyor (Android kisiti)"
+            gomuluHata.isNotBlank() -> "gomulu ffmpeg calistirilamadi: " + gomuluHata
+            indirilenSilindi -> "indirilen ffmpeg calistirilamadi (Android kisiti) · silindi"
+            else -> "yok"
         }
     }
 
@@ -121,12 +128,17 @@ object Yol {
 
     /** Ayarlar ekrani icin kisa durum metni. */
     fun ffmpegMetin(): String {
-        return if (ffmpeg.isBlank()) {
-            "yok" + (if (ffmpegNot.isNotBlank()) " · " + ffmpegNot else "")
-        } else {
-            ffmpegSurum.ifBlank { "var" } + " (" + ffmpegKaynak + ")" +
-                (if (ffmpegNot.isNotBlank()) " · " + ffmpegNot else "")
+        if (ffmpeg.isBlank()) {
+            return when {
+                gomuluHata.isNotBlank() || ffmpegNot.contains("Android") ->
+                    "yok · bu cihazda calistirilamiyor (Android kisiti); " +
+                        "birlestirme MediaMuxer ile yapiliyor"
+                ffmpegNot.isNotBlank() -> "yok · " + ffmpegNot
+                else -> "yok"
+            }
         }
+        return ffmpegSurum.ifBlank { "var" } + " (" + ffmpegKaynak + ")" +
+            (if (ffmpegNot.isNotBlank()) " · " + ffmpegNot else "")
     }
 }
 
