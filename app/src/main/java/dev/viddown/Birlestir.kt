@@ -96,18 +96,36 @@ object Birlestir {
         return Sonuc("", r.hata)
     }
 
-    /** Tek dosyadaki tum izleri (video+ses) MP4'e remux eder. */
+    /**
+     * Tek dosyadaki tum izleri (video+ses) MP4'e remux eder.
+     *
+     * DUZELTME (6.12): eski surumde izler SIRAYLA okunuyordu. Bir izin sonuna
+     * gelindiginde extractor'in okuma konumu dosyanin sonunda kaliyor, ikinci
+     * iz (ses) hic okunmuyordu. Muxer'a ses izi eklenip ornek yazilmadigi icin
+     * stop() patliyor ve dosya .ts olarak kaliyordu ("MP4 sectim, .ts indi").
+     * Artik tum izler birlikte secilir, ornekler gelis sirasina gore
+     * (sampleTrackIndex) yazilir.
+     */
     fun remux(girdi: String, hedef: String): Sonuc {
+        val a = remuxDene(girdi, hedef, zamanDuzelt = false)
+        if (a.oldu) return a
+        val b = remuxDene(girdi, hedef, zamanDuzelt = true)
+        if (b.oldu) return b
+        return Sonuc("", a.hata + " | " + b.hata)
+    }
+
+    private fun remuxDene(girdi: String, hedef: String, zamanDuzelt: Boolean): Sonuc {
         val f = File(girdi)
         if (!f.isFile || f.length() == 0L) return Sonuc("", "girdi yok")
         var ex: MediaExtractor? = null
         var mux: MediaMuxer? = null
         var basladi = false
         try {
-            ex = MediaExtractor().apply { setDataSource(girdi) }
+            val exx = MediaExtractor().apply { setDataSource(girdi) }
+            ex = exx
             val izler = ArrayList<Pair<Int, MediaFormat>>()
-            for (i in 0 until ex.trackCount) {
-                val mf = try { ex.getTrackFormat(i) } catch (t: Throwable) { continue }
+            for (i in 0 until exx.trackCount) {
+                val mf = try { exx.getTrackFormat(i) } catch (t: Throwable) { continue }
                 val mime = mf.getString(MediaFormat.KEY_MIME) ?: ""
                 when {
                     mime.startsWith("video/") && mime in VIDEO_OK -> izler.add(i to mf)
@@ -119,27 +137,75 @@ object Birlestir {
             val h = File(hedef)
             h.parentFile?.mkdirs()
             if (h.exists()) h.delete()
-            mux = MediaMuxer(h.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val mxx = MediaMuxer(h.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            mux = mxx
 
-            val ciktiIz = ArrayList<Pair<Int, Int>>()
+            val eslesme = HashMap<Int, Int>()
+            var enBuyuk = 1024 * 1024
             for ((i, mf) in izler) {
-                ciktiIz.add(i to mux.addTrack(mf))
+                eslesme[i] = mxx.addTrack(mf)
+                exx.selectTrack(i)
+                enBuyuk = maxOf(enBuyuk, boyut(mf))
             }
-            mux.start()
+            mxx.start()
             basladi = true
 
+            var buf = ByteBuffer.allocateDirect(enBuyuk)
+            val bilgi = MediaCodec.BufferInfo()
+            val taban = HashMap<Int, Long>()
+            val sonZ = HashMap<Int, Long>()
+            val sayi = HashMap<Int, Int>()
             var toplam = 0L
-            for ((girisIz, cikisIz) in ciktiIz) {
-                ex.selectTrack(girisIz)
-                val bas = ex.sampleTime
-                val boy = boyut(izler.first { it.first == girisIz }.second)
-                val s = kopyala(ex, cikisIz, mux, boy, bas)
-                if (s.second.isNotBlank()) return Sonuc("", s.second)
-                toplam += s.first
-                ex.unselectTrack(girisIz)
+            while (true) {
+                var n: Int
+                try {
+                    n = exx.readSampleData(buf, 0)
+                } catch (t: Throwable) {
+                    val yeni = try {
+                        ByteBuffer.allocateDirect(minOf(buf.capacity() * 2, 96 * 1024 * 1024))
+                    } catch (e: Throwable) { buf }
+                    if (yeni.capacity() == buf.capacity()) {
+                        return Sonuc("", "ornek tampona sigmadi (" + buf.capacity() + ")")
+                    }
+                    buf = yeni
+                    continue
+                }
+                if (n < 0) break
+                val ti = exx.sampleTrackIndex
+                val cikis = eslesme[ti]
+                if (cikis != null) {
+                    val z0 = exx.sampleTime
+                    if (!taban.containsKey(ti)) {
+                        taban[ti] = z0
+                        sonZ[ti] = -1L
+                    }
+                    var z = z0 - (taban[ti] ?: 0L)
+                    if (z < 0) z = 0
+                    if (zamanDuzelt) {
+                        val onceki = sonZ[ti] ?: -1L
+                        if (z <= onceki) z = onceki + 1
+                    }
+                    sonZ[ti] = z
+                    bilgi.set(0, n, z, exx.sampleFlags)
+                    try {
+                        mxx.writeSampleData(cikis, buf, bilgi)
+                    } catch (t: Throwable) {
+                        return Sonuc(
+                            "", "ornek yazilamadi: " +
+                                (t.message ?: t.javaClass.simpleName) +
+                                " (iz " + ti + ", #" + (sayi[ti] ?: 0) + ")"
+                        )
+                    }
+                    toplam += n.toLong()
+                    sayi[ti] = (sayi[ti] ?: 0) + 1
+                }
+                if (!exx.advance()) break
             }
             if (toplam <= 0) return Sonuc("", "hic ornek yazilamadi")
-            mux.stop()
+            for ((i, _) in izler) {
+                if ((sayi[i] ?: 0) == 0) return Sonuc("", "iz bos kaldi: " + i)
+            }
+            mxx.stop()
             basladi = false
             if (!h.isFile || h.length() <= 0) return Sonuc("", "cikti bos")
             return Sonuc(h.absolutePath, "")
