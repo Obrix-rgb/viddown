@@ -145,11 +145,20 @@ app/src/main/python/viddown_core.py
 | Arka plan takibi | 6 saatte bir; Android pil kısıtlaması olan cihazlarda gecikebilir |
 | Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez |
 | Tekrar deneme | Yalnızca geçici ağ hatalarında; yarım parçalar saklandığı için yeniden deneme **baştan indirmez** |
-| ffmpeg | APK'da 7.x gömülü. Uygulama her açılışta `-version` ile **gerçekten çalışıyor mu** diye test eder; çalışmayan ikili kullanılmaz. Çalışmıyorsa video+ses ayrı iner ve **MediaMuxer** ile birleştirilir (YouTube 1080p dahil). Ayarlar'daki ffmpeg düğmesi durumu gösterir: gömülü ikili çalışıyorsa **"ffmpeg hazır"** der, çalışmıyorsa nedenini (Android 10+ W^X kısıtı) yazar ve 30 MB boşuna indirmez |
+| ffmpeg | APK'da 7.x gömülü. Uygulama her açılışta `-version` ile **gerçekten çalışıyor mu** diye test eder; çalışmayan ikili kullanılmaz. Çalışmıyorsa video+ses ayrı iner ve **6.14'ten itibaren saf Python `ts_mp4()`** ile doğrudan MP4 üretilir (ffmpeg de MediaMuxer de gerekmez). Ayarlar'daki ffmpeg düğmesi durumu gösterir ve 30 MB boşuna indirmez |
 | YouTube bot kontrolü | Çerez (`cookies.txt`) gerekir |
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
 
 ## Sürüm notları
+
+**6.14**
+- **MP4 artık saf Python üretiliyor** (ffmpeg'siz, MediaMuxer'siz). Cihazda ffmpeg çalışmadığı için video (H.264) + ses (AAC/ADTS) TS parçaları okunup **doğrudan `.mp4`** yazılır (`ts_mp4()`): PES → AVCC dönüşümü, `avcC` (SPS/PPS), `esds`/AudioSpecificConfig, `stts`/`ctts`/`stss`/`stsc`/`stsz`/`stco`, düzenleme listesi (B-kare gecikmesi kırpılır), 90kHz video + örnekleme hızı ses zaman tabanı.
+- Böylece "MP4 seçtim .ts indi" ve "dosya oynatılamıyor" sorunları biter: `.ts` çıktısı Android'in ayrıştırıcısında geçmiyordu, MediaMuxer'in ürettiği dosya da bu cihazda açılmıyordu.
+- Doğrulama: `ffmpeg`'in kendi remux'u ile **kare kare aynı** (`framemd5` 899/899 eşleşme) ve ses `md5` aynı; 25 fps ve 29.97 fps, 44.1/48 kHz, mono/stereo, B-kareli, HLS parçalı akışlarda test edildi.
+- Desteklenmeyen kodek (HEVC, AC-3…) → eski yol: iki TS birleştirilir (`.ts`) ve MediaMuxer ile MP4 denenir; veri kaybı yok.
+
+**6.13**
+- Ayarlar'daki ffmpeg düğmesi artık **30 MB indirmez**: çalışan ffmpeg varsa sürümünü söyler ("ffmpeg hazır: 7.0.2 (gomulu)"), yoksa nedenini yazar (gömülü ikili de bu cihazda başlamıyor → MediaMuxer/`ts_mp4` yolu kullanılıyor).
 
 **6.12**
 - **"MP4 seçtim, .ts indi" düzeltildi.** `.ts` → MP4 çevirisi (MediaMuxer remux) izleri **sırayla** okuyordu; bir izin sonuna gelince okuma konumu dosyanın sonunda kalıyor, ikinci iz (ses) hiç okunmuyordu. Muxer'da ornek yazilmamis iz kaldigi icin `stop()` patliyor ve dosya `.ts` olarak kaliyordu.

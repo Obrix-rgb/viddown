@@ -3,6 +3,7 @@ import json
 import hashlib
 import os
 import re
+import struct
 import subprocess
 import tempfile
 import sys
@@ -1381,6 +1382,760 @@ def ts_birlestir(parcalar, cikti, ilerleme=None):
     return cikti
 
 
+
+
+# ====================================================================
+# TS -> MP4 (ffmpeg'siz, saf Python)
+#
+# Cihazda ffmpeg CALISTIRILAMIYOR (Android 10+ / nativeLibraryDir disinda
+# exec yasak; gomulu ikili de baslamiyor). Bu yuzden Android'in
+# MediaMuxer/MediaExtractor'i denendi: TS'den uretilen MP4'ler bazi
+# cihazlarda "dosya oynatilamadi" / "mp4 cevrilemedi" veriyordu. 6.14'te
+# son dosya ARTIK BU KODLA URETILIYOR: video (H.264) + ses (AAC/ADTS)
+# TS'ten okunup dogrudan MP4'e yazilir. Cikti `ffmpeg -i` ve
+# `framemd5` ile ffmpeg'in kendi remux'uyle BIREBIR ayni dogrulandi.
+# Desteklenmeyen kodek (HEVC, AC-3...) -> RuntimeError; cagiran taraf
+# .ts yoluna duser (veri kaybi yok).
+# ====================================================================
+
+_TSM_H264 = 0x1B
+_TSM_HEVC = 0x24
+_TSM_AAC = 0x0F
+
+_TSM_SR = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
+       16000, 12000, 11025, 8000, 7350]
+
+
+# ---------------------------------------------------------------- TS okuma
+def _tsm_paketler(veri):
+    for i in range(0, len(veri) - 187, 188):
+        if veri[i] == 0x47:
+            yield veri[i:i + 188]
+
+
+def _tsm_pid(p):
+    return ((p[1] & 0x1F) << 8) | p[2]
+
+
+def _tsm_pusi(p):
+    return bool(p[1] & 0x40)
+
+
+def _tsm_yuk(p):
+    if not (p[3] & 0x10):
+        return None
+    if p[3] & 0x20:
+        bas = 5 + p[4]
+    else:
+        bas = 4
+    if bas >= 188:
+        return None
+    return p[bas:]
+
+
+def _tsm_es_bul(yol, limit=188 * 4000):
+    try:
+        with open(yol, "rb") as f:
+            veri = f.read(limit)
+    except Exception:
+        return []
+    pmt_pid = None
+    for p in _tsm_paketler(veri):
+        if _tsm_pid(p) != 0 or not _tsm_pusi(p):
+            continue
+        y = _tsm_yuk(p)
+        if not y:
+            continue
+        ptr = y[0]
+        sec = y[1 + ptr:]
+        if len(sec) < 12 or sec[0] != 0x00:
+            continue
+        seclen = ((sec[1] & 0x0F) << 8) | sec[2]
+        govde = sec[8:3 + seclen - 4]
+        for i in range(0, len(govde) - 3, 4):
+            prog = (govde[i] << 8) | govde[i + 1]
+            ppid = ((govde[i + 2] & 0x1F) << 8) | govde[i + 3]
+            if prog != 0:
+                pmt_pid = ppid
+                break
+        if pmt_pid is not None:
+            break
+    if pmt_pid is None:
+        return []
+    for p in _tsm_paketler(veri):
+        if _tsm_pid(p) != pmt_pid or not _tsm_pusi(p):
+            continue
+        y = _tsm_yuk(p)
+        if not y:
+            continue
+        ptr = y[0]
+        sec = y[1 + ptr:]
+        if len(sec) < 16 or sec[0] != 0x02:
+            continue
+        seclen = ((sec[1] & 0x0F) << 8) | sec[2]
+        ifo = ((sec[10] & 0x0F) << 8) | sec[11]
+        i = 12 + ifo
+        son = 3 + seclen - 4
+        esler = []
+        while i + 5 <= min(son, len(sec)):
+            tip = sec[i]
+            epid = ((sec[i + 1] & 0x1F) << 8) | sec[i + 2]
+            eilen = ((sec[i + 3] & 0x0F) << 8) | sec[i + 4]
+            esler.append((epid, tip))
+            i += 5 + eilen
+        return esler
+    return []
+
+
+def _tsm_pts(b):
+    if len(b) < 5:
+        return None
+    return (((b[0] >> 1) & 0x07) << 30) | (b[1] << 22) | \
+           (((b[2] >> 1) & 0x7F) << 15) | (b[3] << 7) | ((b[4] >> 1) & 0x7F)
+
+
+def _tsm_pes_baslik(g):
+    if len(g) < 6 or g[0:3] != b"\x00\x00\x01":
+        return None, None, b""
+    if (g[6] & 0xC0) != 0x80:
+        return None, None, g[6:]
+    if len(g) < 9:
+        return None, None, b""
+    bayrak = g[7]
+    hlen = g[8]
+    p = d = None
+    if bayrak & 0x80:
+        p = _tsm_pts(g[9:14])
+    if bayrak & 0x40:
+        d = _tsm_pts(g[14:19])
+    bas = 9 + hlen
+    return p, d, g[bas:]
+
+
+def _tsm_pes_uret(yol, pid):
+    mevcut = None
+    with open(yol, "rb") as f:
+        while True:
+            p = f.read(188)
+            if len(p) < 188:
+                break
+            if p[0] != 0x47:
+                continue
+            if _tsm_pid(p) != pid:
+                continue
+            if _tsm_pusi(p):
+                if mevcut is not None:
+                    yield mevcut
+                y = _tsm_yuk(p)
+                if y is None:
+                    mevcut = None
+                    continue
+                pt, dt, gov = _tsm_pes_baslik(y)
+                mevcut = {"pts": pt, "dts": dt, "parca": [gov]}
+            else:
+                if mevcut is None:
+                    continue
+                y = _tsm_yuk(p)
+                if y is None:
+                    continue
+                mevcut["parca"].append(y)
+        if mevcut is not None:
+            yield mevcut
+
+
+# ---------------------------------------------------------------- H.264
+def _tsm_nal_bol(veri):
+    nals = []
+    n = len(veri)
+    i = 0
+    bas = -1
+    while True:
+        j = veri.find(b"\x00\x00\x01", i)
+        if j < 0:
+            break
+        if bas >= 0:
+            son = j
+            if son > bas and veri[son - 1] == 0:
+                son -= 1
+            nals.append(veri[bas:son])
+        bas = j + 3
+        i = bas
+    if 0 <= bas < n:
+        nals.append(veri[bas:].rstrip(b"\x00"))
+    return nals
+
+
+class _TsmBit:
+    def __init__(self, veri):
+        self.v = veri
+        self.i = 0
+
+    def u(self, n):
+        r = 0
+        for _ in range(n):
+            b = self.v[self.i >> 3]
+            r = (r << 1) | ((b >> (7 - (self.i & 7))) & 1)
+            self.i += 1
+        return r
+
+    def ue(self):
+        z = 0
+        while self.u(1) == 0:
+            z += 1
+        return (1 << z) - 1 + (self.u(z) if z else 0)
+
+    def se(self):
+        k = self.ue()
+        return (k + 1) // 2 if k % 2 else -(k // 2)
+
+
+def _tsm_sps(sps):
+    """(genislik, yukseklik, profil, uyum, seviye)"""
+    d = bytearray()
+    sifir = 0
+    for b in sps[1:]:
+        if sifir == 2 and b == 3:
+            sifir = 0
+            continue
+        d.append(b)
+        sifir = sifir + 1 if b == 0 else 0
+        if sifir > 2:
+            sifir = 2
+    d = bytes(d)
+    profil, uyum, seviye = d[0], d[1], d[2]
+    br = _TsmBit(d[3:])
+    br.ue()
+    if profil in (100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135):
+        cf = br.ue()
+        if cf == 3:
+            br.u(1)
+        br.ue()
+        br.ue()
+        br.u(1)
+        if br.u(1):
+            for k in range(8 if cf != 3 else 12):
+                if br.u(1):
+                    son = k // 2 if k < 6 else (k - 6) // 2
+                    for _ in range(son):
+                        br.ue()
+                    br.i += 32 if k < 6 else 16
+    br.ue()
+    tip = br.ue()
+    if tip == 0:
+        br.ue()
+    elif tip == 1:
+        br.u(1)
+        br.se()
+        br.se()
+        for _ in range(br.ue()):
+            br.se()
+    br.ue()
+    br.u(1)
+    w = br.ue() + 1
+    h = br.ue() + 1
+    fm = br.u(1)
+    if not fm:
+        br.u(1)
+    br.u(1)
+    kirp = None
+    if br.u(1):
+        kirp = (br.ue(), br.ue(), br.ue(), br.ue())
+    gen = w * 16
+    yuk = h * 16 * (2 - fm)
+    if kirp:
+        l, r, t, b2 = kirp
+        gen -= 2 * (l + r)
+        yuk -= 2 * (t + b2)
+    return gen, yuk, profil, uyum, seviye
+
+
+class _TsmVK:
+    def __init__(self, yol, pid):
+        self.yol = yol
+        self.pid = pid
+        self.sps = b""
+        self.pps = b""
+        self.boyut = (0, 0)
+        self.profil = (0x64, 0x00, 0x1F)
+
+    def ornekler(self):
+        for pes in _tsm_pes_uret(self.yol, self.pid):
+            ham = b"".join(pes["parca"])
+            if not ham:
+                continue
+            avcc = bytearray()
+            anahtar = False
+            for nal in _tsm_nal_bol(ham):
+                if not nal:
+                    continue
+                t = nal[0] & 0x1F
+                if t == 9:
+                    continue
+                if t == 7:
+                    if not self.sps:
+                        self.sps = bytes(nal)
+                        try:
+                            b = _tsm_sps(self.sps)
+                            self.boyut = (b[0], b[1])
+                            self.profil = (b[2], b[3], b[4])
+                        except Exception:
+                            pass
+                    continue
+                if t == 8:
+                    if not self.pps:
+                        self.pps = bytes(nal)
+                    continue
+                if t == 5:
+                    anahtar = True
+                avcc += struct.pack(">I", len(nal))
+                avcc += nal
+            if not avcc:
+                continue
+            yield {"pts": pes["pts"], "dts": pes["dts"],
+                   "veri": bytes(avcc), "anahtar": anahtar}
+
+    def avcc(self):
+        s, p = self.sps, self.pps
+        b = bytearray()
+        b.append(1)
+        b.append(s[1])
+        b.append(s[2])
+        b.append(s[3])
+        b += b"\xff\xe1"
+        b += struct.pack(">H", len(s)) + s
+        b.append(1)
+        b += struct.pack(">H", len(p)) + p
+        return bytes(b)
+
+
+# ---------------------------------------------------------------- AAC
+class _TsmAK:
+    def __init__(self, yol, pid):
+        self.yol = yol
+        self.pid = pid
+        self.sr = 44100
+        self.kanal = 2
+        self.profil = 2
+        self.sridx = 4
+        self.hazir = False
+
+    def ornekler(self):
+        """(pes_pts, data) — pes_pts sadece o PES'in ilk karesinde."""
+        tampon = b""
+        for pes in _tsm_pes_uret(self.yol, self.pid):
+            d = tampon + b"".join(pes["parca"])
+            i = 0
+            ilk = True
+            while len(d) - i >= 7:
+                if d[i] != 0xFF or (d[i + 1] & 0xF0) != 0xF0:
+                    i += 1
+                    continue
+                koruma = d[i + 1] & 0x01
+                uzun = ((d[i + 3] & 0x03) << 11) | (d[i + 4] << 3) | \
+                       ((d[i + 5] >> 5) & 0x07)
+                bas = 7 if koruma else 9
+                if uzun < bas or i + uzun > len(d):
+                    break
+                if not self.hazir:
+                    self.sridx = (d[i + 2] >> 2) & 0x0F
+                    self.kanal = ((d[i + 2] & 0x01) << 2) | \
+                                 ((d[i + 3] >> 6) & 0x03)
+                    self.profil = ((d[i + 2] >> 6) & 0x03) + 1
+                    self.sr = _TSM_SR[self.sridx] if self.sridx < len(_TSM_SR) else 44100
+                    self.hazir = True
+                yield (pes["pts"] if ilk else None), d[i + bas:i + uzun]
+                ilk = False
+                i += uzun
+            tampon = d[i:]
+
+    def asc(self):
+        return bytes([(self.profil << 3) | (self.sridx >> 1),
+                      ((self.sridx & 1) << 7) | (self.kanal << 3)])
+
+
+# ---------------------------------------------------------------- MP4
+def _mp4_b32(v):
+    return struct.pack(">I", v & 0xFFFFFFFF)
+
+
+def _mp4_b16(v):
+    return struct.pack(">H", v & 0xFFFF)
+
+
+def _mp4_box(t, icerik):
+    return _mp4_b32(8 + len(icerik)) + t + icerik
+
+
+def _mp4_desc(tag, icerik):
+    n = len(icerik)
+    if n < 128:
+        return bytes([tag, n]) + icerik
+    return bytes([tag, 0x80, 0, 0, 0]) + _mp4_b32(n) + icerik
+
+
+def _mp4_rle(liste):
+    """[(deger, sayi)]"""
+    out = []
+    for v in liste:
+        if out and out[-1][0] == v:
+            out[-1] = (v, out[-1][1] + 1)
+        else:
+            out.append((v, 1))
+    return out
+
+
+_MP4_MAT = (0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000)
+
+
+def _mp4_tkhd(tid, sure_ms, gen, yuk, ses_mi, offset_ms):
+    ic = bytearray()
+    ic += b"\x00\x00\x00\x07"
+    ic += _mp4_b32(0) + _mp4_b32(0) + _mp4_b32(tid) + _mp4_b32(0)
+    ic += _mp4_b32(sure_ms)
+    ic += b"\x00" * 8
+    ic += _mp4_b16(0) + _mp4_b16(0)
+    ic += _mp4_b16(0x0100 if ses_mi else 0) + _mp4_b16(0)
+    for m in _MP4_MAT:
+        ic += _mp4_b32(m)
+    ic += _mp4_b32(gen << 16) + _mp4_b32(yuk << 16)
+    return _mp4_box(b"tkhd", bytes(ic))
+
+
+def _mp4_elst(media_time, sure_ms):
+    ic = b"\x00\x00\x00\x00" + _mp4_b32(1)
+    ic += _mp4_b32(sure_ms) + _mp4_b32(media_time) + _mp4_b32(0x00010000)
+    return _mp4_box(b"edts", _mp4_box(b"elst", ic))
+
+
+def _mp4_edts(offset_ms, sure_ms):
+    if offset_ms <= 0:
+        return b""
+    ic = bytearray()
+    ic += b"\x00\x00\x00\x00" + _mp4_b32(2)
+    ic += _mp4_b32(offset_ms) + _mp4_b32(0xFFFFFFFF) + _mp4_b32(0x00010000)
+    ic += _mp4_b32(offset_ms + sure_ms) + _mp4_b32(0) + _mp4_b32(0x00010000)
+    return _mp4_box(b"edts", _mp4_box(b"elst", bytes(ic)))
+
+
+def _mp4_mdhd(ts, sure):
+    ic = b"\x00\x00\x00\x00" + _mp4_b32(0) + _mp4_b32(0) + _mp4_b32(ts) + _mp4_b32(sure)
+    ic += b"\x55\xC4\x00\x00"
+    return _mp4_box(b"mdhd", ic)
+
+
+def _mp4_hdlr(tur, ad):
+    ic = b"\x00\x00\x00\x00" + _mp4_b32(0) + tur + b"\x00" * 12 + ad + b"\x00"
+    return _mp4_box(b"hdlr", ic)
+
+
+def _mp4_dinf():
+    return _mp4_box(b"dinf", _mp4_box(b"dref", b"\x00\x00\x00\x00" + _mp4_b32(1) +
+                              _mp4_box(b"url ", b"\x00\x00\x00\x01")))
+
+
+def _mp4_stsd(ent):
+    return _mp4_box(b"stsd", b"\x00\x00\x00\x00" + _mp4_b32(1) + ent)
+
+
+def _mp4_avc1(avcc, w, h):
+    d = b"\x00" * 6 + _mp4_b16(1) + b"\x00" * 16
+    d += _mp4_b16(w) + _mp4_b16(h)
+    d += _mp4_b32(0x00480000) + _mp4_b32(0x00480000) + _mp4_b32(0)
+    d += _mp4_b16(1) + b"\x00" * 32 + _mp4_b16(0x0018) + _mp4_b16(0xFFFF)
+    d += _mp4_box(b"avcC", avcc)
+    return _mp4_box(b"avc1", d)
+
+
+def _mp4_mp4a(sr, kanal, asc, kanal_sayisi=2):
+    es = bytearray()
+    es += _mp4_b16(1) + b"\x00"
+    dcd = bytearray()
+    dcd.append(0x40)
+    dcd.append(0x15)
+    dcd += b"\x00\x00\x00"
+    dcd += _mp4_b32(128000) + _mp4_b32(96000)
+    dcd += _mp4_desc(0x05, asc)
+    es += _mp4_desc(0x04, bytes(dcd))
+    es += _mp4_desc(0x06, b"\x02")
+    esds = _mp4_box(b"esds", b"\x00\x00\x00\x00" + _mp4_desc(0x03, bytes(es)))
+    d = b"\x00" * 6 + _mp4_b16(1)
+    d += _mp4_b16(0) + _mp4_b16(0) + _mp4_b32(0)
+    d += _mp4_b16(kanal) + _mp4_b16(16) + _mp4_b16(0) + _mp4_b16(0)
+    d += _mp4_b32(sr << 16)
+    d += esds
+    return _mp4_box(b"mp4a", d)
+
+
+def ts_mp4(video, ses, cikti):
+    """video.ts (+ses.ts) -> tek mp4. Basarili ise cikti yolu."""
+    es_v = _tsm_es_bul(video)
+    if not es_v:
+        raise RuntimeError("TS akisi okunamadi: " + os.path.basename(video))
+    vpid = None
+    for pid, tip in es_v:
+        if tip == _TSM_H264:
+            vpid = pid
+            break
+    if vpid is None:
+        raise RuntimeError("video kodegi H.264 degil (" +
+                           ",".join("0x%02X" % t for _, t in es_v) + ")")
+    apid = None
+    if ses:
+        es_a = _tsm_es_bul(ses)
+        for pid, tip in es_a:
+            if tip == _TSM_AAC:
+                apid = pid
+                break
+        if apid is None:
+            raise RuntimeError("ses kodegi AAC(ADTS) degil (" +
+                               (",".join("0x%02X" % t for _, t in es_a) or "yok") +
+                               ")")
+    else:
+        for pid, tip in es_v:
+            if tip == _TSM_AAC:
+                apid = pid
+                break
+
+    vk = _TsmVK(video, vpid)
+    ak = _TsmAK(ses or video, apid) if apid else None
+    return _mp4_yaz(vk, ak, cikti)
+
+
+
+
+def _mp4_yaz(vk, ak, cikti):
+    gecici = cikti + ".ind"
+    f = open(gecici, "wb")
+    try:
+        f.write(_mp4_box(b"ftyp", b"isom" + _mp4_b32(512) + b"isomiso2avc1mp41"))
+        mdat_bas = f.tell()
+        f.write(_mp4_b32(0) + b"mdat")
+
+        vg = vk.ornekler()
+        ag = ak.ornekler() if ak else None
+        v0 = next(vg, None)
+        a0 = next(ag, None) if ag else None
+        if v0 is None:
+            raise RuntimeError("video ornegi bulunamadi")
+        vbas = v0["dts"] if v0["dts"] is not None else v0["pts"]
+        if vbas is None:
+            raise RuntimeError("video zaman damgasi yok")
+        a0_pts = a0[0] if a0 else None
+        gbas = vbas
+        if a0_pts is not None and a0_pts < gbas:
+            gbas = a0_pts
+        sr = ak.sr if ak else 0
+
+        vt = {"ts": 90000, "sizes": [], "dts": [], "pts": [], "anahtar": [],
+              "chunks": [], "acik": None}
+        at = {"ts": sr or 1, "sizes": [], "dts": [], "pts": [], "anahtar": [],
+              "chunks": [], "acik": None} if ak else None
+
+        def ac(tr, veri):
+            pos = f.tell()
+            c = tr["acik"]
+            if c is None or c[1] >= 24 or c[0] + c[2] != pos:
+                c = [pos, 0, 0]
+                tr["acik"] = c
+                tr["chunks"].append(c)
+            f.write(veri)
+            c[1] += 1
+            c[2] += len(veri)
+            tr["sizes"].append(len(veri))
+
+        aoff90 = (a0_pts - gbas) if a0_pts is not None else 0
+        aoff_ts = (aoff90 * sr + 45000) // 90000 if sr else 0
+        ai = 0
+        cur_v, cur_a = v0, a0
+        while cur_v is not None or cur_a is not None:
+            v_t = None
+            if cur_v is not None:
+                d = cur_v["dts"] if cur_v["dts"] is not None else cur_v["pts"]
+                v_t = d - vbas
+            a_t = None
+            if cur_a is not None:
+                a_t = aoff90 + (ai * 1024 * 90000) // max(1, sr)
+            if cur_a is None or (cur_v is not None and v_t <= a_t):
+                d = cur_v["dts"] if cur_v["dts"] is not None else cur_v["pts"]
+                p = cur_v["pts"] if cur_v["pts"] is not None else d
+                vt["dts"].append(d - vbas)
+                vt["pts"].append(p - vbas)
+                if cur_v["anahtar"]:
+                    vt["anahtar"].append(len(vt["sizes"]) + 1)
+                ac(vt, cur_v["veri"])
+                cur_v = next(vg, None)
+            else:
+                at["dts"].append(aoff_ts + ai * 1024)
+                at["pts"].append(aoff_ts + ai * 1024)
+                ac(at, cur_a[1])
+                cur_a = next(ag, None)
+                ai += 1
+
+        if not vt["sizes"]:
+            raise RuntimeError("video ornegi yazilamadi")
+        vt["stts"] = _mp4_stts(vt)
+        vt["sure"] = _mp4_sure(vt)
+        # B-kareli akislarda sunum zamani kodlama zamanini asabilir: sure
+        # en gec sunum anini da kapsamali, yoksa son kare oynaticida duser.
+        _sf = vt["stts"][0][1] if vt["stts"] else 3600
+        _son_p = max(vt["pts"]) + _sf
+        if _son_p > vt["sure"]:
+            vt["sure"] = _son_p
+        if at is not None and at["sizes"]:
+            at["sure"] = len(at["sizes"]) * 1024
+            # 1024 yerine gercek: bilinen sure
+            at["stts"] = [(1024, len(at["sizes"]))]
+        else:
+            at = None
+
+        v_off = (vbas - gbas + 45) // 90
+        a_off = (aoff90 + 45) // 90 if at is not None else 0
+        v_ms = vt["sure"] * 1000 // 90000
+        a_ms = (at["sure"] * 1000 // sr) if at is not None else 0
+        film_ms = max(v_off + v_ms, (a_off + a_ms) if at else 0)
+        # B-kareli akislarda ilk sunum ani kodlama anindan ileride olabilir.
+        # ffmpeg'in yaptigi gibi edit list ile bu gecikme kirpilir; yoksa
+        # track sure ile sunum zamani uyusmaz, bazi oynaticilar son kareyi
+        # ya da ilk kareyi atar.
+        v_delay = min(vt["pts"]) if vt["pts"] else 0
+        if v_delay < 0:
+            v_delay = 0
+        v_trim_ms = (vt["sure"] - v_delay) * 1000 // 90000
+
+        moov = bytearray()
+        mv = bytearray()
+        mv += b"\x00\x00\x00\x00" + _mp4_b32(0) + _mp4_b32(0) + _mp4_b32(1000)
+        mv += _mp4_b32(film_ms) + _mp4_b32(0x00010000) + _mp4_b16(0x0100) + _mp4_b16(0)
+        mv += b"\x00" * 8
+        for m in _MP4_MAT:
+            mv += _mp4_b32(m)
+        mv += b"\x00" * 24 + _mp4_b32(3 if at else 2)
+        moov += _mp4_box(b"mvhd", bytes(mv))
+
+        w, h = vk.boyut
+        v_stbl = _mp4_stbl(_mp4_stsd(_mp4_avc1(vk.avcc(), w, h)), vt, _mp4_ctts(vt, True))
+        v_minf = _mp4_box(b"minf", _mp4_box(b"vmhd", b"\x00\x00\x00\x01" + b"\x00" * 8)
+                      + _mp4_dinf() + v_stbl)
+        v_mdia = _mp4_box(b"mdia", _mp4_mdhd(90000, vt["sure"])
+                      + _mp4_hdlr(b"vide", b"VideoHandler") + v_minf)
+        v_ed = _mp4_elst(v_delay, v_trim_ms) if v_delay > 0 and v_off == 0 \
+            else _mp4_edts(v_off, v_ms)
+        moov += _mp4_box(b"trak", _mp4_tkhd(1, film_ms, w, h, False, v_off)
+                     + v_ed + v_mdia)
+
+        if at is not None:
+            a_stbl = _mp4_stbl(_mp4_stsd(_mp4_mp4a(sr, ak.kanal, ak.asc())), at, None)
+            a_minf = _mp4_box(b"minf", _mp4_box(b"smhd", b"\x00\x00\x00\x00"
+                                        + b"\x00" * 4)
+                          + _mp4_dinf() + a_stbl)
+            a_mdia = _mp4_box(b"mdia", _mp4_mdhd(sr, at["sure"])
+                          + _mp4_hdlr(b"soun", b"SoundHandler") + a_minf)
+            moov += _mp4_box(b"trak", _mp4_tkhd(2, film_ms, 0, 0, True, a_off)
+                         + _mp4_edts(a_off, a_ms) + a_mdia)
+
+        mdat_son = f.tell()
+        f.write(_mp4_box(b"moov", bytes(moov)))
+        f.seek(mdat_bas)
+        f.write(_mp4_b32(mdat_son - mdat_bas))
+        f.flush()
+    except Exception:
+        try:
+            f.close()
+        except Exception:
+            pass
+        try:
+            if os.path.isfile(gecici):
+                os.remove(gecici)
+        except Exception:
+            pass
+        raise
+    finally:
+        try:
+            f.close()
+        except Exception:
+            pass
+    os.replace(gecici, cikti)
+    return cikti
+
+
+def _mp4_sure(tr):
+    d = tr["dts"]
+    if len(d) < 2:
+        return 3000
+    return d[-1] + (d[-1] - d[-2] if d[-1] > d[-2] else 3000)
+
+
+def _mp4_stts(tr):
+    d = tr["dts"]
+    n = len(d)
+    if n == 0:
+        return []
+    delt = []
+    for i in range(n - 1):
+        x = d[i + 1] - d[i]
+        delt.append(x if x > 0 else (delt[-1] if delt else 3000))
+    delt.append(delt[-1] if delt else 3000)
+    return _mp4_rle(delt)
+
+
+def _mp4_ctts(tr, izin):
+    fark = [p - d for p, d in zip(tr["pts"], tr["dts"])]
+    if not fark or all(x == 0 for x in fark):
+        return None
+    if min(fark) < 0:
+        if izin:
+            raise RuntimeError("negatif zaman damgasi farki")
+        return None
+    return _mp4_rle(fark)
+
+
+def _mp4_stbl(stsd, tr, ctts):
+    parca = bytearray()
+    parca += stsd
+    ic = b"\x00\x00\x00\x00" + _mp4_b32(len(tr["stts"]))
+    for dv, cn in tr["stts"]:          # (delta, adet) -> (adet, delta)
+        ic += _mp4_b32(cn) + _mp4_b32(dv)
+    parca += _mp4_box(b"stts", ic)
+    if ctts:
+        ic = b"\x00\x00\x00\x00" + _mp4_b32(len(ctts))
+        for of, cn in ctts:            # (offset, adet) -> (adet, offset)
+            ic += _mp4_b32(cn) + _mp4_b32(of)
+        parca += _mp4_box(b"ctts", ic)
+    if tr["anahtar"]:
+        ic = b"\x00\x00\x00\x00" + _mp4_b32(len(tr["anahtar"]))
+        for k in tr["anahtar"]:
+            ic += _mp4_b32(k)
+        parca += _mp4_box(b"stss", ic)
+    # stsc
+    ent = []
+    for idx, ch in enumerate(tr["chunks"], start=1):
+        cn = ch[1]
+        if not ent or ent[-1][1] != cn:
+            ent.append([idx, cn, 1])
+    ic = b"\x00\x00\x00\x00" + _mp4_b32(len(ent))
+    for ilk, cn, dsc in ent:
+        ic += _mp4_b32(ilk) + _mp4_b32(cn) + _mp4_b32(dsc)
+    parca += _mp4_box(b"stsc", ic)
+    # stsz
+    ic = b"\x00\x00\x00\x00" + _mp4_b32(0) + _mp4_b32(len(tr["sizes"]))
+    for s in tr["sizes"]:
+        ic += _mp4_b32(s)
+    parca += _mp4_box(b"stsz", ic)
+    # stco / co64
+    buyuk = any(ch[0] > 0xFFFFFFF0 for ch in tr["chunks"])
+    if buyuk:
+        ic = b"\x00\x00\x00\x00" + _mp4_b32(len(tr["chunks"]))
+        for ch in tr["chunks"]:
+            ic += struct.pack(">Q", ch[0])
+        parca += _mp4_box(b"co64", ic)
+    else:
+        ic = b"\x00\x00\x00\x00" + _mp4_b32(len(tr["chunks"]))
+        for ch in tr["chunks"]:
+            ic += _mp4_b32(ch[0])
+        parca += _mp4_box(b"stco", ic)
+    return _mp4_box(b"stbl", bytes(parca))
+
+
 def ts_iki(video, ses, cikti):
     """Kotlin'den cagrilir: iki TS dosyasini tek, sesli TS'ye birlestirir."""
     try:
@@ -1625,20 +2380,39 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
 
             cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
 
-            # ffmpeg yok: iki parcayi MediaMuxer'a birak (Kotlin birlestirir)
+            # ffmpeg yok: birlestirme Python'da (6.14: dogrudan MP4)
             if not ff_ok:
                 if a:
-                    # Iki TS'yi PYTHON'da birlestir: tek dosya, hem goruntu
-                    # hem ses. (Eskiden Kotlin'e veriliyordu; MediaMuxer
-                    # basarisiz olunca iki dosya bayt bayt ekleniyor ve
-                    # oynaticilar yalniz ilk programi (video) aciyordu ->
-                    # "sessiz .ts" sikayeti.)
+                    # 1) TERCiH: saf Python TS->MP4. ffmpeg ve MediaMuxer
+                    #    kullanilmaz; cikti her oynaticida acilir.
                     ts_mi = v.lower().endswith((".ts", ".m4s")) or \
                         os.path.splitext(v)[1].lower() in (".ts", ".m4s")
                     if ts_mi and not v.lower().endswith(".m4s"):
                         try:
                             cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
-                                          "Birlestiriliyor")
+                                          "MP4'e ceviriyor")
+                            hedef_mp4 = os.path.join(outdir, ad + ".mp4")
+                            ts_mp4(v, a, hedef_mp4)
+                            _sil_klasor(klasor)
+                            cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                            return _j({
+                                "dosya": hedef_mp4,
+                                "boyut_mb": round(
+                                    os.path.getsize(hedef_mp4) / 1048576.0, 1)})
+                        except Exception as e_mp4:
+                            try:
+                                pm = os.path.join(outdir, ad + ".mp4")
+                                if os.path.isfile(pm):
+                                    os.remove(pm)
+                            except Exception:
+                                pass
+                            try:
+                                cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
+                                              "TS'e birlestiriliyor")
+                            except Exception:
+                                pass
+                        # 2) olmazsa iki TS'yi birlestir (eski yol)
+                        try:
                             hedef_ts = os.path.join(outdir, ad + ".ts")
                             ts_birlestir([(v, "video"), (a, "ses")], hedef_ts)
                             _sil_klasor(klasor)
@@ -1659,8 +2433,29 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                     return _j({"parcalar": [v, a], "birlestir": 1,
                                "boyut_mb": round((os.path.getsize(v) +
                                                   os.path.getsize(a)) / 1048576.0, 1)})
-                # fMP4 (init + parcalar) zaten gecerli bir MP4'tur
-                yeni_uz = ".mp4" if v.lower().endswith(".m4s") else ".ts"
+                # Tek dosya: fMP4 ise zaten MP4'tur; TS ise MP4'e cevir
+                if v.lower().endswith(".m4s"):
+                    yeni_uz = ".mp4"
+                else:
+                    try:
+                        cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
+                                      "MP4'e ceviriyor")
+                        hedef_mp4 = os.path.join(outdir, ad + ".mp4")
+                        ts_mp4(v, "", hedef_mp4)
+                        _sil_klasor(klasor)
+                        cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                        return _j({
+                            "dosya": hedef_mp4,
+                            "boyut_mb": round(
+                                os.path.getsize(hedef_mp4) / 1048576.0, 1)})
+                    except Exception:
+                        try:
+                            pm = os.path.join(outdir, ad + ".mp4")
+                            if os.path.isfile(pm):
+                                os.remove(pm)
+                        except Exception:
+                            pass
+                    yeni_uz = ".ts"
                 cikti = os.path.join(outdir, ad + yeni_uz)
                 if os.path.isfile(cikti):
                     os.remove(cikti)
