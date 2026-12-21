@@ -151,6 +151,12 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.15**
+- **"Bölümleri topla" düzeltildi.** WebView `evaluateJavascript` sonucu JSON olarak kodlar; JS `JSON.stringify(dizi)` döndürünce Kotlin'e gelen şey JSON dizisi değil **kaçışlı bir string**'di → `JSONArray(sonuc)` her seferinde hata veriyor, "Bağlantı bulunamadı" diyordu. Artık sonuç `JSONTokener` ile iki adımda çözülüyor. Ayrıca toplayıcı JS genişletildi: bağlantı metni "Bölüm/Sezon" olanlar, `data-url/data-href/data-src/data-episode`, `option value` gibi gizli adresler de toplanıyor; `.js/.css/.png` gibi dosyalar eleniyor.
+- **Geçmiş → "İndirilen veri" kartı.** Kullanıcının gördüğü ilk satır: toplam indirilen boyut, kaç video, en çok içerik indirilen 2 site, geçmişteki kayıt toplamı ve boş alan. Karta dokununca site site tam döküm + en büyük dosya açılır.
+- **Zorunlu güncelleme.** Yeni sürüm yayınlandığında uygulama açılmıyor: ekranı kaplayan, kapatılamayan bir diyalog çıkıyor ("Güncelleme gerekli: vX.Y") — "İndir" APK'yı açar, "Çıkış" uygulamayı kapatır. Uygulama içi "atla / sonra" düğmeleri kaldırıldı. Karar bir kez "zorunlu" diye kaydedilir; **internet olmasa da** geçerlidir. Sunucuya hiç ulaşılamıyorsa ve kayıt yoksa uygulama normal açılır.
+- **GitHub üzerinden hata / istek.** Ayarlar → Geri bildirim: "Hata bildir (GitHub)" ve "Özellik iste (GitHub)" — GitHub'ın önceden doldurulmuş `issues/new` formu açılır (sürüm, Android, cihaz, ffmpeg, boş alan, son olaylar gövdeye eklenir; silinebilir). Hata görüntüleyicideki "Paylaş" artık "GitHub'a hata bildir" seçeneğini de sunuyor. Hesap/anahtar gerekmez; gönderim tarayıcıda GitHub oturumunla yapılır.
+
 **6.14**
 - **MP4 artık saf Python üretiliyor** (ffmpeg'siz, MediaMuxer'siz). Cihazda ffmpeg çalışmadığı için video (H.264) + ses (AAC/ADTS) TS parçaları okunup **doğrudan `.mp4`** yazılır (`ts_mp4()`): PES → AVCC dönüşümü, `avcC` (SPS/PPS), `esds`/AudioSpecificConfig, `stts`/`ctts`/`stss`/`stsc`/`stsz`/`stco`, düzenleme listesi (B-kare gecikmesi kırpılır), 90kHz video + örnekleme hızı ses zaman tabanı.
 - Böylece "MP4 seçtim .ts indi" ve "dosya oynatılamıyor" sorunları biter: `.ts` çıktısı Android'in ayrıştırıcısında geçmiyordu, MediaMuxer'in ürettiği dosya da bu cihazda açılmıyordu.

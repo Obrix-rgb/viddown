@@ -39,6 +39,11 @@ object Tercih {
     @Volatile var altyaziOto: Int = 0                // 1 = otomatik altyazi
     @Volatile var sonYedek: Long = 0L                  // otomatik yedek zamani
     @Volatile var arkaPlanTakip: Boolean = true        // WorkManager ile 6 saatte bir
+    @Volatile var toplamBayt: Long = 0L                // bu cihazda indirilen toplam veri
+    @Volatile var toplamAdet: Int = 0                  // kac dosya
+    @Volatile var zorunluSurum: String = ""            // guncelleme zorunluysa surum etiketi
+    @Volatile var zorunluAdres: String = ""            // APK indirme adresi
+    @Volatile var zorunluNot: String = ""              // surum notu (kisa)
 
     fun yukle(c: Context) {
         sp = c.getSharedPreferences(DOSYA, Context.MODE_PRIVATE)
@@ -68,6 +73,11 @@ object Tercih {
         altyaziOto = sp.getInt("altyazi_oto", 0)
         sonYedek = sp.getLong("son_yedek", 0L)
         arkaPlanTakip = sp.getBoolean("arka_takip", true)
+        toplamBayt = sp.getLong("toplam_bayt", 0L)
+        toplamAdet = sp.getInt("toplam_adet", 0)
+        zorunluSurum = sp.getString("zorunlu_surum", "") ?: ""
+        zorunluAdres = sp.getString("zorunlu_adres", "") ?: ""
+        zorunluNot = sp.getString("zorunlu_not", "") ?: ""
         Engel.acik = reklam
     }
 
@@ -125,6 +135,26 @@ object Tercih {
     }
     fun yedekZamani(t: Long) { sonYedek = t; yaz { putLong("son_yedek", t) } }
     fun arkaTakipKaydet(a: Boolean) { arkaPlanTakip = a; yaz { putBoolean("arka_takip", a) } }
+
+    /** Basarili bir indirme tamamlandiginda toplam sayaclari buyutur. */
+    fun indirmeEklendi(bayt: Long) {
+        if (bayt <= 0) return
+        toplamBayt += bayt
+        toplamAdet += 1
+        yaz { putLong("toplam_bayt", toplamBayt); putInt("toplam_adet", toplamAdet) }
+    }
+
+    /** Zorunlu guncelleme bilgisini sakla (cevrimdisi kalinca da kapali kalsin). */
+    fun zorunluKaydet(surum: String, adres: String, not: String) {
+        zorunluSurum = surum
+        zorunluAdres = adres
+        zorunluNot = not
+        yaz {
+            putString("zorunlu_surum", surum)
+            putString("zorunlu_adres", adres)
+            putString("zorunlu_not", not)
+        }
+    }
 
     fun bosEsikKaydet(mb: Int) {
         bosEsikMb = if (mb <= 0) 0 else mb

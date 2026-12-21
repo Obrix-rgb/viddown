@@ -118,6 +118,34 @@ object Guncelleme {
         } catch (t: Throwable) { }
     }
 
+    /**
+     * 6.15: ZORUNLU guncelleme kapisi.
+     *
+     * Yeni surum yayinlandiysa uygulama kullanilamaz hale gelir (kapali
+     * diyalog). Karar iki kaynaktan:
+     *   1. Daha once bir kez "zorunlu" diye isaretlendiyse: **internet
+     *      olmasa da** gecerli — kullanici guncellemeyi kurana kadar kapali
+     *      kalir (cevrimdisiyken atlatilamaz).
+     *   2. Aksi halde en fazla 10 dakikada bir GitHub'a sorulur.
+     * Sunucuya hic ulasilamiyorsa ve onbellek de yoksa uygulama acilir
+     * (cevrimdisi kullanicilar hasar gormesin).
+     */
+    fun zorunluKontrol(c: Context): Sonuc? {
+        val gs = Tercih.zorunluSurum
+        if (gs.isNotBlank() && dahaYeni(BuildConfig.VERSION_NAME, gs)) {
+            return Sonuc(gs, Tercih.zorunluAdres, Tercih.zorunluNot, 0.0)
+        }
+        val simdi = System.currentTimeMillis()
+        if (simdi - Tercih.guncellemeSon < 10L * 60 * 1000) return null
+        Tercih.guncellemeZamani(simdi)
+        val s = denetle(c) ?: return null
+        Tercih.zorunluKaydet(s.surum, s.adres, s.notlar)
+        return s
+    }
+
+    /** Bu adres bir APK indirme adresi mi? (uygulamanin yonlendirmesi icin) */
+    fun githubYeniSurumSayfasi(): String = "https://github.com/$REPO/releases/latest"
+
     /** Gunde en fazla bir kez, arka planda. */
     fun belkiDenetle(c: Context, sessiz: Boolean = true) {
         val simdi = System.currentTimeMillis()

@@ -518,6 +518,16 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         v.findViewById<View>(R.id.guncelleme).setOnClickListener {
             (activity as? MainActivity)?.guncellemeDenetleElle()
         }
+        // ---- 6.15: GitHub uzerinden hata / istek ----
+        v.findViewById<View>(R.id.hataBildir).setOnClickListener {
+            GeriBildirim.sorDialog(ctx, hata = true)
+        }
+        v.findViewById<View>(R.id.istekGonder).setOnClickListener {
+            GeriBildirim.sorDialog(ctx, hata = false)
+        }
+        v.findViewById<TextView>(R.id.geriBilgi).text =
+            "github.com/" + GeriBildirim.REPO + "/issues · uygulama bilgisi forma " +
+                "otomatik eklenir, silebilirsin"
         v.findViewById<View>(R.id.saglik).setOnClickListener { saglik(ctx) }
         v.findViewById<View>(R.id.taniPaylas).setOnClickListener {
             Arayuz.taniPaylas(ctx, "viddown tani")
@@ -630,7 +640,8 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             appendLine("ffmpeg: " + if (ff) "var" else "yok")
             appendLine("bos alan: " + Arayuz.bosAlanMb(ctx) + " MB")
             appendLine()
-            append("Desteklenmeyen: DRM korumali servisler (Netflix, Exxen, BluTV, Disney+).")
+            appendLine("Desteklenmeyen: DRM korumali servisler (Netflix, Exxen, BluTV, Disney+).")
+            appendLine("GitHub: github.com/" + GeriBildirim.REPO)
         }
     }
 

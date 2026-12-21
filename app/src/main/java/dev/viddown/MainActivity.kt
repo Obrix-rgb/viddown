@@ -66,7 +66,8 @@ class MainActivity : AppCompatActivity() {
 
         if (s == null) paylasim(intent)
         if (s == null) cokmeSor()
-        if (s == null) guncellemeSor()
+        // 6.15: yeni surum varsa uygulama ACILMAZ — once guncelleme kurulmali
+        zorunluKapi()
 
         // Tema
         temaUygula()
@@ -230,40 +231,90 @@ class MainActivity : AppCompatActivity() {
                     Arayuz.hata(this, "Guncelleme", "Yeni surum yok (v" +
                         BuildConfig.VERSION_NAME + ") ya da sunucuya ulasilamadi.")
                 } else {
-                    Arayuz.hata(this, "Yeni surum: " + s.surum, s.notlar)
+                    // Yeni surum = ZORUNLU. Kapali kapidan baska yol yok.
+                    Tercih.zorunluKaydet(s.surum, s.adres, s.notlar)
+                    zorunluGoster(s)
                 }
             }
         }.start()
     }
 
-    /** Acilista yeni surum varsa bir kez sor. */
-    private fun guncellemeSor() {
+    // ------------------------------------------------ 6.15 zorunlu guncelleme
+
+    private var zorunluDiyalog: AlertDialog? = null
+
+    /**
+     * ZORUNLU GUNCELLEME KAPISI (6.15+).
+     *
+     * Yeni surum yayinlandiginda uygulama kullanilamaz hale gelir: ekrani
+     * kaplayan, kapatilamayan bir diyalog cikar. Surum kurulana kadar ana
+     * ekran, sekmeler, tarayici — hicbirine erisilemez.
+     */
+    private fun zorunluKapi() {
+        val onbellek = Tercih.zorunluSurum
+        if (onbellek.isNotBlank() &&
+            Guncelleme.dahaYeni(BuildConfig.VERSION_NAME, onbellek)
+        ) {
+            zorunluGoster(
+                Guncelleme.Sonuc(onbellek, Tercih.zorunluAdres, Tercih.zorunluNot, 0.0)
+            )
+        }
         Thread {
-            val s = Guncelleme.denetle(this) ?: return@Thread
-            if (s.surum == Tercih.yokSayilanSurum) return@Thread
+            val s = try { Guncelleme.zorunluKontrol(this) } catch (t: Throwable) { null }
+                ?: return@Thread
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                AlertDialog.Builder(this)
-                    .setTitle("Yeni surum: " + s.surum)
-                    .setMessage(
-                        "Su anki: v" + BuildConfig.VERSION_NAME +
-                            (if (s.boyutMb > 0) "\nBoyut: %.1f MB".format(s.boyutMb) else "") +
-                            "\n\n" + s.notlar.take(500)
-                    )
-                    .setPositiveButton("Indir") { _, _ ->
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(s.adres)))
-                        } catch (t: Throwable) {
-                            Arayuz.tost(this, "Tarayici acilamadi")
-                        }
-                    }
-                    .setNeutralButton("Bu surumu atla") { _, _ ->
-                        Tercih.yokSay(s.surum)
-                    }
-                    .setNegativeButton("Sonra", null)
-                    .show()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                zorunluGoster(s)
             }
         }.start()
+    }
+
+    private fun zorunluGoster(s: Guncelleme.Sonuc) {
+        if (isFinishing || isDestroyed) return
+        if (zorunluDiyalog?.isShowing == true) return
+        val d = AlertDialog.Builder(this)
+            .setTitle("Güncelleme gerekli: v" + s.surum)
+            .setMessage(
+                "Bu sürüm artık kullanılamaz. Devam etmek için v" + s.surum +
+                    " sürümünü kurmalısın.\n\nŞu anki sürüm: v" +
+                    BuildConfig.VERSION_NAME +
+                    (if (s.boyutMb > 0) "\nBoyut: %.1f MB".format(s.boyutMb) else "") +
+                    (if (s.notlar.isNotBlank()) "\n\n" + s.notlar.take(500) else "")
+            )
+            .setCancelable(false)
+            .setPositiveButton("İndir", null)
+            .setNegativeButton("Çıkış", null)
+            .create()
+        d.setCanceledOnTouchOutside(false)
+        d.show()
+        // Butonlar diyalogu KAPATMAZ: guncelleme kurulana kadar ekran kapali kalir.
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val adres = s.adres.ifBlank { Guncelleme.githubYeniSurumSayfasi() }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(adres)))
+            } catch (t: Throwable) {
+                try {
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)
+                    cm.setPrimaryClip(
+                        android.content.ClipData.newPlainText("viddown", adres)
+                    )
+                } catch (x: Throwable) { }
+                Arayuz.tost(this, "Tarayıcı açılamadı — adres panoya kopyalandı")
+            }
+        }
+        d.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { finishAffinity() }
+        zorunluDiyalog = d
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Guncelleme kurulmadan geri donulduyse kapi yine kapanir.
+        val gs = Tercih.zorunluSurum
+        if (gs.isNotBlank() && Guncelleme.dahaYeni(BuildConfig.VERSION_NAME, gs)) {
+            zorunluGoster(
+                Guncelleme.Sonuc(gs, Tercih.zorunluAdres, Tercih.zorunluNot, 0.0)
+            )
+        }
     }
 
     /** Onceki oturumda cokme olduysa sebebini goster. */

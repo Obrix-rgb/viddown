@@ -328,17 +328,15 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         Arayuz.tost(requireContext(), "Baglantilar toplaniyor...")
         web.evaluateJavascript(JS_BAGLANTI) { sonuc ->
             if (!isAdded) return@evaluateJavascript
-            val liste = try {
-                org.json.JSONArray(sonuc ?: "[]").let { a ->
-                    (0 until a.length()).map { a.getString(it) }
-                }
-            } catch (t: Throwable) { emptyList() }
+            val liste = jsonDizi(sonuc)
             if (liste.isEmpty()) {
                 Arayuz.tost(requireContext(), "Baglanti bulunamadi")
                 return@evaluateJavascript
             }
-            val etiketler = liste.take(60).map {
-                it.substringAfterLast("/").take(50).ifBlank { it.take(50) }
+            val etiketler = liste.take(60).map { u ->
+                val kisa = u.substringAfter("://").substringAfter("/")
+                    .trimEnd('/').replace("%C3%B6", "ö")
+                if (kisa.isBlank()) u.take(60) else kisa.take(60)
             }.toTypedArray()
             AlertDialog.Builder(requireContext())
                 .setTitle("Bolum baglantilari (" + liste.size + ")")
@@ -361,6 +359,35 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 .setNegativeButton("Kapat", null)
                 .show()
         }
+    }
+
+    /**
+     * evaluateJavascript'in dondurdugu degeri string listesine cevirir.
+     *
+     * KRITIK (6.15): WebView, JS'in dondurdugu degeri **JSON olarak kodlar**.
+     * JS `JSON.stringify(dizi)` dondurunce Kotlin'e gelen sey bir JSON
+     * DIZISI degil, kacisli bir JSON STRING'idir ("[\"https://...\"]").
+     * Eski kod dogrudan JSONArray(sonuc) yapiyordu -> JSONException ->
+     * "Baglanti bulunamadi". "Bolumleri topla" tamamen bu yuzden calismiyordu.
+     */
+    private fun jsonDizi(sonuc: String?): List<String> {
+        val s = (sonuc ?: "").trim()
+        if (s.isEmpty() || s == "null") return emptyList()
+        return try {
+            var ilk: Any? = org.json.JSONTokener(s).nextValue()
+            if (ilk is String) {
+                val ic = ilk.trim()
+                if (ic.isEmpty() || ic == "null") return emptyList()
+                ilk = org.json.JSONTokener(ic).nextValue()
+            }
+            val dizi = ilk as? org.json.JSONArray ?: return emptyList()
+            (0 until dizi.length()).mapNotNull {
+                try {
+                    val v = dizi.optString(it, "").trim()
+                    if (v.isBlank()) null else v
+                } catch (t: Throwable) { null }
+            }
+        } catch (t: Throwable) { emptyList() }
     }
 
     /** Toplanan bolum baglantilarini sirayla cozup kuyruga ekler. */
@@ -1730,21 +1757,56 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         })();
         """
 
-        /** Sayfadaki bolum/video baglantilarini toplar. */
+        /**
+         * Sayfadaki bolum/video baglantilarini toplar.
+         *
+         * 6.15: daha genis eslesme — bolum/sezon/episode/season/izle-watch
+         * desenlerine ek olarak metni "Bolum/Sezon" olan baglantilar,
+         * data-url / data-href / data-src / option value gibi JS'in
+         * kendisiyle gezinme yaptigi gizli adresler de toplanir.
+         */
         const val JS_BAGLANTI = """
         (function(){
-          var out = [];
+          var out = [], gor = {};
+          function ekle(h){
+            try{
+              if(!h) return;
+              h = String(h).trim();
+              if(!/^https?:/i.test(h)) return;
+              // gorsel/betik/stil dosyalari isimize yaramaz
+              if(/\.(css|js|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot)(\?|#|$)/i.test(h)) return;
+              if(gor[h]) return;
+              gor[h] = 1;
+              out.push(h);
+            }catch(e){}
+          }
+          function mutlak(v){
+            try{ return new URL(v, location.href).href; }catch(e){ return ''; }
+          }
+          var yolDeseni = /(bolum|b%C3%B6l%C3%BCm|bölüm|episode|sezon|season|\/izle|izle-|watch|\/video\/|\/dizi\/|\/film\/)/i;
+          var metinDeseni = /(b[öo]l[üu]m|sezon|episode|season)/i;
           try{
             document.querySelectorAll('a[href]').forEach(function(a){
               var h = a.href || '';
-              if(!/^https?:/i.test(h)) return;
-              if(/bolum|episode|sezon|season|izle|watch|video/i.test(h)) out.push(h);
+              var t = (a.textContent || '').replace(/\s+/g, ' ').trim();
+              if(yolDeseni.test(h) || metinDeseni.test(t)) ekle(h);
             });
           }catch(e){}
-          var uniq = [];
-          var gor = {};
-          for(var i=0;i<out.length;i++){ if(!gor[out[i]]){ gor[out[i]]=1; uniq.push(out[i]); } }
-          return JSON.stringify(uniq.slice(0,200));
+          try{
+            document.querySelectorAll('[data-url],[data-href],[data-src],[data-link],[data-episode]').forEach(function(e){
+              var v = e.getAttribute('data-url') || e.getAttribute('data-href')
+                    || e.getAttribute('data-src') || e.getAttribute('data-link')
+                    || e.getAttribute('data-episode');
+              if(v && yolDeseni.test(v)) ekle(mutlak(v));
+            });
+          }catch(e){}
+          try{
+            document.querySelectorAll('option[value]').forEach(function(o){
+              var v = o.value || '';
+              if(yolDeseni.test(v)) ekle(mutlak(v));
+            });
+          }catch(e){}
+          return JSON.stringify(out.slice(0, 300));
         })();
         """
 
