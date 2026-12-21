@@ -169,7 +169,24 @@ object Arayuz {
                 }
                 ek.append("ffmpeg: ").append(Yol.ffmpegMetin()).append("\n\n")
                 ek.append(ham)
-                paylas(c, "viddown hata", ek.toString())
+                val metin = ek.toString()
+                // 6.15: paylas + GitHub'a hata/istek
+                val secenek = arrayOf(
+                    "Paylaş (uygulama)",
+                    "GitHub'a hata bildir",
+                    "GitHub'a özellik iste"
+                )
+                AlertDialog.Builder(c)
+                    .setTitle("Ne yapalım?")
+                    .setItems(secenek) { _, i ->
+                        when (i) {
+                            0 -> paylas(c, "viddown hata", metin)
+                            1 -> GeriBildirim.ac(c, GeriBildirim.hataUrl(c, baslik, ham))
+                            else -> GeriBildirim.sorDialog(c, false)
+                        }
+                    }
+                    .setNegativeButton("Vazgeç", null)
+                    .show()
             }
             .setNegativeButton("Kapat", null)
             .create()

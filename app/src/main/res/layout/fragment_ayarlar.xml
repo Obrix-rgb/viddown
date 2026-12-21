@@ -756,6 +756,52 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- ================= GERI BILDIRIM ================= -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Geri bildirim (GitHub)"
+            android:textColor="@color/vurgu_acik"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/hataBildir"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Hata bildir (GitHub)"
+            android:textColor="@color/fg"
+            android:textSize="12.5sp"
+            app:backgroundTint="@color/kart"
+            app:strokeColor="@color/cizgi"
+            app:strokeWidth="1dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/istekGonder"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Özellik iste (GitHub)"
+            android:textColor="@color/fg"
+            android:textSize="12.5sp"
+            app:backgroundTint="@color/kart"
+            app:strokeColor="@color/cizgi"
+            app:strokeWidth="1dp" />
+
+        <TextView
+            android:id="@+id/geriBilgi"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/soluk"
+            android:textSize="10.5sp" />
+
         <!-- ================= SISTEM ================= -->
         <TextView
             android:layout_width="match_parent"

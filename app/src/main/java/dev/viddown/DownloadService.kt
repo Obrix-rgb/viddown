@@ -673,6 +673,8 @@ class DownloadService : Service() {
             }
 
             Profil.basarili(job.optString("url"))
+            // Bu cihazda indirilen toplam veri sayaci (gecmis 300 kayitta kesilse de birikir)
+            try { Tercih.indirmeEklendi(boyut) } catch (t: Throwable) { }
             Depo.ekle(this, islem)
             // Alt yaziyi da Downloads/Viddown'a kopyala (arsiv). Yerel kopya
             // oynatici icin kalir: Medya.temizle onu korur.

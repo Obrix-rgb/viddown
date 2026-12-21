@@ -24,6 +24,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
     private lateinit var sekDiziler: TextView
     private lateinit var diziAdapter: DiziAdapter
     private lateinit var temizle: TextView
+    private lateinit var veriKart: TextView
 
     private var hepsi: List<Is> = emptyList()
     private var sayfalar: List<TarayiciGecmisi.Kayit> = emptyList()
@@ -41,6 +42,8 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
         sekTarayici = v.findViewById(R.id.sekTarayici)
         sekDiziler = v.findViewById(R.id.sekDiziler)
         temizle = v.findViewById(R.id.temizle)
+        veriKart = v.findViewById(R.id.veriKart)
+        veriKart.setOnClickListener { veriOzet() }
 
         adapter = IndirmeAdapter(
             { x ->
@@ -127,6 +130,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
         val sec = 0xFF6FE3A2.toInt()
         val dim = 0xFF8FAC9B.toInt()
         sayilariYenile()
+        veriYenile()
         sekIndirmeler.setTextColor(if (mod == 0) sec else dim)
         sekTarayici.setTextColor(if (mod == 1) sec else dim)
         sekDiziler.setTextColor(if (mod == 2) sec else dim)
@@ -140,6 +144,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
             if (mod == 2) R.drawable.sek_secili else R.drawable.sek_bos
         )
         temizle.visibility = if (mod == 1) View.VISIBLE else View.GONE
+        veriKart.visibility = if (mod == 1) View.GONE else View.VISIBLE
         liste.adapter = when (mod) {
             1 -> sayfaAdapter
             2 -> diziAdapter
@@ -164,14 +169,101 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
         sekDiziler.text = "Diziler"
     }
 
+    /** 3400 MB -> "3,32 GB" gibi insanca boyut. */
+    private fun boyutYaz(mb: Double): String {
+        if (mb <= 0.0) return "0 MB"
+        return when {
+            mb >= 1024.0 * 1024.0 -> "%.2f TB".format(mb / 1048576.0)
+            mb >= 1024.0 -> "%.2f GB".format(mb / 1024.0)
+            mb >= 10.0 -> "%.0f MB".format(mb)
+            else -> "%.1f MB".format(mb)
+        }
+    }
+
+    /** Site basina toplam indirilen veri (MB), coktan aza. */
+    private fun siteVerisi(l: List<Is>): List<Pair<String, Double>> =
+        l.groupBy { it.site.ifBlank { "?" } }
+            .map { (k, v) -> k to v.sumOf { it.mb } }
+            .sortedByDescending { it.second }
+
     private fun istatistikMetni(l: List<Is>): String {
         if (l.isEmpty()) return ""
         val boyut = l.sumOf { it.mb }
         val basarili = l.count { it.hata.isBlank() }
-        val site = l.groupingBy { it.site.ifBlank { "?" } }.eachCount()
-            .maxByOrNull { it.value }
-        return "$basarili indirme · ${"%.1f".format(boyut)} MB" +
-            (site?.let { " · en cok: " + it.key } ?: "")
+        val site = siteVerisi(l).firstOrNull()
+        return "$basarili indirme · " + boyutYaz(boyut) +
+            (site?.let { " · en cok: " + it.first } ?: "")
+    }
+
+    /**
+     * 6.15: "Ne kadar veri indirildi?" karti.
+     *
+     * Iki sayi ayri: (1) bu cihazda TUM ZAMANLARDA indirilen veri (sayaç —
+     * gecmis 300 kayitta kesilse de birikir), (2) gecmiste duran kayitlarin
+     * toplami.
+     */
+    private fun veriMetni(): String {
+        val toplamMb = Tercih.toplamBayt / 1048576.0
+        val gecmisMb = hepsi.sumOf { it.mb }
+        val gecmisAdet = hepsi.count { it.hata.isBlank() }
+        val toplamAdet = maxOf(Tercih.toplamAdet, gecmisAdet)
+        val gosterilen = if (toplamMb > 0.0) toplamMb else gecmisMb
+        val site = siteVerisi(hepsi).take(2)
+            .joinToString(" · ") { it.first + " " + boyutYaz(it.second) }
+        return buildString {
+            append("İndirilen veri: ")
+            append(boyutYaz(gosterilen))
+            append(" · ")
+            append(toplamAdet)
+            append(" video")
+            if (site.isNotBlank()) append("\n").append(site)
+            append("\nGeçmişteki kayıt: ")
+            append(boyutYaz(gecmisMb))
+            append(" (")
+            append(hepsi.size)
+            append(") · Boş alan: ")
+            append(boyutYaz(Arayuz.bosAlanMb(requireContext()).toDouble()))
+        }
+    }
+
+    private fun veriYenile() {
+        if (!this::veriKart.isInitialized) return
+        veriKart.text = veriMetni()
+    }
+
+    /** Karta dokununca tam dokum. */
+    private fun veriOzet() {
+        val c = requireContext()
+        val toplamMb = Tercih.toplamBayt / 1048576.0
+        val gecmisMb = hepsi.sumOf { it.mb }
+        val enBuyuk = hepsi.filter { it.mb > 0 }.maxByOrNull { it.mb }
+        AlertDialog.Builder(c)
+            .setTitle("İndirilen veri")
+            .setMessage(buildString {
+                appendLine("Bu cihazda toplam: " + boyutYaz(
+                    if (toplamMb > 0.0) toplamMb else gecmisMb
+                ) + " · " + maxOf(Tercih.toplamAdet, hepsi.count { it.hata.isBlank() }) +
+                    " video")
+                appendLine("Geçmişteki kayıtlar: " + boyutYaz(gecmisMb) +
+                    " · " + hepsi.size + " kayıt")
+                appendLine("Boş alan: " + boyutYaz(Arayuz.bosAlanMb(c).toDouble()))
+                val sv = siteVerisi(hepsi)
+                if (sv.isNotEmpty()) {
+                    appendLine()
+                    appendLine("Siteye göre:")
+                    sv.take(12).forEach { (ad, mb) ->
+                        val n = hepsi.count { it.site.ifBlank { "?" } == ad }
+                        appendLine("  " + ad + " — " + boyutYaz(mb) + " (" + n + ")")
+                    }
+                }
+                if (enBuyuk != null) {
+                    appendLine()
+                    append("En büyük: " + enBuyuk.ad.take(50) + " — " +
+                        boyutYaz(enBuyuk.mb))
+                }
+            })
+            .setPositiveButton("Kapat", null)
+            .show()
     }
 
     private fun tarayiciIstatistik(l: List<TarayiciGecmisi.Kayit>): String {
@@ -195,6 +287,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
                 sekDiziler.text = "Diziler (" + diziAdapter.grupSayisi() + ")"
             }
             istatistik.text = istatistikMetni(hepsi)
+            veriYenile()
             bos.visibility = if (diziAdapter.grupSayisi() == 0) View.VISIBLE else View.GONE
             return
         }
@@ -204,6 +297,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
             }
             sayfaAdapter.guncelle(t)
             istatistik.text = tarayiciIstatistik(sayfalar)
+            veriYenile()
             bos.visibility = if (t.isEmpty()) View.VISIBLE else View.GONE
         } else {
             val l = if (sorgu.isBlank()) hepsi else hepsi.filter {
@@ -211,6 +305,7 @@ class GecmisFragment : Fragment(R.layout.fragment_gecmis) {
             }
             adapter.guncelle(l)
             istatistik.text = istatistikMetni(hepsi)
+            veriYenile()
             bos.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE
         }
     }
