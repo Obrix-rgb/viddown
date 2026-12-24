@@ -151,6 +151,13 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.16**
+- **İndirme kartında "Durdur" düğmesi.** İndirmeler listesindeki her kartta artık **Durdur** var (yanında Sil). Durdurulan işin yarım parçaları diskte kalır; kart "Duraklatıldı" olur ve düğme **Devam**'a döner — devam edince **kaldığı yerden** iner (HLS segment checkpoint'i, düz dosyada HTTP Range). Diğer indirmeler etkilenmez: durdurma **URL bazlı** kapsandı (`iptal(neden, url)`), aynı anda inen diğer videolar çalışmaya devam eder.
+- Uzun bas menüsüne "Durdur (kaldığı yerden devam eder)" ve "Devam ettir" eklendi. "Sil" artık çalışan indirmeyi de iptal eder (eskiden arka planda devam ediyordu). Üst özet satırı "N duraklatıldı" gösterir.
+- Duraklatılan işler uygulama kapanıp açılınca kaybolmaz (kart olarak geri gelir). Yalnızca **tüm** işler duraklatılmışsa kuyruk global duraklamış sayılır.
+- **Eşzamanlı indirme sınırı 4 → 10.** Ayarlar → "Aynı anda indirme" kaydırıcısı 1–10 arası (eski 4 tavanı yüzünden 10 isteyen kullanıcı olamıyordu); iş havuzu da 10 iş parçacığına çıkarıldı. "Aynı siteden eşzamanlı" listesi de 1–10 (veya "sınır yok").
+- Doğrulama (sandbox, yerel HLS sunucusu): iki paralel indirmeden biri URL ile durduruldu → durdurulan `IPTAL:duraklat` + `devam` klasörü döndü, **diğeri başarıyla indi**; durdurulan iş `devam` ile tekrar başlatılınca 8/10 parça hazır olduğu için 0,5 sn'de tamamlandı (baştan indirseydi ~4 sn).
+
 **6.15**
 - **"Bölümleri topla" düzeltildi.** WebView `evaluateJavascript` sonucu JSON olarak kodlar; JS `JSON.stringify(dizi)` döndürünce Kotlin'e gelen şey JSON dizisi değil **kaçışlı bir string**'di → `JSONArray(sonuc)` her seferinde hata veriyor, "Bağlantı bulunamadı" diyordu. Artık sonuç `JSONTokener` ile iki adımda çözülüyor. Ayrıca toplayıcı JS genişletildi: bağlantı metni "Bölüm/Sezon" olanlar, `data-url/data-href/data-src/data-episode`, `option value` gibi gizli adresler de toplanıyor; `.js/.css/.png` gibi dosyalar eleniyor.
 - **Geçmiş → "İndirilen veri" kartı.** Kullanıcının gördüğü ilk satır: toplam indirilen boyut, kaç video, en çok içerik indirilen 2 site, geçmişteki kayıt toplamı ve boş alan. Karta dokununca site site tam döküm + en büyük dosya açılır.

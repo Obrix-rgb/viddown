@@ -27,9 +27,23 @@ DIL = {"tr": "Turkce", "en": "Ingilizce", "de": "Almanca", "fr": "Fransizca",
 _IPTAL = threading.Event()
 _IPTAL_NEDEN = [""]
 
+# 6.16: TEK isi durdurma. Kart uzerindeki "Durdur" dugmesi URL'yi verir; o
+# sirada baska indirmeler devam eder. _IPTAL (yukarida) ise TUM isler icin
+# bildirimdeki "Duraklat" / "Iptal" tarafindan kullanilir.
+_IPTAL_URL = {}
+_IPTAL_URL_K = threading.Lock()
 
-def iptal(neden="iptal"):
-    """Kotlin tarafindan cagrilir (baska thread'den guvenli)."""
+
+def iptal(neden="iptal", url=""):
+    """Kotlin tarafindan cagrilir (baska thread'den guvenli).
+
+    url verilirse SADECE o is durur, geri kalanlar calismaya devam eder.
+    url bos ise tum indirmeler durur (global duraklat/iptal).
+    """
+    if url:
+        with _IPTAL_URL_K:
+            _IPTAL_URL[url] = neden
+        return
     _IPTAL_NEDEN[0] = neden
     _IPTAL.set()
 
@@ -39,11 +53,28 @@ def iptal_temizle():
     _IPTAL.clear()
 
 
-def _iptal_mi():
+def iptal_url_temizle(url):
+    """Bir is yeniden baslarken o ise ait durdurma isaretini kaldirir."""
+    if not url:
+        return
+    with _IPTAL_URL_K:
+        _IPTAL_URL.pop(url, None)
+
+
+def _iptal_mi(kapsam=""):
+    if kapsam:
+        with _IPTAL_URL_K:
+            if _IPTAL_URL.get(kapsam):
+                return True
     return _IPTAL.is_set()
 
 
-def _iptal_kontrol():
+def _iptal_kontrol(kapsam=""):
+    if kapsam:
+        with _IPTAL_URL_K:
+            neden = _IPTAL_URL.get(kapsam)
+        if neden:
+            raise RuntimeError("IPTAL:" + (neden or "iptal"))
     if _IPTAL.is_set():
         raise RuntimeError("IPTAL:" + (_IPTAL_NEDEN[0] or "iptal"))
 
@@ -499,10 +530,10 @@ def _temiz(s):
     return (re.sub(r"\s+", " ", s)[:120].strip(" .") or "video")
 
 
-def _seg(url, h, yol, deneme=3):
+def _seg(url, h, yol, deneme=3, kapsam=""):
     for i in range(deneme):
         try:
-            _iptal_kontrol()
+            _iptal_kontrol(kapsam)
             data, _ = _get(url, h, limit=128 * 1048576, timeout=90)
             # once gecici isim, sonra tasi: yarim dosya "hazir" sayilmasin
             gecici = yol + ".ind"
@@ -541,6 +572,7 @@ def _sil_bos(klasor):
 
 def _indir_dosya(url, h, cikti, cb, hiz=0):
     """Duz dosyayi HTTP Range ile indirir; yarida kalirsa kaldigi yerden surer."""
+    kapsam = getattr(cb, "kapsam", "") or ""
     var = 0
     try:
         if os.path.isfile(cikti):
@@ -562,7 +594,7 @@ def _indir_dosya(url, h, cikti, cb, hiz=0):
         t0 = time.time()
         with open(cikti, mod) as f:
             while True:
-                _iptal_kontrol()
+                _iptal_kontrol(kapsam)
                 b = r.read(262144)
                 if not b:
                     break
@@ -609,6 +641,7 @@ def _sil_klasor(klasor):
 
 
 def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
+    kapsam = getattr(cb, "kapsam", "") or ""
     raw, final = _get(pl, h)
     d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
     if d["master"] and d["variants"]:
@@ -671,7 +704,7 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
         init_yol = os.path.join(klasor, ad + "_init.seg")
         if not (os.path.isfile(init_yol) and os.path.getsize(init_yol) > 0):
             try:
-                _seg(d["init"], h, init_yol)
+                _seg(d["init"], h, init_yol, kapsam=kapsam)
             except Exception:
                 init_yol = ""
 
@@ -682,7 +715,7 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
     def isle(pair):
         i, s = pair
         yol = os.path.join(klasor, "%s_%05d.part" % (ad, i))
-        n = _seg(s, h, yol)
+        n = _seg(s, h, yol, kapsam=kapsam)
         with kilit:
             bitti[0] += 1
             gecen = max(0.6, time.time() - t0)
@@ -716,7 +749,7 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
                       asama + " (devam: %d/%d hazir)" % (hazir, toplam))
 
     def isle2(pair):
-        _iptal_kontrol()
+        _iptal_kontrol(kapsam)
         i, sg = pair
         p0 = os.path.join(klasor, "%s_%05d.part" % (ad, i))
         try:
@@ -1024,6 +1057,7 @@ def _bw_destek(ff):
 def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
                 bas=0.0, son=0.0, altyazi="", hiz=0):
     """HLS'i dogrudan ffmpeg ile indirir: AES-128, ayri ses, alt yazi hepsi cozulur."""
+    kapsam = getattr(cb, "kapsam", "") or ""
     ua = h.get("User-Agent", UA)
     hdr = "".join("%s: %s\r\n" % (k, v) for k, v in h.items()
                   if k.lower() not in ("user-agent",))
@@ -1070,7 +1104,7 @@ def _ffmpeg_hls(vurl, aurl, h, ff, cikti, cb, sure=0.0, mod="mp4",
                          universal_newlines=True, bufsize=1)
     try:
         for satir in p.stdout:
-            if _iptal_mi():
+            if _iptal_mi(kapsam):
                 try:
                     p.kill()
                 except Exception:
@@ -2249,7 +2283,11 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 pass
 
     cb = CB()
+    # 6.16: bu indirmenin kapsami (URL). Kart uzerindeki Durdur yalnizca bu
+    # URL'yi hedefler; baska indirmeler etkilenmez.
+    cb.kapsam = j.get("url") or ""
     iptal_temizle()
+    iptal_url_temizle(cb.kapsam)
     devam = (j.get("devam") or "").strip()
     devam_var = bool(devam) and os.path.isdir(devam)
     klasor = ""
