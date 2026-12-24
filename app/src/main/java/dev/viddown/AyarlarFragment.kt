@@ -38,7 +38,7 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         )
     }
 
-    private val paralelAdlar = arrayOf(1, 2, 3, 4)
+    private val paralelAdlar = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
     private val hizAdlar = intArrayOf(0, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 0)
 
     override fun onViewCreated(v: View, s: Bundle?) {
@@ -59,7 +59,7 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         }
         val paralelDeger = v.findViewById<TextView>(R.id.paralelDeger)
         val paralelBar = v.findViewById<SeekBar>(R.id.paralel)
-        paralelBar.progress = (Tercih.paralel - 1).coerceIn(0, 3)
+        paralelBar.progress = (Tercih.paralel - 1).coerceIn(0, 9)
         fun paralelYenile() {
             paralelDeger.text = "Ayni anda indirme: " + paralelAdlar[paralelBar.progress]
         }
@@ -134,7 +134,10 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
         }
         hostYenile()
         hostDugme.setOnClickListener {
-            val degerler = arrayOf("Sinir yok (genel ayarla ayni)", "1", "2", "3", "4")
+            val degerler = arrayOf(
+                "Sinir yok (genel ayarla ayni)",
+                "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"
+            )
             AlertDialog.Builder(ctx)
                 .setTitle("Ayni siteden eszamanli indirme")
                 .setMessage(

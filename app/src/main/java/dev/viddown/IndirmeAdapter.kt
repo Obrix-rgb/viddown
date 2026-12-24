@@ -13,7 +13,9 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 class IndirmeAdapter(
     private val tikla: (Is) -> Unit,
     private val uzun: (Is) -> Unit,
-    private val sil: (Is) -> Unit
+    private val sil: (Is) -> Unit,
+    /** 6.16: kart uzerindeki Durdur / Devam dugmesi. */
+    private val durdur: (Is) -> Unit = {}
 ) : RecyclerView.Adapter<IndirmeAdapter.H>() {
 
     /** ANLIK GORUNTU: Is nesneleri degisebilir oldugu icin ayni referansla
@@ -67,12 +69,20 @@ class IndirmeAdapter(
         h.ilerleme.progress = pct
         h.yuzde.text = "$pct%"
 
+        // 6.16: tek indirmeyi DURDUR / DEVAM ETTIR dugmesi.
+        //   calisiyor  -> "Durdur" (sari)
+        //   duraklatildi -> "Devam" (yesil)
+        //   digerlerinde (bitti/hata) dugme gizli.
+        val duraklatildi = x.durum == Durum.DURAKLATILDI
+        val calisiyor = !x.bitti && x.hata.isBlank() && !duraklatildi
+
         // #27: TalkBack tek tek alanlari okumak yerine tek ozet okur.
         h.itemView.contentDescription = buildString {
             if (x.yildiz) append("Yildizli. ")
             append(x.ad).append(". ")
             when {
                 x.hata.isNotBlank() -> append("Hata: ").append(x.hata.take(80))
+                duraklatildi -> append("Duraklatildi, yuzde ").append(pct)
                 x.bitti -> append("Tamamlandi")
                 else -> append(x.asama).append(", yuzde ").append(pct)
             }
@@ -80,11 +90,35 @@ class IndirmeAdapter(
         h.sil.contentDescription = "Sil: " + x.ad
 
         when {
+            duraklatildi -> {
+                h.durdur.visibility = View.VISIBLE
+                h.durdur.text = "Devam"
+                h.durdur.setTextColor(0xFF6FE3A2.toInt())
+                h.durdur.contentDescription = "Devam ettir: " + x.ad
+            }
+            calisiyor -> {
+                h.durdur.visibility = View.VISIBLE
+                h.durdur.text = "Durdur"
+                h.durdur.setTextColor(0xFFEDCB77.toInt())
+                h.durdur.contentDescription = "Durdur: " + x.ad
+            }
+            else -> h.durdur.visibility = View.GONE
+        }
+        h.durdur.setOnClickListener { durdur(gercek(x)) }
+
+        when {
             x.hata.isNotBlank() -> {
                 h.durum.text = "Hata"
                 h.durum.setTextColor(0xFFF08C8C.toInt())
                 h.yuzde.visibility = View.GONE
                 h.ilerleme.visibility = View.GONE
+            }
+            duraklatildi -> {
+                // Duraklatilan is "tamamlandi" gibi gorunmesin.
+                h.durum.text = "Duraklatildi"
+                h.durum.setTextColor(0xFFEDCB77.toInt())
+                h.yuzde.visibility = View.VISIBLE
+                h.ilerleme.visibility = View.VISIBLE
             }
             x.bitti -> {
                 h.durum.text = "Tamamlandi"
@@ -117,5 +151,6 @@ class IndirmeAdapter(
         val ilerleme: LinearProgressIndicator = v.findViewById(R.id.ilerleme)
         val resim: ImageView = v.findViewById(R.id.resim)
         val sil: TextView = v.findViewById(R.id.sil)
+        val durdur: TextView = v.findViewById(R.id.durdur)
     }
 }

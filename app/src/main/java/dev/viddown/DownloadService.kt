@@ -80,6 +80,65 @@ class DownloadService : Service() {
             iptaller[id] = "iptal"
         }
 
+        /**
+         * 6.16: TEK indirmeyi durdurur (kart uzerindeki "Durdur" dugmesi).
+         *
+         * Kuyruktaki diger isler ve ayni anda inen diger videolar DEVAM eder;
+         * sadece bu is durur. Yarim segmentler diskte kalir: "Devam" deyince
+         * kaldigi yerden surer.
+         */
+        fun duraklatJob(c: Context, id: String) {
+            if (id.isBlank()) return
+            iptaller[id] = "duraklat"
+            Kayit.ekle(c, "indirme", "durduruluyor: " + id.take(12))
+        }
+
+        /** Bu is duraklatma istegiyle mi durduruluyor? */
+        fun duraklatMi(id: String): Boolean = iptaller[id] == "duraklat"
+
+        /**
+         * 6.16: duraklatilmis TEK isi kaldigi yerden devam ettirir.
+         * Is `duran` listesinden alinip kuyruga geri konur; URL eslesir.
+         */
+        fun devamJob(c: Context, url: String): Boolean {
+            if (url.isBlank()) return false
+            val it2 = duran.iterator()
+            var bulunan: JSONObject? = null
+            while (it2.hasNext()) {
+                val j = it2.next()
+                if (j.optString("url") == url) {
+                    bulunan = j
+                    try { it2.remove() } catch (t: Throwable) { }
+                    break
+                }
+            }
+            val j = bulunan ?: return false
+            try { j.remove("__duraklat") } catch (t: Throwable) { }
+            kuyruk.add(j)
+            Bekleyen.kaydet(c.applicationContext, hepsi())
+            val i = Intent(c, DownloadService::class.java)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i)
+                else c.startService(i)
+            } catch (t: Throwable) { }
+            Kayit.ekle(c, "kuyruk", "devam ettirildi: " + j.optString("ad").take(60))
+            return true
+        }
+
+        /** 6.16: listeden silinen duraklatilmis isi kuyruktan da cikarir. */
+        fun duraklatSil(c: Context, url: String) {
+            if (url.isBlank()) return
+            val it2 = duran.iterator()
+            while (it2.hasNext()) {
+                val j = it2.next()
+                if (j.optString("url") == url) {
+                    try { it2.remove() } catch (t: Throwable) { }
+                    break
+                }
+            }
+            Bekleyen.kaydet(c.applicationContext, hepsi())
+        }
+
         fun iptalMi(id: String): Boolean = iptaller.containsKey(id)
 
         fun duraklatildiMi(): Boolean = duraklat
@@ -101,13 +160,34 @@ class DownloadService : Service() {
             if (kuyruk.isNotEmpty() || duran.isNotEmpty()) return
             val liste = Bekleyen.oku(c)
             if (liste.isEmpty()) return
-            var duranVar = false
+            var duraklatSay = 0
             liste.forEach {
-                if (it.optInt("__duraklat", 0) == 1) duranVar = true
-                kuyruk.add(it)
+                if (it.optInt("__duraklat", 0) == 1) {
+                    duraklatSay++
+                    duran.add(it)
+                    // 6.16: duraklatilmis is uygulama kapanip acilinca da
+                    // listede gorunsun (kart uzerindeki "Devam" calissin).
+                    try {
+                        val x = Is(
+                            id = "q" + System.nanoTime() + "-" + sayac.incrementAndGet(),
+                            ad = it.optString("ad", "video"),
+                            url = it.optString("url"),
+                            tur = it.optString("kind"),
+                            kalite = it.optString("kalite")
+                        )
+                        x.isJson = it.toString()
+                        x.durum = Durum.DURAKLATILDI
+                        x.asama = "Duraklatildi"
+                        x.bitti = true
+                        Isler.ekle(x)
+                    } catch (t: Throwable) { }
+                } else {
+                    kuyruk.add(it)
+                }
             }
-            // Duraklatilmis isler varsa uygulama duraklatilmis halde acilir.
-            if (duranVar) duraklat = true
+            // Yalnizca TUM isler duraklatilmissa global duraklatma uygulanir
+            // (tek is duraklatildiysa kuyruktaki digerleri calismaya devam eder).
+            if (duraklatSay > 0 && duraklatSay == liste.size) duraklat = true
             Kayit.ekle(c, "kuyruk", liste.size.toString() + " is geri yuklendi")
             val i = Intent(c, DownloadService::class.java)
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i)
@@ -123,8 +203,11 @@ class DownloadService : Service() {
     }
 
     private lateinit var nm: NotificationManager
-    private val havuz = Executors.newFixedThreadPool(4)
+    /** 6.16: havuz boyutu = izin verilen en yuksek eszamanli indirme (10). */
+    private val havuz = Executors.newFixedThreadPool(10)
     private val calisiyor = AtomicBoolean(false)
+    /** Sadece duraklatilmis isler kaldiysa bildirimi bir kez guncellemek icin. */
+    private var durakBildirildi = false
 
     override fun onCreate() {
         super.onCreate()
@@ -174,6 +257,11 @@ class DownloadService : Service() {
             try { j.remove("__duraklat") } catch (t: Throwable) { }
             kuyruk.add(j)
         }
+        // Duraklatilmis kartlar bayat: is yeniden baslayinca yeni kart gelir.
+        try {
+            Isler.list().filter { it.durum == Durum.DURAKLATILDI }
+                .forEach { Isler.sil(it.id) }
+        } catch (t: Throwable) { }
         Bekleyen.kaydet(this, hepsi())
         bildirGuncelle("Devam ediyor", "", 0.0)
         Kayit.ekle(this, "kuyruk", "devam edildi")
@@ -188,7 +276,7 @@ class DownloadService : Service() {
         duraklat = false
         calisanIdler.keys.forEach { iptaller[it] = "iptal" }
         Bekleyen.temizle(this)
-        Isler.list().filter { !it.bitti }.forEach {
+        Isler.list().filter { !it.bitti || it.durum == Durum.DURAKLATILDI }.forEach {
             it.durum = Durum.IPTAL
             it.asama = "Iptal edildi"
             it.bitti = true
@@ -233,17 +321,35 @@ class DownloadService : Service() {
                 // butun indirmeler siraya giriyordu.)
                 val secim = uygunIs()
                 if (secim == null) {
+                    val calisanN = calisan.get()
+                    if (kuyruk.isEmpty() && acil.isEmpty() && calisanN == 0) {
+                        if (duran.isEmpty()) break
+                        // 6.16: calisan is yok, yalnizca duraklatilmis isler
+                        // var. Donguyu dondurmeden bekle; kullanici "Devam"
+                        // deyince is kuyruga doner ve burada uyanir.
+                        if (!durakBildirildi) {
+                            durakBildirildi = true
+                            bildirGuncelle(
+                                "Duraklatildi",
+                                duran.size.toString() +
+                                    " is duraklatildi · devam icin karta dokun",
+                                0.0
+                            )
+                        }
+                        Thread.sleep(1200)
+                        continue
+                    }
                     if (kuyruk.isEmpty() && acil.isEmpty() && duran.isEmpty() &&
-                        calisan.get() >= Tercih.paralel.coerceIn(1, 4)
+                        calisanN >= Tercih.paralel.coerceIn(1, 10)
                     ) {
                         // Tum yuvalar dolu: biten is olmali, bekle
                         Thread.sleep(400)
                         continue
                     }
-                    if (kuyruk.isEmpty() && acil.isEmpty() && calisan.get() == 0) break
                     Thread.sleep(300)
                     continue
                 }
+                durakBildirildi = false
                 calisan.incrementAndGet()
                 havuz.execute {
                     try { isYap(secim.job) } finally { hostBirak(secim.host) }
@@ -270,7 +376,7 @@ class DownloadService : Service() {
 
     /** Genel ve host sinirlarina uyan ilk isi kuyruktan cikarir. */
     private fun uygunIs(): Secim? {
-        val genel = Tercih.paralel.coerceIn(1, 4)
+        val genel = Tercih.paralel.coerceIn(1, 10)
         if (calisan.get() >= genel) return null
         val siteTavan = Tercih.hostParalel        // 0 = sinirsiz
 
@@ -432,11 +538,16 @@ class DownloadService : Service() {
             val prog = PyProgress { pct, mb, top, hiz, eta, asama ->
                 // Duraklat/iptal: Python dongusu bayragi gorunce durur ve
                 // yarim segmentler diskte kalir (devam icin).
-                if (iptalMi(islem.id) || duraklat) {
-                    try {
-                        mod2.callAttr("iptal", if (duraklat) "duraklat" else "iptal")
-                    } catch (t: Throwable) { }
-                }
+                // 6.16: kart uzerindeki "Durdur" YALNIZCA bu URL'yi hedefler;
+                // ayni anda inen diger videolar etkilenmez.
+                try {
+                    if (duraklat) {
+                        mod2.callAttr("iptal", "duraklat")
+                    } else if (iptalMi(islem.id)) {
+                        val neden = if (duraklatMi(islem.id)) "duraklat" else "iptal"
+                        mod2.callAttr("iptal", neden, islem.url)
+                    }
+                } catch (t: Throwable) { }
                 islem.pct = pct
                 islem.mb = mb
                 islem.toplam = top

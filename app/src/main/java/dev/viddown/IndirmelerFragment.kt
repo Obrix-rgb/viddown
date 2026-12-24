@@ -51,13 +51,17 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         v.findViewById<View>(R.id.menu).setOnClickListener { menuAc() }
         adapter = IndirmeAdapter(
             { x ->
-                if (x.bitti && x.hata.isBlank()) Arayuz.dosyaAc(requireContext(), x.dosya, x.altyazi)
+                if (x.durum == Durum.DURAKLATILDI) {
+                    Arayuz.tost(requireContext(), "Duraklatildi — devam etmek icin Devam'a bas")
+                } else if (x.bitti && x.hata.isBlank())
+                    Arayuz.dosyaAc(requireContext(), x.dosya, x.altyazi)
                 else if (x.hata.isNotBlank())
                     Arayuz.hataGoster(requireContext(), x.ad, x.hata, x)
                 else Arayuz.tost(requireContext(), x.asama)
             },
             { x -> islemSor(x) },
-            { x -> silOnay(x) }
+            { x -> silOnay(x) },
+            { x -> durdurAc(x) }
         )
         liste.layoutManager = duzen()
         liste.adapter = adapter
@@ -105,11 +109,18 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         }
         adapter.guncelle(l)
         bos.visibility = if (tum.isEmpty()) View.VISIBLE else View.GONE
-        val calisan = l.count { !it.bitti }
-        val bitti = l.count { it.bitti && it.hata.isBlank() }
+        val duraklatilan = l.count { it.durum == Durum.DURAKLATILDI }
+        val calisan = l.count { !it.bitti && it.durum != Durum.DURAKLATILDI }
+        val bitti = l.count {
+            it.bitti && it.hata.isBlank() && it.durum != Durum.DURAKLATILDI
+        }
         val hatali = l.count { it.hata.isNotBlank() }
         ozet.text = buildString {
             if (calisan > 0) append(calisan).append(" indiriliyor")
+            if (duraklatilan > 0) {
+                if (isNotEmpty()) append("  ·  ")
+                append(duraklatilan).append(" duraklatildi")
+            }
             if (bitti > 0) { if (isNotEmpty()) append("  ·  "); append(bitti).append(" tamamlandi") }
             if (hatali > 0) { if (isNotEmpty()) append("  ·  "); append(hatali).append(" hatali") }
             if (isEmpty()) append("Hazir")
@@ -226,6 +237,38 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
     }
 
     /** Cihazdan sil: dosya + MediaStore kaydi + liste kaydi. */
+    /**
+     * 6.16: Kart uzerindeki Durdur / Devam dugmesi.
+     *
+     * Calisan is -> durdurulur (kaldigi yerden devam edebilir, segmentler
+     * saklanir; diger indirmeler etkilenmez).
+     * Duraklatilmis is -> kaldigi yerden devam ettirilir.
+     */
+    private fun durdurAc(x: Is) {
+        val c = requireContext()
+        if (x.durum == Durum.DURAKLATILDI) {
+            if (DownloadService.duraklatildiMi()) {
+                Arayuz.tost(c, "Kuyruk duraklatilmis — once kuyrugu devam ettir")
+                return
+            }
+            val oldu = DownloadService.devamJob(c, x.url)
+            if (oldu) {
+                Isler.sil(x.id)
+                Arayuz.tost(c, "Devam ediyor: " + x.ad.take(40))
+            } else {
+                Arayuz.tost(c, "Devam ettirilemedi (is kuyrukta bulunamadi)")
+            }
+            yenile()
+            return
+        }
+        if (x.bitti || x.hata.isNotBlank()) return
+        DownloadService.duraklatJob(c, x.id)
+        x.asama = "Durduruluyor..."
+        Isler.haber()
+        Arayuz.titret(requireView())
+        Arayuz.tost(c, "Durduruluyor — kaldigi yerden devam edebilir")
+    }
+
     private fun silOnay(x: Is) {
         val c = requireContext()
         AlertDialog.Builder(c)
@@ -235,6 +278,14 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                     "Video cihazdan silinecek." else "Indirme iptal edilip kayit silinecek.")
             )
             .setPositiveButton("Sil") { _, _ ->
+                // 6.16: calisan is silinirse indirme de durmali (eskiden arka
+                // planda devam edip bitince listeye geri geliyordu).
+                if (x.durum == Durum.DURAKLATILDI) {
+                    // duraklatilmis is kuyruktan da cikarilsin (yoksa sonsuz bekler)
+                    try { DownloadService.duraklatSil(c, x.url) } catch (t: Throwable) { }
+                } else if (!x.bitti) {
+                    try { DownloadService.iptalEt(x.id) } catch (t: Throwable) { }
+                }
                 val silindi = Medya.sil(c, x.dosya, x.ad)
                 Isler.sil(x.id)
                 Depo.sil(c, x.id)
@@ -253,7 +304,11 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
         val c = requireContext()
         val secenekler = ArrayList<String>()
         if (x.hata.isNotBlank()) secenekler.add("Hatayi goruntule")
-        if (!x.bitti && x.durum == Durum.CALISIYOR) secenekler.add("Iptal et")
+        if (!x.bitti && x.durum == Durum.CALISIYOR) {
+            secenekler.add("Durdur (kaldigi yerden devam eder)")
+            secenekler.add("Iptal et")
+        }
+        if (x.durum == Durum.DURAKLATILDI) secenekler.add("Devam ettir")
         if (x.durum == Durum.HATA || x.hatali) secenekler.add("Yeniden dene")
         if (!x.bitti && x.isJson.isNotBlank()) secenekler.add("One al")
         if (x.bitti && x.hata.isBlank() && x.dosya.isNotBlank()) {
@@ -269,6 +324,8 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                 when (secenekler[i]) {
                     "Hatayi goruntule" ->
                         Arayuz.hataGoster(c, x.ad, x.hata, x)
+                    "Durdur (kaldigi yerden devam eder)" -> durdurAc(x)
+                    "Devam ettir" -> durdurAc(x)
                     "Iptal et" -> {
                         DownloadService.iptalEt(x.id)
                         Isler.sil(x.id)
@@ -352,7 +409,8 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
                         Arayuz.tost(requireContext(), "Kuyruk devam ediyor")
                     }
                     sec.startsWith("Bitenleri") -> {
-                        l.filter { it.bitti }.forEach { Isler.sil(it.id) }
+                        l.filter { it.bitti && it.durum != Durum.DURAKLATILDI }
+                            .forEach { Isler.sil(it.id) }
                         yenile()
                     }
                     sec == "Kuyrugu bosalt" -> {
