@@ -662,10 +662,13 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
     # Ayrica playlist DEGISTIYSE (parca sayisi/yollari farkli) eski parcalar
     # baska icerige ait olabilir: onlari kullanmak bozuk video uretir.
     try:
-        def _yol(u):
-            return urllib.parse.urlsplit(u).path
-        imza = hashlib.md5((str(len(segs)) + "|" + _yol(segs[0]) + "|" +
-                            _yol(segs[-1])).encode("utf-8")).hexdigest()[:16]
+        # 6.17: imza artik YALNIZ parca sayisi + uzanti. Onceden parca
+        # YOLLARI da imzaya giriyordu; CDN imzali (token'li) yollari her
+        # istekte degistirince "playlist degisti" sanilip TUM parcalar
+        # siliniyor ve "Devam" sifirdan indiriyordu.
+        def _ek(u):
+            return os.path.splitext(urllib.parse.urlsplit(u).path)[1].lower()
+        imza = "%d|%s" % (len(segs), _ek(segs[0]))
         imza_yol = os.path.join(klasor, ad + "_plan.txt")
         eski = ""
         if os.path.isfile(imza_yol):
@@ -673,7 +676,10 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
                 eski = open(imza_yol, "r").read().strip()
             except Exception:
                 eski = ""
-        if eski and eski != imza:
+        # Eski surumun 16 haneli md5 imzasi: yukseltmeden sonra bir kez
+        # parcalari silmesin diye aynen kabul edilir (yeni bicim yazilir).
+        eski_md5 = bool(re.fullmatch(r"[0-9a-f]{16}", eski or ""))
+        if eski and not eski_md5 and eski != imza:
             for f in os.listdir(klasor):
                 if f.endswith(".part") or f.endswith("_init.seg"):
                     try:
@@ -1900,8 +1906,12 @@ def _mp4_mp4a(sr, kanal, asc, kanal_sayisi=2):
     return _mp4_box(b"mp4a", d)
 
 
-def ts_mp4(video, ses, cikti):
-    """video.ts (+ses.ts) -> tek mp4. Basarili ise cikti yolu."""
+def ts_mp4(video, ses, cikti, ilerleme=None, kapsam=""):
+    """video.ts (+ses.ts) -> tek mp4. Basarili ise cikti yolu.
+
+    6.17: `ilerleme(okunan_bayt, toplam_bayt)` ile yuzde bildirilir ve
+    `kapsam` (URL) verilirse birleştirme SIRASINDA da Durdur calisir.
+    """
     es_v = _tsm_es_bul(video)
     if not es_v:
         raise RuntimeError("TS akisi okunamadi: " + os.path.basename(video))
@@ -1932,12 +1942,19 @@ def ts_mp4(video, ses, cikti):
 
     vk = _TsmVK(video, vpid)
     ak = _TsmAK(ses or video, apid) if apid else None
-    return _mp4_yaz(vk, ak, cikti)
+    toplam = 0
+    try:
+        toplam = os.path.getsize(video)
+        if ses:
+            toplam += os.path.getsize(ses)
+    except Exception:
+        toplam = 0
+    return _mp4_yaz(vk, ak, cikti, ilerleme=ilerleme, kapsam=kapsam, toplam=toplam)
 
 
 
 
-def _mp4_yaz(vk, ak, cikti):
+def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
     gecici = cikti + ".ind"
     f = open(gecici, "wb")
     try:
@@ -1980,8 +1997,20 @@ def _mp4_yaz(vk, ak, cikti):
         aoff90 = (a0_pts - gbas) if a0_pts is not None else 0
         aoff_ts = (aoff90 * sr + 45000) // 90000 if sr else 0
         ai = 0
+        yazilan = 0
+        sayac = 0
         cur_v, cur_a = v0, a0
         while cur_v is not None or cur_a is not None:
+            sayac += 1
+            if (sayac & 255) == 0:
+                # Durdur/iptal birleştirme sırasında da çalışsın
+                if kapsam:
+                    _iptal_kontrol(kapsam)
+                if ilerleme and toplam > 0:
+                    try:
+                        ilerleme(yazilan, toplam)
+                    except Exception:
+                        pass
             v_t = None
             if cur_v is not None:
                 d = cur_v["dts"] if cur_v["dts"] is not None else cur_v["pts"]
@@ -1997,11 +2026,13 @@ def _mp4_yaz(vk, ak, cikti):
                 if cur_v["anahtar"]:
                     vt["anahtar"].append(len(vt["sizes"]) + 1)
                 ac(vt, cur_v["veri"])
+                yazilan += len(cur_v["veri"])
                 cur_v = next(vg, None)
             else:
                 at["dts"].append(aoff_ts + ai * 1024)
                 at["pts"].append(aoff_ts + ai * 1024)
                 ac(at, cur_a[1])
+                yazilan += len(cur_a[1])
                 cur_a = next(ag, None)
                 ai += 1
 
@@ -2430,7 +2461,18 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                             cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
                                           "MP4'e ceviriyor")
                             hedef_mp4 = os.path.join(outdir, ad + ".mp4")
-                            ts_mp4(v, a, hedef_mp4)
+
+                            def _mp4_il(bayt, top):
+                                try:
+                                    if top > 0:
+                                        cb.onProgress(96.0 + 3.5 * bayt / top,
+                                                      bayt / 1048576.0, 0.0,
+                                                      0.0, 0, "MP4'e ceviriyor")
+                                except Exception:
+                                    pass
+
+                            ts_mp4(v, a, hedef_mp4, ilerleme=_mp4_il,
+                                   kapsam=cb.kapsam)
                             _sil_klasor(klasor)
                             cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                             return _j({
@@ -2444,6 +2486,10 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                                     os.remove(pm)
                             except Exception:
                                 pass
+                            # 6.17: Durdur/iptal istegi birleştirmeyi kesti:
+                            # yarim mp4 atildi, parcalar diskte -> devam eder.
+                            if "IPTAL" in str(e_mp4):
+                                raise
                             try:
                                 cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
                                               "TS'e birlestiriliyor")
@@ -2479,20 +2525,35 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                         cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
                                       "MP4'e ceviriyor")
                         hedef_mp4 = os.path.join(outdir, ad + ".mp4")
-                        ts_mp4(v, "", hedef_mp4)
+
+                        def _mp4_il2(bayt, top):
+                            try:
+                                if top > 0:
+                                    cb.onProgress(96.0 + 3.5 * bayt / top,
+                                                  bayt / 1048576.0, 0.0, 0.0, 0,
+                                                  "MP4'e ceviriyor")
+                            except Exception:
+                                pass
+
+                        ts_mp4(v, "", hedef_mp4, ilerleme=_mp4_il2,
+                               kapsam=cb.kapsam)
                         _sil_klasor(klasor)
                         cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                         return _j({
                             "dosya": hedef_mp4,
                             "boyut_mb": round(
                                 os.path.getsize(hedef_mp4) / 1048576.0, 1)})
-                    except Exception:
+                    except Exception as e_mp4b:
                         try:
                             pm = os.path.join(outdir, ad + ".mp4")
                             if os.path.isfile(pm):
                                 os.remove(pm)
                         except Exception:
                             pass
+                        # 6.17: Durdur birleştirmeyi kestiyse .ts yoluna
+                        # DUSME: parcalar diskte kalsin ve devam edebilsin.
+                        if "IPTAL" in str(e_mp4b):
+                            raise
                     yeni_uz = ".ts"
                 cikti = os.path.join(outdir, ad + yeni_uz)
                 if os.path.isfile(cikti):

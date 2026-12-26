@@ -728,7 +728,17 @@ class DownloadService : Service() {
         val sebep = iptaller.remove(islem.id)
         calisanIdler.remove(islem.id)
 
-        if (sebep != null) {
+        // 6.17: dosya HAZIR olduysa (birleştirme bitti) geç gelen Duraklat /
+        // Iptal isteği onu çöpe atmaz. Eskiden bu durumda iş "duraklatildi"
+        // sayılıyor, geçici klasördeki parçalar zaten silindiği için "Devam"
+        // deyince her şey SIFIRDAN iniyordu.
+        val hazirDosya = hata.isBlank() && yerel.isNotBlank() && File(yerel).isFile
+        if (sebep != null && hazirDosya) {
+            Kayit.ekle(this, "indirme",
+                "gec duraklat yok sayildi, dosya hazir: " + islem.ad.take(40))
+        }
+
+        if (sebep != null && !hazirDosya) {
             if (sebep == "duraklat" || (duraklat && sebep != "iptal")) {
                 islem.durum = Durum.DURAKLATILDI
                 islem.asama = "Duraklatildi"

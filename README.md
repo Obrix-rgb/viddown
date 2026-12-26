@@ -151,6 +151,13 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.17**
+- **"Devam edince sıfırdan indiriyor" düzeltildi.** `_indir_pl()` bekleyen parçaları korumak için bir "plan imzası" tutuyor (`v_plan.txt`); imza **parça yollarını da** içeriyordu. CDN'ler imzalı (token'lı) yollar verdiği için ikinci istekte yollar değişince "playlist değişti" sanılıp **tüm `.part` dosyaları siliniyor**, indirme sıfırdan başlıyordu. Artık imza yalnız **parça sayısı + uzantı** (`20|.ts`); eski md5 biçimi de geçerli sayılır (yükseltmeden sonra bir kez silinmesin).
+- **Birleştirme sırasında "Durdur" artık gerçekten durduruyor.** `ts_mp4()` içine iptal denetimi + ilerleme bildirimi eklendi (`%96 → %99,5`). Eskiden birleştirme sırasında Durdur'a basmak işi kesmiyordu; birleştirme bitiyor, sonra uygulama geç gelen duraklatmayı işleyip işi "duraklatıldı" sayıyor, geçici klasör silinmiş olduğu için "Devam" **sıfırdan** indiriyordu. Şimdi: birleştirme iptal edilir, parçalar diskte kalır, "Devam" kaldığı yerden (parçalar hazır) birleştirir.
+- **Dosya hazırsa geç gelen Durdur dosyayı çöpe atmaz** (`hazirDosya` denetimi): birleştirme bittikten sonra gelen duraklat/iptal yok sayılır, iş tamamlanmış sayılır.
+- **Temizlik, duraklatılmış işlerin parça klasörlerine dokunmaz** (`Medya.temizle` → `Bekleyen` içindeki `devam` yolları korunur). Eskiden 6 saatlik `.tmp_` kuralı, ertesi gün "Devam" dendiğinde klasörü silinmiş buluyordu.
+- Doğrulama (sandbox, sahte HLS + gerçek H.264/AAC TS): token'lı yollarla 20 parçalı akışta duraklat → devam: **20 değil 8 istek** (12 parça korundu); eski md5 imza dosyası olan klasör de 8 istek; parça sayısı değişince 20 istek (doğru silme). Birleştirme sırasında `iptal`: `IPTAL:duraklat` + `devam` klasörü (`v.ts`, `a.ts`), devam edince `Film.mp4` (60 sn, h264+aac, ffmpeg doğruladı).
+
 **6.16**
 - **İndirme kartında "Durdur" düğmesi.** İndirmeler listesindeki her kartta artık **Durdur** var (yanında Sil). Durdurulan işin yarım parçaları diskte kalır; kart "Duraklatıldı" olur ve düğme **Devam**'a döner — devam edince **kaldığı yerden** iner (HLS segment checkpoint'i, düz dosyada HTTP Range). Diğer indirmeler etkilenmez: durdurma **URL bazlı** kapsandı (`iptal(neden, url)`), aynı anda inen diğer videolar çalışmaya devam eder.
 - Uzun bas menüsüne "Durdur (kaldığı yerden devam eder)" ve "Devam ettir" eklendi. "Sil" artık çalışan indirmeyi de iptal eder (eskiden arka planda devam ediyordu). Üst özet satırı "N duraklatıldı" gösterir.

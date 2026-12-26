@@ -213,6 +213,17 @@ object Medya {
             }
         } catch (t: Throwable) { }
 
+        // 6.17: duraklatilmis islerin parça klasörleri KORUNUR. Eskiden
+        // 6 saatten eski .tmp_ klasörü siliniyordu ve "Devam" sifirdan
+        // baslamak zorunda kaliyordu.
+        val korunanKlasor = HashSet<String>()
+        try {
+            Bekleyen.oku(c).forEach { j ->
+                val d = j.optString("devam")
+                if (d.isNotBlank()) korunanKlasor.add(File(d).absolutePath)
+            }
+        } catch (t: Throwable) { }
+
         val simdi = System.currentTimeMillis()
         fun sil(f: File) {
             try {
@@ -233,6 +244,7 @@ object Medya {
         // (Devam eden bir filmin parcalarini silmek dosyayi bozardi.)
         fun geciciSil(f: File) {
             try {
+                if (f.absolutePath in korunanKlasor) return
                 if (simdi - f.lastModified() < 6L * 60 * 60 * 1000) return
                 f.listFiles()?.forEach { it.delete() }
                 f.delete()
