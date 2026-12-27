@@ -199,29 +199,59 @@
         </LinearLayout>
     </HorizontalScrollView>
 
-    <WebView
-        android:id="@+id/web"
+    <!-- 6.23: WebView + uzerinde suruklenebilir akis baloncugu -->
+    <FrameLayout
+        android:id="@+id/webKutu"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@color/arkaplan" />
+        android:clipChildren="false"
+        android:clipToPadding="false">
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/akis"
-        android:layout_width="match_parent"
-        android:layout_height="50dp"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="10dp"
-        android:insetTop="0dp"
-        android:insetBottom="0dp"
-        android:text="Akışlar (0)"
-        android:textColor="@color/vurgu_acik"
-        android:textSize="13sp"
-        android:textStyle="bold"
-        app:backgroundTint="@color/kart"
-        app:cornerRadius="16dp"
-        app:strokeColor="@color/cizgi2"
-        app:strokeWidth="1dp" />
+        <WebView
+            android:id="@+id/web"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/arkaplan" />
+
+        <FrameLayout
+            android:id="@+id/akis"
+            android:layout_width="68dp"
+            android:layout_height="68dp"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="8dp"
+            android:clickable="true"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:contentDescription="Yakalanan akışlar"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/akisBalon"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_gravity="bottom|end"
+                android:background="@drawable/balon_zemin"
+                android:contentDescription="Yakalanan akışlar"
+                android:padding="14dp"
+                android:src="@drawable/ic_akis" />
+
+            <TextView
+                android:id="@+id/akisSayi"
+                android:layout_width="wrap_content"
+                android:layout_height="22dp"
+                android:layout_gravity="top|start"
+                android:background="@drawable/balon_sayi"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:minWidth="22dp"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
+                android:text="0"
+                android:textColor="@color/arkaplan"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </FrameLayout>
+    </FrameLayout>
 </LinearLayout>

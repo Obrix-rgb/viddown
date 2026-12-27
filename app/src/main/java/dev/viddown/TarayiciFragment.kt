@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -17,7 +18,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
-import com.google.android.material.button.MaterialButton
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -28,7 +28,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
     private lateinit var web: WebView
     private lateinit var adres: EditText
-    private lateinit var akis: MaterialButton
+    private lateinit var akis: View
+    private lateinit var akisSayi: TextView
     private var masaustu = false
     @Volatile private var sayfaUrl = ""
     /** 6.19: acik sayfanin basligi (dosya adi onerisi icin). */
@@ -61,13 +62,15 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     override fun onViewCreated(v: View, s: Bundle?) {
         adres = v.findViewById(R.id.adres)
         akis = v.findViewById(R.id.akis)
+        akisSayi = v.findViewById(R.id.akisSayi)
         web = v.findViewById(R.id.web)
 
         v.findViewById<View>(R.id.git).setOnClickListener { yukle(adres.text.toString()) }
         // Adres cubuguna uzun bas: son ziyaret edilen sayfalar
         adres.setOnLongClickListener { gecmisPenceresi(); true }
+        // 6.23: akis dugmesi yerine suruklenebilir baloncuk (tikla: akislar, uzun bas: istekler)
         akis.setOnClickListener { akisPencere() }
-        akis.setOnLongClickListener { hamPencere(); true }
+        balonKur(akis)
 
         v.findViewById<View>(R.id.masaustu).setOnClickListener {
             masaustu = !masaustu
@@ -594,11 +597,117 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             activity?.runOnUiThread { if (isAdded) sayac() }
             return
         }
-        if (this::akis.isInitialized) {
+        if (this::akisSayi.isInitialized) {
             val a = Sniffer.sayi()
             val h = Sniffer.hamSayi()
-            akis.text = if (a > 0) "Akislar ($a)" else "Istekler ($h)"
+            // 6.23: sayi baloncugun sol ustunde; 0 ise gizli
+            akisSayi.visibility = if (a > 0) View.VISIBLE else View.GONE
+            akisSayi.text = if (a > 99) "99+" else a.toString()
+            akisSayi.contentDescription = "$a akis"
+            akis.contentDescription = if (a > 0) "Yakalanan akislar: $a" else "Yakalanan istekler: $h"
         }
+    }
+
+    // ---- 6.23: suruklenebilir akis baloncugu ----
+
+    private fun balonSp(): android.content.SharedPreferences? =
+        context?.getSharedPreferences("balon", android.content.Context.MODE_PRIVATE)
+
+    /** Baloncuğu anne kutusunun sinirlari icinde tutar (sol/ust/sag/alt). */
+    private fun balonSinirla(v: View, tx: Float, ty: Float): FloatArray {
+        val p = v.parent as? View ?: return floatArrayOf(tx, ty)
+        val pw = p.width
+        val ph = p.height
+        if (pw <= 0 || ph <= 0 || v.width <= 0 || v.height <= 0) return floatArrayOf(tx, ty)
+        val gw = (pw - v.width).coerceAtLeast(0).toFloat()
+        val gh = (ph - v.height).coerceAtLeast(0).toFloat()
+        val x = (v.left + tx).coerceIn(0f, gw)
+        val y = (v.top + ty).coerceIn(0f, gh)
+        return floatArrayOf(x - v.left, y - v.top)
+    }
+
+    private fun balonKaydet(v: View) {
+        val p = v.parent as? View ?: return
+        val gw = (p.width - v.width).coerceAtLeast(1)
+        val gh = (p.height - v.height).coerceAtLeast(1)
+        val fx = ((v.left + v.translationX) / gw).coerceIn(0f, 1f)
+        val fy = ((v.top + v.translationY) / gh).coerceIn(0f, 1f)
+        balonSp()?.edit()?.putFloat("x", fx)?.putFloat("y", fy)?.apply()
+    }
+
+    private fun balonYerlestir(v: View) {
+        val p = v.parent as? View ?: return
+        if (p.width <= 0 || v.width <= 0) {
+            p.post { if (isAdded) balonYerlestir(v) }
+            return
+        }
+        val sp = balonSp() ?: return
+        if (!sp.contains("x")) return   // ilk acilis: varsayilan konum (sag alt)
+        val gw = (p.width - v.width).coerceAtLeast(1)
+        val gh = (p.height - v.height).coerceAtLeast(1)
+        val s = balonSinirla(v, sp.getFloat("x", 1f) * gw - v.left, sp.getFloat("y", 1f) * gh - v.top)
+        v.translationX = s[0]
+        v.translationY = s[1]
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun balonKur(v: View) {
+        val esik = 8 * resources.displayMetrics.density
+        var basX = 0f
+        var basY = 0f
+        var tx0 = 0f
+        var ty0 = 0f
+        var tasindi = false
+        val uzunBas = Runnable { if (!tasindi) { try { hamPencere() } catch (t: Throwable) { } } }
+        v.setOnTouchListener { gor, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    basX = e.rawX
+                    basY = e.rawY
+                    tx0 = gor.translationX
+                    ty0 = gor.translationY
+                    tasindi = false
+                    gor.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start()
+                    gor.postDelayed(uzunBas, 550L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - basX
+                    val dy = e.rawY - basY
+                    if (!tasindi && kotlin.math.hypot(dx.toDouble(), dy.toDouble()) > esik.toDouble()) {
+                        tasindi = true
+                        gor.removeCallbacks(uzunBas)
+                        gor.animate().cancel()
+                    }
+                    if (tasindi) {
+                        val s = balonSinirla(gor, tx0 + dx, ty0 + dy)
+                        gor.translationX = s[0]
+                        gor.translationY = s[1]
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    gor.removeCallbacks(uzunBas)
+                    gor.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                    if (!tasindi) gor.performClick() else balonKaydet(gor)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    gor.removeCallbacks(uzunBas)
+                    gor.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                    true
+                }
+                else -> false
+            }
+        }
+        // anne kutusu yeniden olculunce (klavye, yon degisimi) baloncuk disari tasmasin
+        (v.parent as? View)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (!isAdded) return@addOnLayoutChangeListener
+            val s = balonSinirla(v, v.translationX, v.translationY)
+            v.translationX = s[0]
+            v.translationY = s[1]
+        }
+        v.post { if (isAdded) balonYerlestir(v) }
     }
 
     private inner class Kopru {

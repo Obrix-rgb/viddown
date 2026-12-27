@@ -11,7 +11,7 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 
 - **Bağlantıdan indirme** — YouTube, TikTok, Instagram, X ve yt-dlp'nin tanıdığı ~1800 site
 - **Yerleşik tarayıcı** — videoyu oynatırken HLS/DASH akışını yakalar; tanınmayan siteler için tek yol
-- **Akış yakalama** — `shouldInterceptRequest` ile ağ trafiği izlenir; JSON içine gizlenmiş manifestler de bulunur
+- **Akış yakalama** — `shouldInterceptRequest` ile ağ trafiği izlenir; JSON içine gizlenmiş manifestler de bulunur. Yakalanan akışlar **sürüklenebilir yuvarlak baloncuktan** açılır (dokun: akışlar, uzun bas: tüm istekler); baloncuğun sol üstündeki sayı kaç akış yakalandığını gösterir
 - **Yakalama anında manifest önbelleği** — kısa ömürlü token'lar süresi dolmadan çözülür
 - **İndirmeden önce bilgi** — akış listesinde süre, kaliteler (Mbps) ve tahmini MB; kaliteyi oradan seçip doğrudan indir
 - **Bağlantı kopyalama** — akış listesinde satıra uzun bas (ya da "Tümü kopyala")
