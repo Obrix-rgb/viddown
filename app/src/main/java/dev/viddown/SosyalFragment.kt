@@ -78,6 +78,8 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
     @Volatile private var sayfaBaslik = ""
     private var servis: Servis? = null
     @Volatile private var duruk = false
+    /** 6.26: servise giris yapildi; ilk sayfa bitince gecmis temizlenir. */
+    @Volatile private var ilkSayfa = false
     private val isler = Executors.newSingleThreadExecutor()
 
     /** Sayfa DOM'undan toplanan video/fotograf adaylari. */
@@ -186,6 +188,18 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
         balonGuncelle()
         listeKok.visibility = View.GONE
         webKok.visibility = View.VISIBLE
+
+        // 6.26: ONEMLI — listeye donerken medyaDurdur(true) cagriliyor; WebView
+        // duraklatilmis (onPause + pauseTimers) kaliyor. Yeni servis acilirken
+        // tekrar acilmazsa sayfa hic yuklenmiyor ve ESKI servisin sayfasi
+        // ekranda kaliyordu ("Instagram'a girdim, YouTube'a basinca yine
+        // Instagram geliyor"). Once WebView'i uyandir.
+        medyaDurdur(false)
+        try { web.stopLoading() } catch (t: Throwable) { }
+        // Onceki servisin SAYFA GECMISI kalmasin: Geri'ye basinca baska bir
+        // servisin sayfasina donmesin.
+        try { web.clearHistory() } catch (t: Throwable) { }
+        ilkSayfa = true
         try { web.loadUrl(s.url) } catch (t: Throwable) { }
         Kayit.ekle(requireContext(), "sosyal", s.ad + " acildi" +
             (if (girisVarMi(s.cerezHost)) " (hesap bagli)" else " (giris yok)"))
@@ -213,7 +227,15 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
 
     private fun geri() {
         if (!this::web.isInitialized) return
-        if (web.canGoBack()) { web.goBack(); return }
+        // 6.26: ilk sayfa hala yukleniyorsa web.canGoBack() onceki servise
+        // dondurmesin; dogrudan listeye don.
+        if (ilkSayfa) {
+            ilkSayfa = false
+            try { web.stopLoading() } catch (t: Throwable) { }
+        } else if (web.canGoBack()) {
+            web.goBack()
+            return
+        }
         // servis listesine don
         cerezleritazele()
         medyaDurdur(true)
@@ -318,6 +340,12 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (!isAdded) return
+                // 6.26: servisin ILK sayfasi (yonlendirmeler dahil) bitti:
+                // gecmisi temizle -> Geri dogrudan servis listesine doner.
+                if (ilkSayfa) {
+                    ilkSayfa = false
+                    try { view.clearHistory() } catch (t: Throwable) { }
+                }
                 sayfaUrl = url
                 sayfaBaslik = view.title ?: ""
                 balonGuncelle()

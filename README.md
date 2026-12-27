@@ -157,6 +157,9 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.26**
+- **“Sosyal bölümünde ilk girdiğim serviste takılı kalıyor” düzeltildi.** Sebep: servis listesine dönerken (`‹ Geri`) WebView duraklatılıyor (`onPause` + `pauseTimers`); başka bir karta dokununca WebView hiç uyandırılmadığı için yeni sayfa yüklenmiyor, ekranda **önceki servisin sayfası** kalıyordu (Instagram'a gir → çık → YouTube'a bas → yine Instagram). Artık `ac()` başında WebView uyandırılıyor (`onResume` + `resumeTimers`), süren yükleme durduruluyor (`stopLoading`), önceki servisin sayfa geçmişi temizleniyor (`clearHistory`) ve servisin ilk sayfası bitince geçmiş yeniden temizleniyor — böylece `‹ Geri` başka bir servisin sayfasına değil doğrudan servis listesine döner. İlk sayfa hâlâ yükleniyorken Geri'ye basılırsa yükleme iptal edilip listeye dönülür.
+
 **6.25**
 - **Yeni “Sosyal” sekmesi** (alt menüde, Tarayıcı'nın yanında): Instagram, TikTok, Facebook ve **YouTube** için uygulama içinden **hesaba giriş** yapılan gömülü tarayıcı. Kart üzerinde hesabın bağlı olup olmadığı görünür (çerezden okunur: Instagram `sessionid`, TikTok `sessionid/sid_tt`, Facebook `c_user`, YouTube `SAPISID/__Secure-3PSID`).
 - **Neden gerekli:** bazı videolar dışarıdan (hesap olmadan) görünmez — gizli profiller, üyelere özel YouTube videoları, yaş sınırlı içerik, arkadaşlara açık Facebook gönderileri. Giriş aynı WebView'de yapıldığı için siteye normal tarayıcıdan girer gibi gezilir.
