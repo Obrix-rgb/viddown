@@ -10,7 +10,7 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 ## Özellikler
 
 - **Bağlantıdan indirme** — YouTube, TikTok, Instagram, X ve yt-dlp'nin tanıdığı ~1800 site
-- **Sosyal bölümü (hesapla giriş)** — Instagram, TikTok, Facebook ve YouTube'a uygulama içinden giriş yap; dışarıdan görünmeyen (hesap/üyelik isteyen, gizli, yaş sınırlı) videolar açılır ve indirilir. Giriş bilgileri yalnızca telefondaki çerez deposunda kalır
+- **Sosyal bölümü (hesapla giriş)** — Instagram, TikTok ve Facebook'a uygulama içinden giriş yap; dışarıdan görünmeyen (hesap isteyen, gizli, kişiye özel) videolar açılır ve indirilir. Giriş bilgileri yalnızca telefondaki çerez deposunda kalır
 - **Fotoğraf indirme** — Instagram/TikTok/Facebook gönderilerindeki fotoğraflar (`.jpg/.png/.webp/.gif`) ve sayfadaki doğrudan video adresleri
 - **Yerleşik tarayıcı** — videoyu oynatırken HLS/DASH akışını yakalar. **Site desteği sınırlı değil:** kendi akışını sunan film/dizi siteleri dâhil, yt-dlp'nin tanımadığı her siteden indirebilir
 - **Akış yakalama** — `shouldInterceptRequest` ile ağ trafiği izlenir; JSON içine gizlenmiş manifestler de bulunur. Yakalanan akışlar **sürüklenebilir yuvarlak baloncuktan** açılır (dokun: akışlar, uzun bas: tüm istekler); baloncuğun sol üstündeki sayı kaç akış yakalandığını gösterir
@@ -111,7 +111,7 @@ app/src/main/java/dev/viddown/
   IndirmelerFragment.kt  kuyruk listesi + bağlantı ekleme
   GecmisFragment.kt      tamamlananlar
   TarayiciFragment.kt    WebView + ağ yakalama + içerik denetimi
-  SosyalFragment.kt      sosyal bölüm: Instagram/TikTok/Facebook/YouTube'a giriş, medya yakalama
+  SosyalFragment.kt      sosyal bölüm: Instagram/TikTok/Facebook'a giriş, medya yakalama
   AyarlarFragment.kt     çerez, klasör, tanı
   DownloadService.kt     foreground servis, paralel kuyruk, bildirim
   Takip.kt               dizi takibi (yeni bölüm -> kuyruk)
@@ -157,8 +157,12 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.28**
+- **Sosyal bölümünden YouTube girdisi kaldırıldı.** YouTube zaten “Bağlantıdan indir” ile çalışıyor ve girişli videolar için Tarayıcı sekmesi + çerez (`cookies.txt`) yolu var; sosyal ekranda ayrı bir YouTube giriş kartı gereksizdi. Kalan kartlar: **Instagram, TikTok, Facebook**.
+- Başlık açıklaması, bağlantı kutusu ipucu ve README bu listeye göre güncellendi. `Cerez.kt`'nin YouTube çerezlerini `cookies.txt`'e yazması **duruyor** (Tarayıcı'da YouTube'a giriş yapılırsa yt-dlp yine kullanır).
+
 **6.27**
-- **Servis listesine dönmenin görünür yolu eklendi.** Sosyal bölümünde üst çubuğa **`☰` (Servisler)** düğmesi geldi: sayfa geçmişi ne olursa olsun tek dokunuşla Instagram/TikTok/Facebook/YouTube kartlarına döner. **Servis adına** (üst çubuktaki yazı) dokunmak da listeye döndürür.
+- **Servis listesine dönmenin görünür yolu eklendi.** Sosyal bölümünde üst çubuğa **`☰` (Servisler)** düğmesi geldi: sayfa geçmişi ne olursa olsun tek dokunuşla servis kartlarına döner. **Servis adına** (üst çubuktaki yazı) dokunmak da listeye döndürür.
 - **Android geri tuşu artık Sosyal bölümünde çalışıyor:** önce sayfa geçmişinde geri gider, geçmiş bitince servis listesine döner, listede de değilse eskisi gibi İndirmeler sekmesine geçer. (Önceden geri tuşu doğrudan İndirmeler'e atlıyordu.)
 - Liste ekranındayken geri tuşu servis listesine "takılıp kalmıyor" (normal sekme davranışına düşüyor).
 - Not: **"ilk serviste takılı kalma" hatası 6.26'da düzeltildi** (servis açılırken WebView uyandırılıyor: `onResume` + `resumeTimers`, `stopLoading`, `clearHistory`). 6.26 kurulu değilse önce onu kurmak gerekir.
@@ -167,7 +171,7 @@ app/src/main/python/viddown_core.py
 - **“Sosyal bölümünde ilk girdiğim serviste takılı kalıyor” düzeltildi.** Sebep: servis listesine dönerken (`‹ Geri`) WebView duraklatılıyor (`onPause` + `pauseTimers`); başka bir karta dokununca WebView hiç uyandırılmadığı için yeni sayfa yüklenmiyor, ekranda **önceki servisin sayfası** kalıyordu (Instagram'a gir → çık → YouTube'a bas → yine Instagram). Artık `ac()` başında WebView uyandırılıyor (`onResume` + `resumeTimers`), süren yükleme durduruluyor (`stopLoading`), önceki servisin sayfa geçmişi temizleniyor (`clearHistory`) ve servisin ilk sayfası bitince geçmiş yeniden temizleniyor — böylece `‹ Geri` başka bir servisin sayfasına değil doğrudan servis listesine döner. İlk sayfa hâlâ yükleniyorken Geri'ye basılırsa yükleme iptal edilip listeye dönülür.
 
 **6.25**
-- **Yeni “Sosyal” sekmesi** (alt menüde, Tarayıcı'nın yanında): Instagram, TikTok, Facebook ve **YouTube** için uygulama içinden **hesaba giriş** yapılan gömülü tarayıcı. Kart üzerinde hesabın bağlı olup olmadığı görünür (çerezden okunur: Instagram `sessionid`, TikTok `sessionid/sid_tt`, Facebook `c_user`, YouTube `SAPISID/__Secure-3PSID`).
+- **Yeni “Sosyal” sekmesi** (alt menüde, Tarayıcı'nın yanında): Instagram, TikTok ve Facebook için uygulama içinden **hesaba giriş** yapılan gömülü tarayıcı. Kart üzerinde hesabın bağlı olup olmadığı görünür (çerezden okunur: Instagram `sessionid`, TikTok `sessionid/sid_tt`, Facebook `c_user`).
 - **Neden gerekli:** bazı videolar dışarıdan (hesap olmadan) görünmez — gizli profiller, üyelere özel YouTube videoları, yaş sınırlı içerik, arkadaşlara açık Facebook gönderileri. Giriş aynı WebView'de yapıldığı için siteye normal tarayıcıdan girer gibi gezilir.
 - **Giriş bilgisi yt-dlp'ye geçer:** `Cerez.kt` artık her zaman sosyal alan adlarını (`instagram.com`, `tiktok.com`, `facebook.com`, `youtube.com`, `x.com` …) `cookies.txt`'e yazar; böylece “Bu sayfayı indir” dediğinde yt-dlp **hesap oturumuyla** çalışır. Çerezler yalnız cihazda kalır, hiçbir sunucuya gönderilmez.
 - **Fotoğraf indirme** (`kind=resim`): Instagram/TikTok/Facebook gönderilerindeki fotoğraflar. Python'da yeni `gorsel_indir()` — içerik-tipinden uzantı seçer (`.jpg/.png/.webp/.gif/.avif`), gerekli `Referer`/`Origin` başlıklarını ekler. `Medya.mime()` ve temizlik listesi fotoğraf uzantılarıyla genişletildi.

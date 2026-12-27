@@ -32,7 +32,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Hesabınla giriş yap; yalnızca üyelerin gördüğü videoları ve fotoğrafları indir."
+                android:text="Instagram, TikTok ve Facebook hesabınla giriş yap; dışarıdan görünmeyen video ve fotoğrafları indir."
                 android:textColor="@color/soluk"
                 android:textSize="11.5sp" />
         </LinearLayout>
@@ -92,7 +92,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
                             android:background="@null"
-                            android:hint="Instagram / TikTok / Facebook / YouTube bağlantısı"
+                            android:hint="Instagram / TikTok / Facebook bağlantısı"
                             android:imeOptions="actionGo"
                             android:importantForAutofill="no"
                             android:inputType="textUri"

@@ -28,7 +28,9 @@ import java.util.concurrent.Executors
 /**
  * 6.25: "Sosyal" bolumu.
  *
- * Instagram / TikTok / Facebook / YouTube icin uygulama ici giris + gezinme.
+ * Instagram / TikTok / Facebook icin uygulama ici giris + gezinme.
+ * (6.28: YouTube girdisi kaldirildi — YouTube zaten baglanti ile iniyor;
+ *  giris gerektiren videolar icin Tarayici sekmesi + cerez yolu var.)
  * Giris WebView'de yapilir; cerezler uygulamanin cerez deposunda kalir ve
  * `Cerez.kaydet()` ile yt-dlp'ye de verilir (gizli/uyelere ozel videolar).
  *
@@ -49,10 +51,6 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
     private data class Oge(val url: String, val tip: String, val w: Int, val h: Int)
 
     private val servisler = listOf(
-        Servis(
-            "YouTube", "https://m.youtube.com/", "youtube.com",
-            "Abonelikler, \"üyelere özel\" videolar, yaş sınırlı içerik"
-        ),
         Servis(
             "Instagram", "https://www.instagram.com/", "instagram.com",
             "Reels, gönderi, fotoğraf ve hikâye"
