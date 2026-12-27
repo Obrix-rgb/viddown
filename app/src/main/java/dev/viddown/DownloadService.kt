@@ -48,14 +48,35 @@ class DownloadService : Service() {
 
         @Volatile private var duraklat = false
 
-        /** Kuyruga is ekle. Ayni adres zaten sirada/calisiyorsa eklenmez. */
+        /**
+         * Ayni adres zaten sirada/calisiyorken eklenir mi?
+         *
+         * 6.21: Eskiden YALNIZ adrese bakiliyordu; ayni filmi iki parca
+         * halinde (farkli baslangic/bitis) indirmek imkansizdi ("Bu adres
+         * zaten kuyrukta"). Artik anahtar adres + baslangic + bitis +
+         * bicimdir: ayni video farkli aralikla tekrar eklenebilir.
+         */
+        fun anahtar(j: JSONObject): String = try {
+            val b = j.optDouble("bas", 0.0).let { if (it > 0) it else 0.0 }
+            val s = j.optDouble("son", 0.0).let { if (it > 0) it else 0.0 }
+            j.optString("url") + "|" + "%.0f".format(b) + "|" +
+                "%.0f".format(s) + "|" + j.optString("mod")
+        } catch (t: Throwable) { "" }
+
+        /** Calisan isin kayitli is JSON'u bu anahtarla ayni mi? */
+        private fun calisanAyni(it: Is, a: String): Boolean = try {
+            it.isJson.isNotBlank() && anahtar(JSONObject(it.isJson)) == a
+        } catch (t: Throwable) { false }
+
+        /** Kuyruga is ekle. Ayni adres+aralik zaten sirada/calisiyorsa eklenmez. */
         fun ekle(c: Context, job: JSONObject): Boolean {
             val url = try { job.optString("url") } catch (t: Throwable) { "" }
             if (url.isNotBlank()) {
-                val ayni = kuyruk.any { it.optString("url") == url } ||
-                    acil.any { it.optString("url") == url } ||
-                    duran.any { it.optString("url") == url } ||
-                    calisanIdler.values.any { it.url == url }
+                val a = anahtar(job)
+                val ayni = kuyruk.any { anahtar(it) == a } ||
+                    acil.any { anahtar(it) == a } ||
+                    duran.any { anahtar(it) == a } ||
+                    calisanIdler.values.any { calisanAyni(it, a) }
                 if (ayni) {
                     Kayit.ekle(c, "kuyruk", "yinelenen is atlandi: " + url.take(80))
                     return false
@@ -609,7 +630,11 @@ class DownloadService : Service() {
                     // inmez. (Eskiden kayit yoktu -> sifirdan iniyordu.)
                     if (job.optString("devam").isBlank()) {
                         try {
-                            val k = mod2.callAttr("son_klasor", islem.url)
+                            val k = mod2.callAttr(
+                                "son_klasor", islem.url,
+                                job.optDouble("bas", 0.0),
+                                job.optDouble("son", 0.0)
+                            )
                                 .toString()
                             if (k.isNotBlank() && k != "None") {
                                 job.put("devam", k)

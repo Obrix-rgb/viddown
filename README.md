@@ -141,6 +141,7 @@ app/src/main/python/viddown_core.py
 | Bazı sitelerin MSE + WASM oynatıcıları | Yakalanamaz; manifest JSON içinde saklanıyorsa kısmen çalışır |
 | Canlı yayınlar | Deneysel |
 | Duraklat / devam | HLS segment yolu ve düz dosyalarda çalışır; AES-128 şifreli akışta ffmpeg başa döner |
+| Başlangıç / bitiş (kesit) | HLS parça yolunda **yalnız istenen aralığın parçaları** iner, MP4 edit list ile kare-hassas kırpılır. YouTube'da dosya tamamen iner, sonra kırpılır (ffmpeg'siz kırpma). Kod çözme/`-reencode` yapılmaz |
 | Uygulama kapanınca bekleyen kuyruk | Diskten geri yüklenir (duraklatılmış işler dahil) |
 | Arka plan takibi | 6 saatte bir; Android pil kısıtlaması olan cihazlarda gecikebilir |
 | Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez |
@@ -151,6 +152,16 @@ app/src/main/python/viddown_core.py
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
 
 ## Sürüm notları
+
+**6.21**
+- **"Başlangıç / bitiş süresi belirleme çalışmıyor" düzeltildi.** Kök neden: `bas`/`son` değerleri yalnızca **ffmpeg** yolunda (`_ffmpeg_hls`) ve yt-dlp'nin `download_ranges` seçeneğinde kullanılıyordu. Cihazda ffmpeg çalışmadığı ve film siteleri **parça (segment) yolundan** indiği için kesit hiçbir şey yapmıyordu. Artık:
+  - `parse_m3u8` her parçanın süresini (`EXTINF`) saklar; `_indir_pl` yalnız **istenen aralığı kapsayan parçaları** indirir (2 saatlik filmde 30 dk'lık bölüm için tamamı inmez).
+  - `_mp4_yaz`/`ts_mp4`/`mp4_birlestir` **kesit kırpma** destekler: başlangıç için kareler silinmez (B-kareli akışta çözme bozulur), MP4 **edit list** (`elst media_time`) ile ilk `bas` saniye atlanır; bitişten sonraki örnekler hiç yazılmaz. Yani yeniden kodlama olmadan kare-hassas kesim.
+  - YouTube'da yt-dlp'nin `download_ranges` seçeneği ffmpeg istediği için artık oraya kırpma VERİLMEZ; dosya indirilir, kesit kendi muxer'ımızda uygulanır.
+  - Tek dosya (`kind=dosya`) ve fMP4 (`.m4s`) akışlarda da kesit kırpılır.
+  - Kesit varsa dosya adına aralık eklenir (`Oluduren Sis 1080p [0:30-1:30]`) — aynı filmin iki parçası birbirinin üzerine yazılmaz.
+- **Aynı video indirilirken tekrar eklenebilir.** `DownloadService.ekle` yinelenen kontrolü artık `adres + baslangic + bitis + bicim` anahtarına bakıyor; aynı filmi **iki parca** halinde (ör. 0–1:00 ve 1:00–2:00) arka arkaya kuyruğa ekleyebilirsin. Tamamen aynı aralık ikinci kez eklenirse yine "Bu adres zaten kuyrukta" der.
+- Doğrulama (sandbox, 60 sn'lik HLS test akışı, 15+16 parça): kesit `10-30 sn` → yalnız **12 parça** indirildi (tamamı 31'di), çıktı **20,0 sn**; kareler tam videonun 10–30 sn dilimiyle **500/500 aynı**; ses hizası 0,0 sn (örnek bazlı doğrulama). Uç durumlar: `bas=48` → 12 sn, `son=12` → 12 sn, `bas>son` → "Bitis zamani baslangictan kucuk", `bas=200` → "Aralikta parca yok (video 60 sn)". YouTube (ffmpeg'siz): `10-25 sn` → **15,007 sn**, 450 karenin **450'si referansla birebir aynı**.
 
 **6.20**
 - **YouTube videoları eski uydu alıcılarında (Botech BS 5000HD vb.) açılmıyordu — kök neden bulundu.** YouTube'un DASH dosyaları **parçalı (fragmented) MP4**'dir ve H.264 **B-kare** içerir. 6.7'den 6.19'a kadar ses+video Android'in `MediaMuxer`'ı ile birleştiriliyordu; MediaMuxer örnek zamanlarının **artan** olmasını zorunlu tuttuğu için `kopyala()` fonksiyonu "geri giden" damgalı kareleri **atıyordu**. Ölçüm: indirilen videoda 22450 karenin **10057'si (%44,8)** (720p60'da 44900 karenin **22193'ü, %49,3**) eleniyordu → dosya bozuk/oynatılamaz. hdfilmcehennemi akışları ise `TS → ts_mp4` yolundan geçtiği için doğru üretiliyordu ve cihazda açılıyordu. **Çözüm:** yeni saf-Python MP4→MP4 birleştirici (`_M4Oku` / `_M4VK` / `_M4AK` / `mp4_birlestir`): fMP4 (`moof`/`trun`/`tfdt`) **ve** düz MP4 (`stbl`) okuyucu; `avcC`/`hvcC`/`esds` girdiden birebir korunur, **DTS/PTS (ctts) doğru** yazılır (`_mp4_yaz`). Doğrulama: 144p ve 720p60 YouTube videoları için çıktı **ffmpeg'in kendi remux'u ile framemd5'te birebir aynı** (22450/22450 ve 44900/44900 kare), ses md5 aynı, decode hatasız. Yedek yol (MediaMuxer) için de `kopyala()` artık kare **atmıyor**, damgayı ileri zorluyor.

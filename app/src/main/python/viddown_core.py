@@ -164,7 +164,8 @@ def _attr(s):
 
 def parse_m3u8(text, base):
     d = {"master": False, "variants": [], "audio": [], "duration": 0.0,
-         "segments": [], "drm": False, "live": False, "type": None,
+         "segments": [], "sureler": [], "drm": False, "live": False,
+         "type": None,
          "aes": False, "init": "", "altyazilar": [], "uzanti": ""}
     a = text.lower()
     if "widevine" in a or "playready" in a or "sample-aes" in a:
@@ -172,6 +173,8 @@ def parse_m3u8(text, base):
     if "method=aes-128" in a.replace(" ", ""):
         d["aes"] = True
     lines = [x.strip() for x in text.splitlines() if x.strip()]
+    # 6.21: her parcanin kendi suresi (kesit/baslangic-bitis icin)
+    bekleyen_sure = 0.0
     i = 0
     while i < len(lines):
         s = lines[i]
@@ -226,13 +229,16 @@ def parse_m3u8(text, base):
                     base, at["URI"].strip('"'))
         elif s.startswith("#EXTINF:"):
             try:
-                d["duration"] += float(s.split(":", 1)[1].split(",")[0])
+                bekleyen_sure = float(s.split(":", 1)[1].split(",")[0])
+                d["duration"] += bekleyen_sure
             except Exception:
-                pass
+                bekleyen_sure = 0.0
         elif s.startswith("#EXT-X-PLAYLIST-TYPE:"):
             d["type"] = s.split(":", 1)[1].strip().upper()
         elif not s.startswith("#"):
             d["segments"].append(urllib.parse.urljoin(base, s))
+            d["sureler"].append(bekleyen_sure)
+            bekleyen_sure = 0.0
             if not d["uzanti"]:
                 yol = urllib.parse.urlsplit(d["segments"][-1]).path
                 e = os.path.splitext(yol)[1].lower()
@@ -680,21 +686,31 @@ _CALISAN_KLASOR = {}
 _CALISAN_K = threading.Lock()
 
 
-def son_klasor(url=""):
+def _klasor_anahtar(url="", bas=0, son=0):
+    try:
+        b = float(bas or 0)
+        s2 = float(son or 0)
+    except Exception:
+        b = s2 = 0.0
+    return "%s|%d|%d" % (url or "", int(round(b)), int(round(s2)))
+
+
+def son_klasor(url="", bas=0, son=0):
     try:
         with _CALISAN_K:
-            return _CALISAN_KLASOR.get(url or "", "")
+            return _CALISAN_KLASOR.get(_klasor_anahtar(url, bas, son), "")
     except Exception:
         return ""
 
 
-def _klasor_hatirla(url, klasor):
+def _klasor_hatirla(url, klasor, bas=0, son=0):
     try:
         with _CALISAN_K:
+            k = _klasor_anahtar(url, bas, son)
             if klasor:
-                _CALISAN_KLASOR[url or ""] = klasor
+                _CALISAN_KLASOR[k] = klasor
             else:
-                _CALISAN_KLASOR.pop(url or "", None)
+                _CALISAN_KLASOR.pop(k, None)
     except Exception:
         pass
 
@@ -721,7 +737,18 @@ def _devam_var_mi(klasor):
     return False
 
 
-def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
+def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0,
+              kesit=None, bilgi=None):
+    """Tek bir HLS listesini indirir; parcalari birlestirip .ts/.m4s dondurur.
+
+    6.21: `kesit` = {"bas": sn, "son": sn} verilirse YALNIZ o araligi kapsayan
+    parcalar indirilir (film ortasini indirmek / iki parca halinde indirmek
+    icin). `bilgi` sozlugune "kayma" (ilk indirilen parcanin film basindan
+    uzakligi, saniye) yazilir; boylece kesim noktasi tam olarak kirpilabilir.
+    """
+    if bilgi is None:
+        bilgi = {}
+    bilgi["kayma"] = 0.0
     kapsam = getattr(cb, "kapsam", "") or ""
     raw, final = _get(pl, h)
     d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
@@ -733,18 +760,58 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
         raise RuntimeError("DRM korumali")
     if d.get("aes"):
         raise RuntimeError("AES-128 sifreli akis: segment yolu desteklemiyor")
-    segs = d["segments"]
+    segs = list(d["segments"])
+    sureler = list(d.get("sureler") or [])
     if not segs:
         raise RuntimeError("parca bulunamadi")
+
+    # ---- 6.21: baslangic / bitis (kesit) --------------------------------
+    kb = float(kesit.get("bas") or 0) if kesit else 0.0
+    ks = float(kesit.get("son") or 0) if kesit else 0.0
+    kbl = max(0.0, kb)
+    aralik = ""
+    if kbl > 0 or ks > 0:
+        if len(sureler) != len(segs) or not sureler or d.get("live"):
+            bilgi["kesit_hata"] = "parca sureleri bilinmiyor"
+        else:
+            if ks > 0 and ks <= kbl:
+                raise RuntimeError("Bitis zamani baslangictan kucuk")
+            baslar = []
+            t = 0.0
+            for sd in sureler:
+                baslar.append(t)
+                t += sd
+            i0 = i1 = None
+            for i, sd in enumerate(sureler):
+                s0, s1 = baslar[i], baslar[i] + sd
+                if s1 <= kbl:
+                    continue
+                if ks > 0 and s0 >= ks:
+                    break
+                if i0 is None:
+                    i0 = i
+                i1 = i
+            if i0 is None:
+                raise RuntimeError("Aralikta parca yok "
+                                   "(video %.0f sn)" % t)
+            bilgi["kayma"] = baslar[i0]
+            bilgi["kesit"] = True
+            bilgi["parca"] = [i0 + 1, i1 + 1, len(segs)]
+            segs = segs[i0:i1 + 1]
+            sureler = sureler[i0:i1 + 1]
+            aralik = "|k%d-%d" % (int(round(kbl)), int(round(ks)))
     os.makedirs(klasor, exist_ok=True)
 
     # 6.17: imza artik YALNIZ parca sayisi + uzanti. Onceden parca
     # YOLLARI da imzaya giriyordu; CDN imzali (token'li) yollari her
     # istekte degistirince "playlist degisti" sanilip TUM parcalar
     # siliniyor ve "Devam" sifirdan indiriyordu.
+    # 6.21: kesit varsa imzaya aralik da girer (baska araligin parcalari
+    # karismasin); kesit yoksa eski bicim aynen korunur (devam eden
+    # indirmeler bozulmasin).
     def _ek(u):
         return os.path.splitext(urllib.parse.urlsplit(u).path)[1].lower()
-    imza = "%d|%s" % (len(segs), _ek(segs[0]))
+    imza = "%d|%s%s" % (len(segs), _ek(segs[0]), aralik)
 
     # 6.18: parcalar ZATEN tek dosyaya birlestirilmis olabilir (v.ts / a.ts).
     # Birlestirme/MP4 adimi basarisiz olduysa tekrar denemede segmentleri
@@ -2126,7 +2193,7 @@ def _mp4_mp4a(sr, kanal, asc, kanal_sayisi=2):
     return _mp4_box(b"mp4a", d)
 
 
-def ts_mp4(video, ses, cikti, ilerleme=None, kapsam=""):
+def ts_mp4(video, ses, cikti, ilerleme=None, kapsam="", kirp=None):
     """video.ts (+ses.ts) -> tek mp4. Basarili ise cikti yolu.
 
     6.17: `ilerleme(okunan_bayt, toplam_bayt)` ile yuzde bildirilir ve
@@ -2177,7 +2244,8 @@ def ts_mp4(video, ses, cikti, ilerleme=None, kapsam=""):
             toplam += os.path.getsize(ses)
     except Exception:
         toplam = 0
-    return _mp4_yaz(vk, ak, cikti, ilerleme=ilerleme, kapsam=kapsam, toplam=toplam)
+    return _mp4_yaz(vk, ak, cikti, ilerleme=ilerleme, kapsam=kapsam,
+                    toplam=toplam, kirp=kirp)
 
 
 
@@ -2217,7 +2285,20 @@ def _zaman_duzelt(tr):
             p[i] = d[i]
 
 
-def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
+def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0, kirp=None):
+    """`kirp` = {"bas": sn, "son": sn} (film basindan, saniye).
+
+    Baslangic: kareler SILINMEZ (B-kareli akista kod cozme bozulur); edit
+    list (elst media_time) ile ilk `bas` saniye ATLANIR. Bitis: `son`dan
+    sonraki ornekler hic yazilmaz. Boylece yeniden kodlama olmadan tam
+    sayilabilecek bir kesim olusur.
+    """
+    kb90 = int(round(float((kirp or {}).get("bas") or 0) * 90000))
+    ks90 = int(round(float((kirp or {}).get("son") or 0) * 90000))
+    if kb90 < 0:
+        kb90 = 0
+    if ks90 < 0:
+        ks90 = 0
     gecici = cikti + ".ind"
     f = open(gecici, "wb")
     try:
@@ -2274,6 +2355,17 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
                         ilerleme(yazilan, toplam)
                     except Exception:
                         pass
+            # 6.21: bitis zamani gectiyse ornekleri yazma (kesit sonu)
+            if ks90 > 0:
+                if cur_v is not None:
+                    dv = cur_v["dts"] if cur_v["dts"] is not None else cur_v["pts"]
+                    if dv - vbas >= ks90:
+                        cur_v = None
+                if cur_a is not None:
+                    if aoff90 + (ai * 1024 * 90000) // max(1, sr) >= ks90:
+                        cur_a = None
+                if cur_v is None and cur_a is None:
+                    break
             v_t = None
             if cur_v is not None:
                 d = cur_v["dts"] if cur_v["dts"] is not None else cur_v["pts"]
@@ -2322,6 +2414,10 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
         v_ms = vt["sure"] * 1000 // 90000
         a_ms = (at["sure"] * 1000 // sr) if at is not None else 0
         film_ms = max(v_off + v_ms, (a_off + a_ms) if at else 0)
+        # 6.21: kesit basi -> film suresinden dus, elst ile atla
+        kb_ms = kb90 * 1000 // 90000
+        if kb90 > 0:
+            film_ms = max(0, film_ms - kb_ms)
         # B-kareli akislarda ilk sunum ani kodlama anindan ileride olabilir.
         # ffmpeg'in yaptigi gibi edit list ile bu gecikme kirpilir; yoksa
         # track sure ile sunum zamani uyusmaz, bazi oynaticilar son kareyi
@@ -2330,6 +2426,9 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
         if v_delay < 0:
             v_delay = 0
         v_trim_ms = (vt["sure"] - v_delay) * 1000 // 90000
+        if kb90 > 0:
+            v_delay += kb90
+            v_trim_ms = max(0, v_trim_ms - kb_ms)
 
         moov = bytearray()
         mv = bytearray()
@@ -2355,8 +2454,8 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
                       + _mp4_dinf() + v_stbl)
         v_mdia = _mp4_box(b"mdia", _mp4_mdhd(90000, vt["sure"])
                       + _mp4_hdlr(b"vide", b"VideoHandler") + v_minf)
-        v_ed = _mp4_elst(v_delay, v_trim_ms) if v_delay > 0 and v_off == 0 \
-            else _mp4_edts(v_off, v_ms)
+        v_ed = _mp4_elst(v_delay, v_trim_ms) if (v_delay > 0 or kb90 > 0) \
+            and v_off == 0 else _mp4_edts(v_off, v_ms)
         moov += _mp4_box(b"trak", _mp4_tkhd(1, film_ms, w, h, False, v_off)
                      + v_ed + v_mdia)
 
@@ -2367,8 +2466,15 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
                           + _mp4_dinf() + a_stbl)
             a_mdia = _mp4_box(b"mdia", _mp4_mdhd(sr, at["sure"])
                           + _mp4_hdlr(b"soun", b"SoundHandler") + a_minf)
+            if kb90 > 0:
+                # 6.21: ses de ayni noktadan baslasin (örnek bazli atlama)
+                a_kip = int(round(kb90 * sr / 90000.0))
+                a_ms2 = max(0, a_ms - (a_kip * 1000 // sr))
+                a_ed = _mp4_elst(a_kip, a_ms2)
+            else:
+                a_ed = _mp4_edts(a_off, a_ms)
             moov += _mp4_box(b"trak", _mp4_tkhd(2, film_ms, 0, 0, True, a_off)
-                         + _mp4_edts(a_off, a_ms) + a_mdia)
+                         + a_ed + a_mdia)
 
         mdat_son = f.tell()
         f.write(_mp4_box(b"moov", bytes(moov)))
@@ -2953,7 +3059,7 @@ class _M4AK:
         return self._asc
 
 
-def mp4_birlestir(video, ses, cikti, ilerleme=None, kapsam=""):
+def mp4_birlestir(video, ses, cikti, ilerleme=None, kapsam="", kirp=None):
     """video.mp4 + ses.m4a -> tek mp4 (ffmpeg'siz, MediaMuxer'siz)."""
     vk = _M4VK(video)
     ak = _M4AK(ses) if ses and os.path.isfile(ses) and \
@@ -2964,7 +3070,7 @@ def mp4_birlestir(video, ses, cikti, ilerleme=None, kapsam=""):
     except Exception:
         toplam = 0
     return _mp4_yaz(vk, ak, cikti, ilerleme=ilerleme, kapsam=kapsam,
-                    toplam=toplam)
+                    toplam=toplam, kirp=kirp)
 
 
 def ts_iki(video, ses, cikti):
@@ -3160,7 +3266,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
     cb.kapsam = j.get("url") or ""
     iptal_temizle()
     iptal_url_temizle(cb.kapsam)
-    _klasor_hatirla(cb.kapsam, "")
+    _klasor_hatirla(cb.kapsam, "", j.get("bas") or 0, j.get("son") or 0)
     devam = (j.get("devam") or "").strip()
     devam_var = bool(devam) and os.path.isdir(devam)
     klasor = ""
@@ -3180,6 +3286,28 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             else:
                 # ffmpeg yok: Range ile indir (yarida kalirsa devam eder)
                 _indir_dosya(j["url"], h, cikti, cb, int(j.get("hiz") or 0))
+                # 6.21: baslangic/bitis verildiyse kendi muxer'imizle kirp
+                if (kesit["bas"] > 0 or kesit["son"] > 0) and _m4_dosya_mi(cikti):
+                    try:
+                        cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "Kesit kirpiliyor")
+                        gec = cikti + ".kirp.mp4"
+                        mp4_birlestir(cikti, "", gec, kapsam=cb.kapsam,
+                                      kirp={"bas": kesit["bas"],
+                                            "son": kesit["son"]})
+                        if os.path.isfile(gec) and os.path.getsize(gec) > 0:
+                            try:
+                                os.remove(cikti)
+                            except Exception:
+                                pass
+                            os.replace(gec, cikti)
+                    except Exception as e_k:
+                        try:
+                            if os.path.isfile(cikti + ".kirp.mp4"):
+                                os.remove(cikti + ".kirp.mp4")
+                        except Exception:
+                            pass
+                        if "IPTAL" in str(e_k):
+                            raise
             cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
             return _j({"dosya": cikti, "boyut_mb":
                        round(os.path.getsize(cikti) / 1048576.0, 1)})
@@ -3219,7 +3347,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                               "Devam: %.1f MB hazir" % hazir_mb)
             else:
                 klasor = tempfile.mkdtemp(prefix=".tmp_", dir=outdir)
-            _klasor_hatirla(cb.kapsam, klasor)
+            _klasor_hatirla(cb.kapsam, klasor, j.get("bas") or 0, j.get("son") or 0)
 
             # 1) Yalnizca sifreli akista ya da sadece-ses isteginde ffmpeg
             if ff_ok and (sifreli or ses_modu):
@@ -3266,11 +3394,15 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                            "boyut_mb": round(os.path.getsize(a2) / 1048576.0, 1)})
 
             # 2) Parca yolu (sifresiz) — kaldigi yerden devam eder
+            vbilgi = {}
+            abilgi = {}
             try:
                 v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,
-                              0.5 if ses_var else 1.0, "Video", hz_j)
+                              0.5 if ses_var else 1.0, "Video", hz_j,
+                              kesit=kesit, bilgi=vbilgi)
                 a = _indir_pl(j["audio"], h, klasor, "a", cb, 45.0, 0.5,
-                              "Ses", hz_j) if ses_var else None
+                              "Ses", hz_j, kesit=kesit,
+                              bilgi=abilgi) if ses_var else None
             except Exception as e_seg:
                 if "IPTAL" in str(e_seg):
                     raise
@@ -3289,6 +3421,18 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                     except Exception:
                         pass
                 raise
+
+            # 6.21: kesit kirpma degerleri (kayma = ilk indirilen parcanin
+            # film basindan uzakligi; parcalar zaten araliktan secildi).
+            kirp = None
+            if kesit["bas"] > 0 or kesit["son"] > 0:
+                ofs = float(vbilgi.get("kayma") or 0.0)
+                rb = max(0.0, kesit["bas"] - ofs)
+                rs = (kesit["son"] - ofs) if kesit["son"] > 0 else 0.0
+                if rs > 0 and rs <= rb:
+                    rs = 0.0
+                if rb > 0 or rs > 0:
+                    kirp = {"bas": rb, "son": rs}
 
             cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
 
@@ -3317,7 +3461,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                                     pass
 
                             ts_mp4(v, a, hedef_mp4, ilerleme=_mp4_il,
-                                   kapsam=cb.kapsam)
+                                   kapsam=cb.kapsam, kirp=kirp)
                             _sil_klasor(klasor)
                             cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                             return _j({
@@ -3376,7 +3520,31 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                                                   os.path.getsize(a)) / 1048576.0, 1)})
                 # Tek dosya: fMP4 ise zaten MP4'tur; TS ise MP4'e cevir
                 mp4_hata = ""
-                if v.lower().endswith(".m4s"):
+                if v.lower().endswith(".m4s") and kirp:
+                    # 6.21: fMP4 tek dosya + kesit: kendi muxer'imizle kirp
+                    try:
+                        cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
+                                      "MP4'e ceviriyor")
+                        hedef_mp4 = os.path.join(outdir, ad + ".mp4")
+                        mp4_birlestir(v, "", hedef_mp4, kapsam=cb.kapsam,
+                                      kirp=kirp)
+                        _sil_klasor(klasor)
+                        cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                        return _j({"dosya": hedef_mp4,
+                                   "boyut_mb": round(
+                                       os.path.getsize(hedef_mp4) / 1048576.0, 1)})
+                    except Exception as e_k2:
+                        if "IPTAL" in str(e_k2):
+                            raise
+                        try:
+                            if os.path.isfile(os.path.join(outdir, ad + ".mp4")):
+                                os.remove(os.path.join(outdir, ad + ".mp4"))
+                        except Exception:
+                            pass
+                        mp4_hata = "%s: %s" % (type(e_k2).__name__,
+                                               str(e_k2)[:200])
+                        yeni_uz = ".mp4"
+                elif v.lower().endswith(".m4s"):
                     yeni_uz = ".mp4"
                 else:
                     try:
@@ -3394,7 +3562,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                                 pass
 
                         ts_mp4(v, "", hedef_mp4, ilerleme=_mp4_il2,
-                               kapsam=cb.kapsam)
+                               kapsam=cb.kapsam, kirp=kirp)
                         _sil_klasor(klasor)
                         cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                         return _j({
@@ -3473,7 +3641,9 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         # turetilir: ayni is yeniden denenirse yt-dlp .part dosyalarini bulur ve
         # BASTAN indirmez (film/dizi sitelerinde "tekrar tekrar iniyor" sikayeti).
         _h = hashlib.md5(((j.get("url") or "") + "|" + str(yh) + "|" +
-                          mod_j).encode("utf-8")).hexdigest()[:12]
+                          mod_j + "|%d-%d" % (int(kesit["bas"]),
+                                              int(kesit["son"]))
+                          ).encode("utf-8")).hexdigest()[:12]
         yt_klasor = os.path.join(outdir, ".yt_" + _h)
         os.makedirs(yt_klasor, exist_ok=True)
 
@@ -3482,16 +3652,28 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         if not ff_ok and mod_j in ("mp4", "mkv") and \
                 int(j.get("liste") or 0) != 1:
             try:
+                # 6.21: yt-dlp'nin `download_ranges` ozelligi ffmpeg ister;
+                # ffmpeg calismadigi icin kesit ORADA uygulanamaz. O yuzden
+                # tamami indirilir, kesit kendi muxer'imizde kirpilir.
                 v, a = _indir_parcali(yt_dlp, j["url"], hj, yt_klasor, cb,
-                                      yh, hz, kesit, alt_dil, alt_oto,
+                                      yh, hz, None, alt_dil, alt_oto,
                                       int(j.get("uydu") or 0))
                 alt_yollar = _altyazi_tasi(yt_klasor, outdir, ad)
+                kirp_yt = None
+                if kesit["bas"] > 0 or kesit["son"] > 0:
+                    kirp_yt = {"bas": kesit["bas"], "son": kesit["son"]}
                 if not a:
                     # sitede tek dosyada ses vardi: birlestirmeye gerek yok
                     hedef0 = os.path.join(outdir, ad + os.path.splitext(v)[1])
                     if os.path.isfile(hedef0):
                         os.remove(hedef0)
-                    os.replace(v, hedef0)
+                    if kirp_yt and _m4_dosya_mi(v):
+                        # 6.21: kesit -> kendi muxer'imizle kirp
+                        hedef0 = os.path.join(outdir, ad + ".mp4")
+                        mp4_birlestir(v, "", hedef0, kapsam=cb.kapsam,
+                                      kirp=kirp_yt)
+                    else:
+                        os.replace(v, hedef0)
                     _sil_klasor(yt_klasor)
                     cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                     return _j({"dosya": hedef0,
@@ -3521,7 +3703,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                                 pass
 
                         mp4_birlestir(v, a, hedef_mp4, ilerleme=_m4_il,
-                                      kapsam=cb.kapsam)
+                                      kapsam=cb.kapsam, kirp=kirp_yt)
                         _sil_klasor(yt_klasor)
                         cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                         return _j({"dosya": hedef_mp4,
@@ -3578,8 +3760,10 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             if "ffmpeg is not installed" in str(e_yt) or \
                     "merging of multiple formats" in str(e_yt):
                 try:
+                    # 6.21: ffmpeg_bin="" -> download_ranges CALISMAZ
+                    # (ffmpeg gerekir). Kesit bu yolda uygulanmaz.
                     o2 = _ydl_opts(yt_klasor, hj, cb=cb, ffmpeg_bin="",
-                                   yukseklik=yh, mod="mp4", hiz=hz, kesit=kesit,
+                                   yukseklik=yh, mod="mp4", hiz=hz, kesit=None,
                                    altyazi=False)
                     o2["format"] = ("b[height<=%d][ext=mp4]/b[height<=%d]/b"
                                     % (yh, yh)) if yh else "b[ext=mp4]/b"

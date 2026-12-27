@@ -585,6 +585,14 @@ object Arayuz {
         return "%d:%02d:%02d".format(x / 3600, (x % 3600) / 60, x % 60)
     }
 
+    /** 6.21: "0:30" / "1:05:30" gibi kisa sure (dosya adi eki icin). */
+    private fun kisaSure(s: Double): String {
+        val x = s.toInt()
+        val sa = x / 3600
+        return if (sa > 0) "%d:%02d:%02d".format(sa, (x % 3600) / 60, x % 60)
+        else "%d:%02d".format((x % 3600) / 60, x % 60)
+    }
+
     private fun sesSor(
         f: Fragment, info: JSONObject, o: JSONObject,
         sec: (JSONObject, String?) -> Unit, kapat: () -> Unit
@@ -645,7 +653,9 @@ object Arayuz {
                 .setTitle("Bu video zaten indirilmis")
                 .setMessage(
                     eski.ad + "\n\n" + Arayuz.meta(eski) +
-                        "\n\nYine de indirmek istiyor musun?"
+                        "\n\nYine de indirmek istiyor musun?\n" +
+                        "(Ayni filmi iki parca halinde indirmek icin " +
+                        "\"Yine indir\"e bas, sonra baslangic/bitis yaz.)"
                 )
                 .setPositiveButton("Yine indir") { _, _ -> adSorVeBasla(f, c, info, o, ses, basOverride, onerilen, siteAdi) }
                 .setNegativeButton("Vazgec", null)
@@ -727,6 +737,15 @@ object Arayuz {
                         put("Referer", c.sayfa)
                     }
                 }
+                val basSn = saniye(kesitBas.text.toString())
+                val sonSn = saniye(kesitSon.text.toString())
+                // 6.21: kesit varsa adin sonuna aralik eklenir; yoksa ayni
+                // filmin iki parcasi birbirinin uzerine yaziliyordu.
+                var adGir = g.text.toString().ifBlank { "video" }
+                if ((basSn > 0 || sonSn > 0) && !adGir.contains("[")) {
+                    adGir = adGir + " [" + kisaSure(basSn) + "-" +
+                        (if (sonSn > 0) kisaSure(sonSn) else "son") + "]"
+                }
                 val job = JSONObject().apply {
                     put(
                         "kind",
@@ -739,15 +758,15 @@ object Arayuz {
                     put("url", o.optString("url"))
                     put("audio", ses ?: "")
                     put("headers", bas.toString())
-                    put("ad", g.text.toString().ifBlank { "video" })
+                    put("ad", adGir)
                     put("kalite", etiket)
                     put("yukseklik", o.optInt("kalite", 0))
                     put("sure", info.optDouble("sure", 0.0))
                     put("mod", mod)
                     put("kapak", info.optString("kapak"))
                     put("site", siteAdi)
-                    put("bas", saniye(kesitBas.text.toString()))
-                    put("son", saniye(kesitSon.text.toString()))
+                    put("bas", basSn)
+                    put("son", sonSn)
                     // Alt yazi: bu pencerede secilen dil (YouTube icin)
                     val altDil = secAltyaziDil.ifBlank { Tercih.altyaziDil }
                     put("altyazi_dil", altDil)
