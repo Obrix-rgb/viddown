@@ -561,6 +561,21 @@ class DownloadService : Service() {
                     val n = calisan.get()
                     val ek = if (n > 1) "  ·  " + n + " paralel" else ""
                     bildirGuncelle(islem.asama, islem.ad + ek, pct)
+                    // 6.18: Python'un kullandigi gecici klasoru ise yaz.
+                    // Uygulama indirme/birlestirme sirasinda kapatilirsa bile
+                    // acilista is bu klasorden devam eder; TUM video yeniden
+                    // inmez. (Eskiden kayit yoktu -> sifirdan iniyordu.)
+                    if (job.optString("devam").isBlank()) {
+                        try {
+                            val k = mod2.callAttr("son_klasor", islem.url)
+                                .toString()
+                            if (k.isNotBlank() && k != "None") {
+                                job.put("devam", k)
+                                Bekleyen.kaydet(this@DownloadService,
+                                    hepsi() + job)
+                            }
+                        } catch (t2: Throwable) { }
+                    }
                 }
             }
 
@@ -586,6 +601,16 @@ class DownloadService : Service() {
                         if (km > 0) islem.mb = km
                     } else {
                         yerel = r.optString("dosya")
+                        // 6.18: Python'un MP4 cevirme hatasi kaybolmasin
+                        val mp4Hata = r.optString("mp4_hata") +
+                            (if (r.optString("ts_hata").isNotBlank())
+                                " | ts: " + r.optString("ts_hata") else "")
+                        if (mp4Hata.isNotBlank()) {
+                            try {
+                                Kayit.ekle(this, "indirme",
+                                    "mp4 cevrilemedi: " + mp4Hata.take(200))
+                            } catch (t: Throwable) { }
+                        }
                         // .ts cikti: MediaMuxer ile MP4'e cevirmeyi dene
                         // (basari olmazsa .ts kalir; ses zaten icindedir)
                         if (r.optInt("mp4_dene", 0) == 1 && yerel.endsWith(".ts")) {
@@ -666,7 +691,9 @@ class DownloadService : Service() {
                                 } catch (t: Throwable) { }
                                 if (!tsOldu) {
                                     hata = "Birlestirme basarisiz: " + s2.hata +
-                                        "\nvideo: " + vp + "\nses: " + ap
+                                        "\nvideo: " + vp + "\nses: " + ap +
+                                        (if (mp4Hata.isNotBlank())
+                                            "\npython mp4: " + mp4Hata else "")
                                 }
                             }
                         }

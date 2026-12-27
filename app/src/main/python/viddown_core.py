@@ -640,6 +640,87 @@ def _sil_klasor(klasor):
         pass
 
 
+def _pl_hazir(klasor, ad, imza):
+    """6.18: klasorde BIRLESTIRILMIS dosya (v.ts/a.ts/v.m4s) hazir mi?
+
+    Parcalar tek dosyaya cevrildikten sonra `.part` dosyalari siliniyor.
+    Birlestirme (MP4'e cevirme) bir sekilde basarisiz olursa tekrar denemede
+    parca bulunamayip TUM video SIFIRDAN iniyordu. Artik hazir dosya +
+    imzasi duruyorsa dogrudan o dondurulur.
+    """
+    try:
+        iz = os.path.join(klasor, ad + "_hazir.txt")
+        if not os.path.isfile(iz):
+            return ""
+        ic = open(iz, "r").read().strip().split("\t")
+        if len(ic) < 3 or ic[0] != imza:
+            return ""
+        p = os.path.join(klasor, ad + ic[2])
+        if os.path.isfile(p) and os.path.getsize(p) > 0 and \
+                str(os.path.getsize(p)) == ic[1]:
+            return p
+    except Exception:
+        pass
+    return ""
+
+
+def _pl_hazir_yaz(klasor, ad, imza, hedef):
+    try:
+        with open(os.path.join(klasor, ad + "_hazir.txt"), "w") as f:
+            f.write("%s\t%d\t%s" % (imza, os.path.getsize(hedef),
+                                   os.path.splitext(hedef)[1]))
+    except Exception:
+        pass
+
+
+# 6.18: su anda hangi isin hangi gecici klasorde indigi. Kotlin bunu
+# ilerleme geri cagrisinda okuyup `devam` olarak kaydeder; boylece uygulama
+# indirme/birlestirme sirasinda kapatilsa bile is SIFIRDAN baslamaz.
+_CALISAN_KLASOR = {}
+_CALISAN_K = threading.Lock()
+
+
+def son_klasor(url=""):
+    try:
+        with _CALISAN_K:
+            return _CALISAN_KLASOR.get(url or "", "")
+    except Exception:
+        return ""
+
+
+def _klasor_hatirla(url, klasor):
+    try:
+        with _CALISAN_K:
+            if klasor:
+                _CALISAN_KLASOR[url or ""] = klasor
+            else:
+                _CALISAN_KLASOR.pop(url or "", None)
+    except Exception:
+        pass
+
+
+def _devam_var_mi(klasor):
+    """6.18: bu klasorden devam edilebilir mi?
+
+    Eskiden yalniz `.part` dosyalari sayiliyordu. Parcalar tek dosyaya
+    birlestirildikten sonra `.part` kalmadigi icin "devam edilebilir bir sey
+    yok" sayilip is sifirdan indiriliyordu. Artik birlestirilmis `.ts/.m4s`
+    dosyalari da devam noktasi sayilir.
+    """
+    try:
+        for f in os.listdir(klasor):
+            if f.endswith(".part") or f.endswith(".ts") or f.endswith(".m4s"):
+                p = os.path.join(klasor, f)
+                try:
+                    if os.path.isfile(p) and os.path.getsize(p) > 0:
+                        return True
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return False
+
+
 def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
     kapsam = getattr(cb, "kapsam", "") or ""
     raw, final = _get(pl, h)
@@ -657,18 +738,32 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
         raise RuntimeError("parca bulunamadi")
     os.makedirs(klasor, exist_ok=True)
 
+    # 6.17: imza artik YALNIZ parca sayisi + uzanti. Onceden parca
+    # YOLLARI da imzaya giriyordu; CDN imzali (token'li) yollari her
+    # istekte degistirince "playlist degisti" sanilip TUM parcalar
+    # siliniyor ve "Devam" sifirdan indiriyordu.
+    def _ek(u):
+        return os.path.splitext(urllib.parse.urlsplit(u).path)[1].lower()
+    imza = "%d|%s" % (len(segs), _ek(segs[0]))
+
+    # 6.18: parcalar ZATEN tek dosyaya birlestirilmis olabilir (v.ts / a.ts).
+    # Birlestirme/MP4 adimi basarisiz olduysa tekrar denemede segmentleri
+    # YENIDEN INDIRMEMEK icin hazir dosya dogrudan dondurulur.
+    hazir_dosya = _pl_hazir(klasor, ad, imza)
+    if hazir_dosya:
+        try:
+            cb.onProgress(round(pay + agirlik * 100.0, 1),
+                          os.path.getsize(hazir_dosya) / 1048576.0, 0.0, 0.0, 0,
+                          asama + " (hazir)")
+        except Exception:
+            pass
+        return hazir_dosya
+
     # Devam eden klasorde FAZLA parca varsa (playlist kismis) karisiklik
     # olusmasin: eski parcalari at, bastan indir.
     # Ayrica playlist DEGISTIYSE (parca sayisi/yollari farkli) eski parcalar
     # baska icerige ait olabilir: onlari kullanmak bozuk video uretir.
     try:
-        # 6.17: imza artik YALNIZ parca sayisi + uzanti. Onceden parca
-        # YOLLARI da imzaya giriyordu; CDN imzali (token'li) yollari her
-        # istekte degistirince "playlist degisti" sanilip TUM parcalar
-        # siliniyor ve "Devam" sifirdan indiriyordu.
-        def _ek(u):
-            return os.path.splitext(urllib.parse.urlsplit(u).path)[1].lower()
-        imza = "%d|%s" % (len(segs), _ek(segs[0]))
         imza_yol = os.path.join(klasor, ad + "_plan.txt")
         eski = ""
         if os.path.isfile(imza_yol):
@@ -770,7 +865,10 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
             f.result()
 
     hedef = os.path.join(klasor, ad + (".m4s" if init_yol else ".ts"))
-    with open(hedef, "wb") as out:
+    # 6.18: once gecici dosyaya yaz, sonra atomik tasi. Boylece yarida kesilen
+    # bir birlestirme "hazir" sanilip bozuk video uretmez.
+    gecici_hedef = hedef + ".k"
+    with open(gecici_hedef, "wb") as out:
         if init_yol and os.path.isfile(init_yol):
             with open(init_yol, "rb") as f:
                 while True:
@@ -790,6 +888,8 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0):
                 os.remove(p)
             except Exception:
                 pass
+    os.replace(gecici_hedef, hedef)
+    _pl_hazir_yaz(klasor, ad, imza, hedef)
     return hedef
 
 
@@ -1689,16 +1789,60 @@ def _tsm_sps(sps):
     return gen, yuk, profil, uyum, seviye
 
 
+def _tsm_sps_hevc(sps):
+    """HEVC SPS -> (gen, yuk, kroma, bd_luma, bd_chroma, profil12).
+
+    profil12 = hvcC'nin general_profile_space..general_level_idc alani.
+    """
+    br = _TsmBit(sps[3:])            # RBSP bayt 0 = 4+3+1 bayraklari
+    katman = (sps[2] >> 1) & 0x07    # sps_max_sub_layers_minus1
+    p12 = bytes(sps[3:15])           # general_profile_tier_level (12 bayt)
+    br.i = 96                        # 12 baytlik genel profil alani okundu
+    if katman > 0:
+        bayrak = []
+        for _ in range(katman):
+            bayrak.append((br.u(1), br.u(1)))
+        for _ in range(katman, 8):
+            br.u(2)
+        for (ps, ls) in bayrak:
+            if ps:
+                br.i += 88
+            if ls:
+                br.i += 8
+    br.ue()                          # sps_seq_parameter_set_id
+    kroma = br.ue()
+    if kroma == 3:
+        br.u(1)
+    gen = br.ue()
+    yuk = br.ue()
+    if br.u(1):                      # conformance_window_flag
+        l, r, t, b = br.ue(), br.ue(), br.ue(), br.ue()
+        alt = 1 if kroma in (0, 3) else 2
+        gen -= (l + r) * alt
+        yuk -= (t + b) * alt
+    bd_l = br.ue() + 8
+    bd_c = br.ue() + 8
+    return gen, yuk, kroma, bd_l, bd_c, p12
+
+
 class _TsmVK:
-    def __init__(self, yol, pid):
+    def __init__(self, yol, pid, hevc=False):
         self.yol = yol
         self.pid = pid
+        self.hevc = bool(hevc)
+        self.vps = b""
         self.sps = b""
         self.pps = b""
         self.boyut = (0, 0)
         self.profil = (0x64, 0x00, 0x1F)
+        self.kroma = 1
+        self.bd_l = 8
+        self.bd_c = 8
+        self.p12 = b"\x00" * 12
 
     def ornekler(self):
+        son_p = None
+        son_fark = 3600
         for pes in _tsm_pes_uret(self.yol, self.pid):
             ham = b"".join(pes["parca"])
             if not ham:
@@ -1708,30 +1852,74 @@ class _TsmVK:
             for nal in _tsm_nal_bol(ham):
                 if not nal:
                     continue
-                t = nal[0] & 0x1F
-                if t == 9:
-                    continue
-                if t == 7:
-                    if not self.sps:
-                        self.sps = bytes(nal)
-                        try:
-                            b = _tsm_sps(self.sps)
-                            self.boyut = (b[0], b[1])
-                            self.profil = (b[2], b[3], b[4])
-                        except Exception:
-                            pass
-                    continue
-                if t == 8:
-                    if not self.pps:
-                        self.pps = bytes(nal)
-                    continue
-                if t == 5:
-                    anahtar = True
+                if self.hevc:
+                    if len(nal) < 2:
+                        continue
+                    t = (nal[0] >> 1) & 0x3F
+                    if t == 32:
+                        if not self.vps:
+                            self.vps = bytes(nal)
+                        continue
+                    if t == 33:
+                        if not self.sps:
+                            self.sps = bytes(nal)
+                            try:
+                                b = _tsm_sps_hevc(self.sps)
+                                self.boyut = (b[0], b[1])
+                                self.kroma = b[2]
+                                self.bd_l = b[3]
+                                self.bd_c = b[4]
+                                self.p12 = b[5]
+                            except Exception:
+                                pass
+                        continue
+                    if t == 34:
+                        if not self.pps:
+                            self.pps = bytes(nal)
+                        continue
+                    if t in (35, 39, 40):
+                        continue
+                    if 16 <= t <= 21:
+                        anahtar = True
+                else:
+                    t = nal[0] & 0x1F
+                    if t == 9:
+                        continue
+                    if t == 7:
+                        if not self.sps:
+                            self.sps = bytes(nal)
+                            try:
+                                b = _tsm_sps(self.sps)
+                                self.boyut = (b[0], b[1])
+                                self.profil = (b[2], b[3], b[4])
+                            except Exception:
+                                pass
+                        continue
+                    if t == 8:
+                        if not self.pps:
+                            self.pps = bytes(nal)
+                        continue
+                    if t == 5:
+                        anahtar = True
                 avcc += struct.pack(">I", len(nal))
                 avcc += nal
             if not avcc:
                 continue
-            yield {"pts": pes["pts"], "dts": pes["dts"],
+            # 6.18: bazi akislarda PES basliginda PTS/DTS olmaz. Eskiden bu
+            # ornegin zamani None kaliyor ve `d - vbas` TypeError atip TUM
+            # birlestirmeyi dusuruyordu. Artik onceki kareden devam eder.
+            pts, dts = pes["pts"], pes["dts"]
+            if pts is None and dts is None:
+                pts = (son_p + son_fark) if son_p is not None else 0
+                dts = pts
+            elif pts is None:
+                pts = dts
+            elif dts is None:
+                dts = pts
+            if son_p is not None and pts > son_p:
+                son_fark = min(pts - son_p, 900000)
+            son_p = pts
+            yield {"pts": pts, "dts": dts,
                    "veri": bytes(avcc), "anahtar": anahtar}
 
     def avcc(self):
@@ -1745,6 +1933,29 @@ class _TsmVK:
         b += struct.pack(">H", len(s)) + s
         b.append(1)
         b += struct.pack(">H", len(p)) + p
+        return bytes(b)
+
+    def hvcc(self):
+        """HEVC konfigurasyon kutusu (hvcC)."""
+        nallar = []
+        for tip, nal in ((32, self.vps), (33, self.sps), (34, self.pps)):
+            if nal:
+                nallar.append((tip, nal))
+        b = bytearray()
+        b.append(1)
+        b += self.p12
+        b += b"\xf0\x00"                       # min_spatial_segmentation_idc = 0
+        b += b"\xfc"                           # parallelismType = 0
+        b += bytes([0xFC | (self.kroma & 0x03)])
+        b += bytes([0xF8 | (max(0, self.bd_l - 8) & 0x07)])
+        b += bytes([0xF8 | (max(0, self.bd_c - 8) & 0x07)])
+        b += b"\x00\x00"                       # avgFrameRate
+        b += b"\x0f"                           # lengthSizeMinusOne = 3
+        b.append(len(nallar))
+        for tip, nal in nallar:
+            b += bytes([0x80 | tip])
+            b += struct.pack(">H", 1)
+            b += struct.pack(">H", len(nal)) + nal
         return bytes(b)
 
 
@@ -1886,6 +2097,15 @@ def _mp4_avc1(avcc, w, h):
     return _mp4_box(b"avc1", d)
 
 
+def _mp4_hvc1(hvcc, w, h):
+    d = b"\x00" * 6 + _mp4_b16(1) + b"\x00" * 16
+    d += _mp4_b16(w) + _mp4_b16(h)
+    d += _mp4_b32(0x00480000) + _mp4_b32(0x00480000) + _mp4_b32(0)
+    d += _mp4_b16(1) + b"\x00" * 32 + _mp4_b16(0x0018) + _mp4_b16(0xFFFF)
+    d += _mp4_box(b"hvcC", hvcc)
+    return _mp4_box(b"hvc1", d)
+
+
 def _mp4_mp4a(sr, kanal, asc, kanal_sayisi=2):
     es = bytearray()
     es += _mp4_b16(1) + b"\x00"
@@ -1916,12 +2136,20 @@ def ts_mp4(video, ses, cikti, ilerleme=None, kapsam=""):
     if not es_v:
         raise RuntimeError("TS akisi okunamadi: " + os.path.basename(video))
     vpid = None
+    hevc = False
     for pid, tip in es_v:
         if tip == _TSM_H264:
             vpid = pid
             break
     if vpid is None:
-        raise RuntimeError("video kodegi H.264 degil (" +
+        # 6.18: HEVC (H.265) de desteklenir
+        for pid, tip in es_v:
+            if tip == _TSM_HEVC:
+                vpid = pid
+                hevc = True
+                break
+    if vpid is None:
+        raise RuntimeError("video kodegi H.264/HEVC degil (" +
                            ",".join("0x%02X" % t for _, t in es_v) + ")")
     apid = None
     if ses:
@@ -1940,7 +2168,7 @@ def ts_mp4(video, ses, cikti, ilerleme=None, kapsam=""):
                 apid = pid
                 break
 
-    vk = _TsmVK(video, vpid)
+    vk = _TsmVK(video, vpid, hevc)
     ak = _TsmAK(ses or video, apid) if apid else None
     toplam = 0
     try:
@@ -1952,6 +2180,41 @@ def ts_mp4(video, ses, cikti, ilerleme=None, kapsam=""):
     return _mp4_yaz(vk, ak, cikti, ilerleme=ilerleme, kapsam=kapsam, toplam=toplam)
 
 
+
+
+def _zaman_duzelt(tr):
+    """6.18: DTS artan, PTS >= DTS olacak sekilde duzenler.
+
+    Bazi HLS akislarinda (kesinti/sahne gecisi olan parcalar) zaman damgasi
+    geriye atlar ya da PTS < DTS olur. Eskiden bu "negatif zaman damgasi
+    farki" hatasi verip TUM MP4 birlestirmesini dusuruyordu. Artik geriye
+    atlayan kisim nominal kare suresi kadar ileri otelenir (video ikiye
+    bolunmus gibi gorunmez, sure korunur).
+    """
+    d = tr["dts"]
+    p = tr["pts"]
+    n = len(d)
+    if n < 2:
+        return
+    fark = 0
+    for i in range(1, min(n, 16)):
+        if d[i] > d[i - 1]:
+            fark = d[i] - d[i - 1]
+            break
+    if fark <= 0:
+        fark = 3600
+    ek = 0
+    onceki = None
+    for i in range(n):
+        d[i] += ek
+        p[i] += ek
+        if onceki is not None and d[i] <= onceki:
+            ek += (onceki + fark) - d[i]
+            d[i] += ek
+            p[i] += ek
+        onceki = d[i]
+        if p[i] < d[i]:
+            p[i] = d[i]
 
 
 def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
@@ -2038,6 +2301,7 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
 
         if not vt["sizes"]:
             raise RuntimeError("video ornegi yazilamadi")
+        _zaman_duzelt(vt)
         vt["stts"] = _mp4_stts(vt)
         vt["sure"] = _mp4_sure(vt)
         # B-kareli akislarda sunum zamani kodlama zamanini asabilir: sure
@@ -2077,8 +2341,16 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0):
         mv += b"\x00" * 24 + _mp4_b32(3 if at else 2)
         moov += _mp4_box(b"mvhd", bytes(mv))
 
+        if not vk.sps or not vk.pps:
+            raise RuntimeError("SPS/PPS bulunamadi (akista parametre kumesi yok)")
+        if vk.hevc and not vk.vps:
+            raise RuntimeError("VPS bulunamadi (HEVC parametre kumesi eksik)")
         w, h = vk.boyut
-        v_stbl = _mp4_stbl(_mp4_stsd(_mp4_avc1(vk.avcc(), w, h)), vt, _mp4_ctts(vt, True))
+        if not w or not h:
+            raise RuntimeError("video boyutu okunamadi (SPS bozuk)")
+        girdi = _mp4_hvc1(vk.hvcc(), w, h) if vk.hevc \
+            else _mp4_avc1(vk.avcc(), w, h)
+        v_stbl = _mp4_stbl(_mp4_stsd(girdi), vt, _mp4_ctts(vt, True))
         v_minf = _mp4_box(b"minf", _mp4_box(b"vmhd", b"\x00\x00\x00\x01" + b"\x00" * 8)
                       + _mp4_dinf() + v_stbl)
         v_mdia = _mp4_box(b"mdia", _mp4_mdhd(90000, vt["sure"])
@@ -2319,6 +2591,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
     cb.kapsam = j.get("url") or ""
     iptal_temizle()
     iptal_url_temizle(cb.kapsam)
+    _klasor_hatirla(cb.kapsam, "")
     devam = (j.get("devam") or "").strip()
     devam_var = bool(devam) and os.path.isdir(devam)
     klasor = ""
@@ -2377,6 +2650,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                               "Devam: %.1f MB hazir" % hazir_mb)
             else:
                 klasor = tempfile.mkdtemp(prefix=".tmp_", dir=outdir)
+            _klasor_hatirla(cb.kapsam, klasor)
 
             # 1) Yalnizca sifreli akista ya da sadece-ses isteginde ffmpeg
             if ff_ok and (sifreli or ses_modu):
@@ -2454,6 +2728,8 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 if a:
                     # 1) TERCiH: saf Python TS->MP4. ffmpeg ve MediaMuxer
                     #    kullanilmaz; cikti her oynaticida acilir.
+                    mp4_hata = ""
+                    ts_hata = ""
                     ts_mi = v.lower().endswith((".ts", ".m4s")) or \
                         os.path.splitext(v)[1].lower() in (".ts", ".m4s")
                     if ts_mi and not v.lower().endswith(".m4s"):
@@ -2490,6 +2766,9 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                             # yarim mp4 atildi, parcalar diskte -> devam eder.
                             if "IPTAL" in str(e_mp4):
                                 raise
+                            # 6.18: sebep kaybolmasin (Kotlin kayda yazar)
+                            mp4_hata = "%s: %s" % (type(e_mp4).__name__,
+                                                   str(e_mp4)[:220])
                             try:
                                 cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
                                               "TS'e birlestiriliyor")
@@ -2503,9 +2782,12 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                             cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                             return _j({
                                 "dosya": hedef_ts, "mp4_dene": 1,
+                                "mp4_hata": mp4_hata,
                                 "boyut_mb": round(
                                     os.path.getsize(hedef_ts) / 1048576.0, 1)})
                         except Exception as e_ts:
+                            ts_hata = "%s: %s" % (type(e_ts).__name__,
+                                                  str(e_ts)[:180])
                             # olmazsa eski yol (Kotlin MediaMuxer)
                             try:
                                 if os.path.isfile(os.path.join(outdir, ad + ".ts")):
@@ -2514,10 +2796,17 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                                 pass
                             cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
                                           "MediaMuxer'a devrediliyor")
+                    # 6.18: `devam` ARTIK BURADA DA DONER. Parcalar tek
+                    # dosyaya birlestirildigi icin `.part` kalmamisti; eski
+                    # kod "devam yok" diyor, tekrar deneme TUM videoyu
+                    # SIFIRDAN indiriyordu.
                     return _j({"parcalar": [v, a], "birlestir": 1,
+                               "mp4_hata": mp4_hata, "ts_hata": ts_hata,
+                               "devam": klasor if _devam_var_mi(klasor) else "",
                                "boyut_mb": round((os.path.getsize(v) +
                                                   os.path.getsize(a)) / 1048576.0, 1)})
                 # Tek dosya: fMP4 ise zaten MP4'tur; TS ise MP4'e cevir
+                mp4_hata = ""
                 if v.lower().endswith(".m4s"):
                     yeni_uz = ".mp4"
                 else:
@@ -2554,6 +2843,8 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                         # DUSME: parcalar diskte kalsin ve devam edebilsin.
                         if "IPTAL" in str(e_mp4b):
                             raise
+                        mp4_hata = "%s: %s" % (type(e_mp4b).__name__,
+                                               str(e_mp4b)[:220])
                     yeni_uz = ".ts"
                 cikti = os.path.join(outdir, ad + yeni_uz)
                 if os.path.isfile(cikti):
@@ -2563,6 +2854,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
                 return _j({"dosya": cikti,
                            "mp4_dene": 1 if yeni_uz == ".ts" else 0,
+                           "mp4_hata": mp4_hata,
                            "boyut_mb":
                            round(os.path.getsize(cikti) / 1048576.0, 1)})
 
@@ -2785,8 +3077,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         # sikayetinin kok nedeni buydu).
         devam_yol = ""
         try:
-            if klasor and os.path.isdir(klasor) and \
-                    any(f.endswith(".part") for f in os.listdir(klasor)):
+            if klasor and os.path.isdir(klasor) and _devam_var_mi(klasor):
                 devam_yol = klasor
         except Exception:
             devam_yol = ""

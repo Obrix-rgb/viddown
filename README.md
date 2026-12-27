@@ -144,12 +144,19 @@ app/src/main/python/viddown_core.py
 | Uygulama kapanınca bekleyen kuyruk | Diskten geri yüklenir (duraklatılmış işler dahil) |
 | Arka plan takibi | 6 saatte bir; Android pil kısıtlaması olan cihazlarda gecikebilir |
 | Hız sınırı | yt-dlp ve segment yolunda çalışır; gömülü ffmpeg `-bandwidth` desteklemez |
-| Tekrar deneme | Yalnızca geçici ağ hatalarında; yarım parçalar saklandığı için yeniden deneme **baştan indirmez** |
-| ffmpeg | APK'da 7.x gömülü. Uygulama her açılışta `-version` ile **gerçekten çalışıyor mu** diye test eder; çalışmayan ikili kullanılmaz. Çalışmıyorsa video+ses ayrı iner ve **6.14'ten itibaren saf Python `ts_mp4()`** ile doğrudan MP4 üretilir (ffmpeg de MediaMuxer de gerekmez). Ayarlar'daki ffmpeg düğmesi durumu gösterir ve 30 MB boşuna indirmez |
+| Tekrar deneme | Yalnızca geçici ağ hatalarında; yarım parçalar **ve birleştirilmiş `v.ts/a.ts`** saklandığı için yeniden deneme ne indirme ne de birleştirme aşamasında **baştan başlamaz** |
+| ffmpeg | APK'da 7.x gömülü. Uygulama her açılışta `-version` ile **gerçekten çalışıyor mu** diye test eder; çalışmayan ikili kullanılmaz. Çalışmıyorsa video+ses ayrı iner ve **6.14'ten itibaren saf Python `ts_mp4()`** ile doğrudan MP4 üretilir (ffmpeg de MediaMuxer de gerekmez; H.264 ve **HEVC** video, AAC ses). Ayarlar'daki ffmpeg düğmesi durumu gösterir ve 30 MB boşuna indirmez |
 | YouTube bot kontrolü | Çerez (`cookies.txt`) gerekir |
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
 
 ## Sürüm notları
+
+**6.18**
+- **"Birleştirmeye gelince MP4 yapmıyor, sonra %0'a dönüp videoyu tekrar indiriyor" düzeltildi.** Kök neden: parçalar tek dosyaya birleştirildikten sonra `.part` dosyaları siliniyor; birleştirme (MP4) adımı düşünce hata yanıtında `devam` **boş** dönüyordu (eski kod yalnız `.part` dosyalarına bakıyordu). Böylece "Yeniden dene" yeni bir geçici klasör açıp **1,4 GB'lık filmi baştan** indiriyordu. Artık: (a) birleştirilmiş `v.ts/a.ts` dosyaları **imzalı bir "hazır" işaretiyle** diskte kalır (`<ad>_hazir.txt`), sonraki denemede segmentler **hiç indirilmez**; (b) hata yanıtı birleştirilmiş dosya varken de `devam` döndürür; (c) `ts_mp4`/`ts_birlestir` neden düştüğü `mp4_hata` alanıyla uygulamaya bildirilir → **Ayarlar → Olay kaydı**'nda `mp4 cevrilemedi: ...` satırı görünür.
+- **Uygulama kapanırsa da devam eder.** Python artık kullandığı geçici klasörü `son_klasor(url)` ile bildirir; uygulama bunu işin kaydına (`devam`) yazar. İndirme/birleştirme sırasında uygulama kapatılsa bile açılışta iş **kaldığı yerden** sürer.
+- **`ts_mp4` artık HEVC (H.265) da yazıyor.** Eskiden HEVC akışta "video kodegi H.264 degil" deyip düşüyordu; artık `hvc1` + `hvcC` (VPS/SPS/PPS, `nuh_layer_id`/profil/level SPS'ten okunur, bit derinliği ve kroma biçimi dahil) üretiliyor.
+- **Zaman damgası düzeltmeleri:** PES başlığında PTS/DTS olmayan kareler artık `TypeError` atmıyor (önceki kareden devam eder); geriye atlayan DTS (kesinti/sahne geçişi) nominal kare süresi kadar ileri otelenir; `PTS < DTS` durumu "negatif zaman damgası farkı" hatası vermez. Üçü de eskiden **tüm** birleştirmeyi düşüren durumlardı.
+- Doğrulama (sandbox): (1) 75+76 parçalı 1080p H.264/AAC akış, birleştirme 2,6 sn, çıktı ffmpeg ile çözülüyor; (2) birleştirme yapay olarak bozuldu: 1. deneme 154 parça isteği, `devam` döndü → 2. deneme **3 istek** (yalnız playlist'ler), 0,8 sn'de `.mp4`; (3) 37 parça + aynı 37 parça (PTS sıfırdan başlıyor, kesinti): 7400 kare, 300 sn, çözümleme hatasız; (4) HEVC 720p: `framemd5` ffmpeg remux'u ile **500/500 kare birebir aynı**, ses md5 aynı.
 
 **6.17**
 - **"Devam edince sıfırdan indiriyor" düzeltildi.** `_indir_pl()` bekleyen parçaları korumak için bir "plan imzası" tutuyor (`v_plan.txt`); imza **parça yollarını da** içeriyordu. CDN'ler imzalı (token'lı) yollar verdiği için ikinci istekte yollar değişince "playlist değişti" sanılıp **tüm `.part` dosyaları siliniyor**, indirme sıfırdan başlıyordu. Artık imza yalnız **parça sayısı + uzantı** (`20|.ts`); eski md5 biçimi de geçerli sayılır (yükseltmeden sonra bir kez silinmesin).

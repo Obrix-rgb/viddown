@@ -12,8 +12,8 @@ android {
         applicationId = "dev.viddown"
         minSdk = 26
         targetSdk = 35
-        versionCode = 112
-        versionName = "6.17"
+        versionCode = 113
+        versionName = "6.18"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
