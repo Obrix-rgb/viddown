@@ -29,27 +29,31 @@ jobs:
           # yeni HLS ozellikleri. W^X nedeniyle yalnizca nativeLibraryDir'den
           # calistirilabilir; bu yuzden APK icine libffmpeg7.so olarak giriyor.
           set -e
-          # 6.24: indirme uc kez denenir ve dosyanin gercekten xz oldugu
-          # dogrulanir. (Bir kez runner HTML hata sayfasi aldi -> "xz: File
-          # format not recognized" ile derleme dustu; kod hatasi degildi.)
-          URL=https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-arm64-static.tar.xz
+          # 6.24: johnvansickle.com GitHub runner'larina HTML engel sayfasi
+          # dondurmeye basladi ("xz: File format not recognized" ile derleme
+          # dusuyordu; kod hatasi degildi). Arsivin bir kopyasi reponun
+          # on-release'inde duruyor; oradan cekilir, olmazsa dis adres denenir.
+          MIRROR=https://github.com/Obrix-rgb/viddown/releases/download/bin-ffmpeg7/ffmpeg-release-arm64-static.tar.xz
+          URLS="$MIRROR https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-arm64-static.tar.xz"
           ok=0
-          for i in 1 2 3; do
-            echo "ffmpeg indirme denemesi $i"
-            rm -f /tmp/ff.tar.xz
-            curl -fSL --retry 2 --retry-delay 5 --connect-timeout 20 --max-time 300 \
-              -o /tmp/ff.tar.xz "$URL" || { sleep 8; continue; }
-            # xz imzasi: FD 37 7A 58 5A 00
-            if [ "$(head -c 6 /tmp/ff.tar.xz | od -An -tx1 | tr -d ' \n')" = "fd377a585a00" ] \
-               && tar -tf /tmp/ff.tar.xz >/dev/null 2>&1; then
-              ok=1
-              break
-            fi
-            echo "indirilen dosya gecerli xz degil ($(stat -c%s /tmp/ff.tar.xz) bayt)"
-            sleep 8
+          for u in $URLS; do
+            for i in 1 2; do
+              echo "ffmpeg indirme: $u (deneme $i)"
+              rm -f /tmp/ff.tar.xz
+              curl -fsSL --retry 2 --retry-delay 5 --connect-timeout 20 --max-time 300 \
+                -o /tmp/ff.tar.xz "$u" || { sleep 6; continue; }
+              # xz imzasi: FD 37 7A 58 5A 00
+              if [ "$(head -c 6 /tmp/ff.tar.xz | od -An -tx1 | tr -d ' \n')" = "fd377a585a00" ] \
+                 && tar -tf /tmp/ff.tar.xz >/dev/null 2>&1; then
+                ok=1
+                break 2
+              fi
+              echo "gecerli xz degil ($(stat -c%s /tmp/ff.tar.xz) bayt)"
+              sleep 6
+            done
           done
           if [ "$ok" != "1" ]; then
-            echo "::error::ffmpeg arsivi indirilemedi (3 deneme)"
+            echo "::error::ffmpeg arsivi indirilemedi (ayna + dis adres)"
             exit 1
           fi
           tar -xf /tmp/ff.tar.xz -C /tmp
@@ -113,8 +117,8 @@ jobs:
       - name: Logu repoya yaz
         if: steps.derle.outcome == 'failure'
         run: |
-          git config user.name "viddown-bot"
-          git config user.email "bot@users.noreply.github.com"
+          git config user.name "Obrix-rgb"
+          git config user.email "obrix2897@proton.me"
           git add -A
           git commit -m "build logu [skip ci]" || echo "degisiklik yok"
           git push
