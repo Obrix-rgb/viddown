@@ -170,15 +170,36 @@
             <TextView
                 android:id="@+id/sosAd"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="38dp"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
+                android:gravity="center_vertical"
                 android:maxLines="1"
                 android:text="Sosyal"
                 android:textColor="@color/fg"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <!-- 6.27: her zaman servis listesine don -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/sosServis"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                android:text="☰"
+                android:textColor="@color/fg2"
+                android:textSize="14sp"
+                app:backgroundTint="@color/kart2"
+                app:cornerRadius="19dp"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/sosYenile"

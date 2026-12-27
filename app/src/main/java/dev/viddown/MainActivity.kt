@@ -404,6 +404,9 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        // 6.27: Sosyal sekmesinde geri tusu: sayfa geri -> servis listesi -> sekme degistir
+        val s = supportFragmentManager.findFragmentByTag("sos")
+        if (s is SosyalFragment && s.isVisible && s.geriMi()) return
         val f = supportFragmentManager.findFragmentByTag("tar")
         if (f is TarayiciFragment && f.isVisible && f.geri()) return
         if (altbar.selectedItemId != R.id.nav_indirmeler) {

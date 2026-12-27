@@ -157,6 +157,12 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.27**
+- **Servis listesine dönmenin görünür yolu eklendi.** Sosyal bölümünde üst çubuğa **`☰` (Servisler)** düğmesi geldi: sayfa geçmişi ne olursa olsun tek dokunuşla Instagram/TikTok/Facebook/YouTube kartlarına döner. **Servis adına** (üst çubuktaki yazı) dokunmak da listeye döndürür.
+- **Android geri tuşu artık Sosyal bölümünde çalışıyor:** önce sayfa geçmişinde geri gider, geçmiş bitince servis listesine döner, listede de değilse eskisi gibi İndirmeler sekmesine geçer. (Önceden geri tuşu doğrudan İndirmeler'e atlıyordu.)
+- Liste ekranındayken geri tuşu servis listesine "takılıp kalmıyor" (normal sekme davranışına düşüyor).
+- Not: **"ilk serviste takılı kalma" hatası 6.26'da düzeltildi** (servis açılırken WebView uyandırılıyor: `onResume` + `resumeTimers`, `stopLoading`, `clearHistory`). 6.26 kurulu değilse önce onu kurmak gerekir.
+
 **6.26**
 - **“Sosyal bölümünde ilk girdiğim serviste takılı kalıyor” düzeltildi.** Sebep: servis listesine dönerken (`‹ Geri`) WebView duraklatılıyor (`onPause` + `pauseTimers`); başka bir karta dokununca WebView hiç uyandırılmadığı için yeni sayfa yüklenmiyor, ekranda **önceki servisin sayfası** kalıyordu (Instagram'a gir → çık → YouTube'a bas → yine Instagram). Artık `ac()` başında WebView uyandırılıyor (`onResume` + `resumeTimers`), süren yükleme durduruluyor (`stopLoading`), önceki servisin sayfa geçmişi temizleniyor (`clearHistory`) ve servisin ilk sayfası bitince geçmiş yeniden temizleniyor — böylece `‹ Geri` başka bir servisin sayfasına değil doğrudan servis listesine döner. İlk sayfa hâlâ yükleniyorken Geri'ye basılırsa yükleme iptal edilip listeye dönülür.
 

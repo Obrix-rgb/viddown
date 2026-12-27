@@ -96,6 +96,10 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
         kartlariKur(v.findViewById(R.id.sosKartlar))
 
         v.findViewById<View>(R.id.sosGeri).setOnClickListener { geri() }
+        // 6.27: her zaman servis listesine dön (sayfa geçmişi ne olursa olsun)
+        v.findViewById<View>(R.id.sosServis).setOnClickListener { listeyeDon() }
+        adTV.setOnClickListener { listeyeDon() }
+        adTV.contentDescription = "Servis listesine dön"
         v.findViewById<View>(R.id.sosYenile).setOnClickListener {
             try { web.reload() } catch (t: Throwable) { }
         }
@@ -225,8 +229,13 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
         return anahtarlar.any { s.contains(it) }
     }
 
-    private fun geri() {
-        if (!this::web.isInitialized) return
+    /** 6.27: MainActivity'den Android geri tusu icin. */
+    fun geriMi(): Boolean = geri()
+
+    private fun geri(): Boolean {
+        if (!this::web.isInitialized) return false
+        // 6.27: servis listesindeysek geri tusu normal davransin (sekme degistirsin)
+        if (servis == null) return false
         // 6.26: ilk sayfa hala yukleniyorsa web.canGoBack() onceki servise
         // dondurmesin; dogrudan listeye don.
         if (ilkSayfa) {
@@ -234,14 +243,29 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
             try { web.stopLoading() } catch (t: Throwable) { }
         } else if (web.canGoBack()) {
             web.goBack()
-            return
+            return true
         }
+        listeyeDon()
+        return true
+    }
+
+    /**
+     * 6.27: servis listesine don (her zaman). Sayfa gecmisi ne olursa olsun
+     * `☰ Servisler` düğmesi, başlık ve Android geri tuşu buraya gelir.
+     */
+    private fun listeyeDon() {
+        try { if (this::web.isInitialized) web.stopLoading() } catch (t: Throwable) { }
         // servis listesine don
         cerezleritazele()
         medyaDurdur(true)
-        webKok.visibility = View.GONE
-        listeKok.visibility = View.VISIBLE
+        ilkSayfa = false
+        if (this::webKok.isInitialized) webKok.visibility = View.GONE
+        if (this::listeKok.isInitialized) listeKok.visibility = View.VISIBLE
         servis = null
+        sayfaUrl = ""
+        sayfaBaslik = ""
+        ogeListe.clear()
+        balonGuncelle()
         // kartlari tazele (giris durumu degismis olabilir)
         (view?.findViewById<LinearLayout>(R.id.sosKartlar))?.let { kartlariKur(it) }
     }
