@@ -286,7 +286,9 @@ object Medya {
     }
 
     private val MEDYA_UZANTI = setOf(
-        "mp4", "mkv", "webm", "ts", "m4a", "mp3", "aac", "opus", "vtt", "srt"
+        "mp4", "mkv", "webm", "ts", "m4a", "mp3", "aac", "opus", "vtt", "srt",
+        // 6.25: fotograf (Instagram/TikTok/Facebook)
+        "jpg", "jpeg", "png", "webp", "gif", "avif", "heic"
     )
 
     /** Uygulamanin kendi icinde tuttugu medya boyutu (MB). */
@@ -356,6 +358,13 @@ object Medya {
         "opus", "ogg" -> "audio/ogg"
         "srt" -> "application/x-subrip"
         "vtt" -> "text/vtt"
+        // 6.25: fotograf
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "avif" -> "image/avif"
+        "heic" -> "image/heic"
         else -> "application/octet-stream"
     }
 }

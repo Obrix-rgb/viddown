@@ -576,6 +576,51 @@ def _sil_bos(klasor):
         pass
 
 
+def gorsel_indir(url, hj="", outdir="", ad="resim"):
+    """6.25: Dogrudan fotograf indirir (Instagram/TikTok/Facebook).
+
+    Video degil de resim (jpg/png/webp/avif/gif) adresi verildiginde kullanilir.
+    Uzanti Icerik-Tipi basligindan secilir, yoksa adresin sonuna bakilir.
+    Basarisiz olursa RuntimeError atar (download() bunu {"hata": ...} yapar).
+    """
+    h = dict(hj and _hdr(hj) or _hdr(""))
+    if "Accept" not in h or h.get("Accept") == "*/*":
+        h["Accept"] = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+    os.makedirs(outdir or ".", exist_ok=True)
+    guvenli = _temiz(ad or "resim") or "resim"
+    req = urllib.request.Request(url, headers=h)
+    with urllib.request.urlopen(req, timeout=90) as r:
+        tip = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        uz = {"image/jpeg": ".jpg", "image/jpg": ".jpg", "image/pjpeg": ".jpg",
+              "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
+              "image/avif": ".avif", "image/heic": ".heic",
+              "image/heif": ".heic"}.get(tip)
+        if not uz:
+            yol = url.split("?")[0].lower()
+            for e in (".jpeg", ".jpg", ".png", ".webp", ".gif", ".avif"):
+                if yol.endswith(e):
+                    uz = ".jpg" if e == ".jpeg" else e
+                    break
+        if not uz:
+            uz = ".jpg"
+        cikti = os.path.join(outdir, guvenli + uz)
+        n = 0
+        with open(cikti, "wb") as f:
+            while True:
+                b = r.read(262144)
+                if not b:
+                    break
+                f.write(b)
+                n += len(b)
+    if n <= 0:
+        try:
+            os.remove(cikti)
+        except Exception:
+            pass
+        raise RuntimeError("Bos yanit (resim indirilemedi): %s" % url[:120])
+    return {"dosya": cikti, "boyut_mb": round(n / 1048576.0, 2), "tip": tip}
+
+
 def _indir_dosya(url, h, cikti, cb, hiz=0):
     """Duz dosyayi HTTP Range ile indirir; yarida kalirsa kaldigi yerden surer."""
     kapsam = getattr(cb, "kapsam", "") or ""
@@ -3275,6 +3320,14 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         uzanti = {"mkv": ".mkv", "m4a": ".m4a", "mp3": ".mp3"}.get(mod, ".mp4")
         kesit = {"bas": float(j.get("bas") or 0), "son": float(j.get("son") or 0)}
         alt_yol = j.get("altyazi") or ""
+
+        if j.get("kind") == "resim":
+            # 6.25: dogrudan fotograf (Instagram/TikTok/Facebook). ffmpeg yok,
+            # yt-dlp yok; basit HTTP indirme + Icerik-Tipi'ndan uzanti.
+            cb.onProgress(5.0, 0.0, 0.0, 0.0, 0, "Fotograf indiriliyor")
+            r = gorsel_indir(j["url"], hj, outdir, ad)
+            cb.onProgress(100.0, r.get("boyut_mb", 0.0), 0.0, 0.0, 0, "Tamam")
+            return _j(r)
 
         if j.get("kind") == "dosya":
             sure = float(j.get("sure") or 0)

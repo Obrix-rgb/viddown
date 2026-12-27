@@ -17,6 +17,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun etiket(id: Int): String = when (id) {
         R.id.nav_tarayici -> "tar"
+        // 6.25: Sosyal sekmesi
+        R.id.nav_sosyal -> "sos"
         R.id.nav_gecmis -> "gec"
         R.id.nav_ayarlar -> "aya"
         else -> "ind"
@@ -24,6 +26,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun yeni(e: String): Fragment = when (e) {
         "tar" -> TarayiciFragment()
+        "sos" -> SosyalFragment()
         "gec" -> GecmisFragment()
         "aya" -> AyarlarFragment()
         else -> IndirmelerFragment()
@@ -63,6 +66,7 @@ class MainActivity : AppCompatActivity() {
             // Oturum: uygulama kaldigi sekmede acilir (varsayilan: Indirmeler)
             altbar.selectedItemId = when (Oturum.sonSekme()) {
                 "tar" -> R.id.nav_tarayici
+                "sos" -> R.id.nav_sosyal
                 "gec" -> R.id.nav_gecmis
                 "aya" -> R.id.nav_ayarlar
                 else -> R.id.nav_indirmeler

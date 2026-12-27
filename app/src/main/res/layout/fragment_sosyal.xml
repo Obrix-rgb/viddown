@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/arkaplan">
+
+    <!-- ==================== A: servis listesi ==================== -->
+    <LinearLayout
+        android:id="@+id/sosListe"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="20dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                style="@style/Yazi.Baslik"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Sosyal" />
+
+            <TextView
+                android:id="@+id/sosAlt"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Hesabınla giriş yap; yalnızca üyelerin gördüğü videoları ve fotoğrafları indir."
+                android:textColor="@color/soluk"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="16dp">
+
+                <!-- servis kartlari kodla eklenir -->
+                <LinearLayout
+                    android:id="@+id/sosKartlar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <!-- hizli baglanti -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="6dp"
+                    android:text="Bağlantıyı yapıştır"
+                    android:textColor="@color/vurgu_acik"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/kutu"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="8dp">
+
+                        <EditText
+                            android:id="@+id/sosLink"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@null"
+                            android:hint="Instagram / TikTok / Facebook / YouTube bağlantısı"
+                            android:imeOptions="actionGo"
+                            android:importantForAutofill="no"
+                            android:inputType="textUri"
+                            android:singleLine="true"
+                            android:textColor="@color/fg"
+                            android:textColorHint="@color/soluk2"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/sosIndir"
+                        android:layout_width="wrap_content"
+                        android:layout_height="46dp"
+                        android:layout_marginStart="8dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp"
+                        android:text="İndir"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/vurgu"
+                        app:cornerRadius="23dp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginTop="10dp"
+                    android:text="Giriş bilgileri yalnızca bu telefonda, uygulamanın çerez deposunda kalır; hiçbir sunucuya gönderilmez. Giriş yaptıktan sonra açtığın sayfalardan videoyu/fotoğrafı yakalayıp indirebilirsin."
+                    android:textColor="@color/soluk2"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- ==================== B: gömülü sosyal tarayıcı ==================== -->
+    <LinearLayout
+        android:id="@+id/sosWebKok"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/sosGeri"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="‹ Geri"
+                android:textColor="@color/fg2"
+                android:textSize="11.5sp"
+                app:backgroundTint="@color/kart2"
+                app:cornerRadius="19dp"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+
+            <TextView
+                android:id="@+id/sosAd"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Sosyal"
+                android:textColor="@color/fg"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/sosYenile"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                android:text="⟳"
+                android:textColor="@color/fg2"
+                android:textSize="15sp"
+                app:backgroundTint="@color/kart2"
+                app:cornerRadius="19dp"
+                app:strokeColor="@color/cizgi"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/sosKutu"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <WebView
+                android:id="@+id/sosWeb"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/arkaplan" />
+
+            <!-- yakalanan medya baloncugu (suruklenebilir) -->
+            <FrameLayout
+                android:id="@+id/sosBalon"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_gravity="bottom|end"
+                android:layout_margin="8dp"
+                android:clickable="true"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:contentDescription="Yakalanan medya"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/sosBalonImg"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="bottom|end"
+                    android:background="@drawable/balon_zemin"
+                    android:contentDescription="Yakalanan medya"
+                    android:padding="14dp"
+                    android:src="@drawable/ic_akis" />
+
+                <TextView
+                    android:id="@+id/sosSayi"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:layout_gravity="top|start"
+                    android:background="@drawable/balon_sayi"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:minWidth="22dp"
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp"
+                    android:text="0"
+                    android:textColor="@color/arkaplan"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

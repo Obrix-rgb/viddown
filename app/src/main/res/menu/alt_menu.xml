@@ -9,6 +9,10 @@
         android:icon="@android:drawable/ic_menu_search"
         android:title="Tarayıcı" />
     <item
+        android:id="@+id/nav_sosyal"
+        android:icon="@drawable/ic_sosyal"
+        android:title="Sosyal" />
+    <item
         android:id="@+id/nav_gecmis"
         android:icon="@android:drawable/ic_menu_recent_history"
         android:title="Geçmiş" />

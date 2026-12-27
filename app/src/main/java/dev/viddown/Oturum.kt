@@ -39,7 +39,7 @@ object Oturum {
             if (!f.isFile) return
             val o = JSONObject(f.readText())
             val s = o.optString("sekme")
-            if (s in listOf("ind", "tar", "gec", "aya")) sekme = s
+            if (s in listOf("ind", "tar", "sos", "gec", "aya")) sekme = s
             val a = o.optJSONArray("sekmeler")
             if (a != null) {
                 val l = ArrayList<String>()

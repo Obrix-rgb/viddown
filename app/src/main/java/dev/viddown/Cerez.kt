@@ -16,15 +16,32 @@ object Cerez {
     private const val BASLIK = "# Netscape HTTP Cookie File"
     private const val BITIS = "1893456000"      // 2030: oturum cerezi yerine
 
-    /** Profildeki sitelerin cerezlerini Netscape satirlarina cevirir. */
+    /**
+     * 6.25: Sosyal bolumunde giris yapilan siteler. Profil bu alan adlarini
+     * ogrenmis olmayabilir (giris istekleri medya istegi degil), o yuzden
+     * her zaman listeye eklenir. Boylece yt-dlp hesaba girilmis oturumla
+     * calisir (gizli/uyeleri ozel videolar gorunur).
+     */
+    private val SOSYAL = listOf(
+        "instagram.com", "www.instagram.com", "i.instagram.com",
+        "tiktok.com", "www.tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
+        "facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com",
+        "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
+        "x.com", "twitter.com", "www.tiktokv.com"
+    )
+
+    /** Profildeki + sosyal sitelerin cerezlerini Netscape satirlarina cevirir. */
     fun satirlar(): List<String> {
         val cm = try { CookieManager.getInstance() } catch (t: Throwable) { null } ?: return emptyList()
         val cikti = LinkedHashSet<String>()
-        Profil.liste().take(80).forEach { k ->
-            if (k.host.isBlank()) return@forEach
-            val ham = try { cm.getCookie("https://" + k.host + "/") } catch (t: Throwable) { null }
+        val hostlar = LinkedHashSet<String>()
+        Profil.liste().take(80).forEach { k -> if (k.host.isNotBlank()) hostlar.add(k.host) }
+        hostlar.addAll(SOSYAL)
+        hostlar.forEach { host ->
+            if (host.isBlank()) return@forEach
+            val ham = try { cm.getCookie("https://" + host + "/") } catch (t: Throwable) { null }
             if (ham.isNullOrBlank()) return@forEach
-            val d = "." + k.host.removePrefix("www.")
+            val d = "." + host.removePrefix("www.")
             ham.split(";").forEach { p ->
                 val i = p.indexOf('=')
                 if (i > 0) {

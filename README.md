@@ -10,6 +10,8 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 ## Özellikler
 
 - **Bağlantıdan indirme** — YouTube, TikTok, Instagram, X ve yt-dlp'nin tanıdığı ~1800 site
+- **Sosyal bölümü (hesapla giriş)** — Instagram, TikTok, Facebook ve YouTube'a uygulama içinden giriş yap; dışarıdan görünmeyen (hesap/üyelik isteyen, gizli, yaş sınırlı) videolar açılır ve indirilir. Giriş bilgileri yalnızca telefondaki çerez deposunda kalır
+- **Fotoğraf indirme** — Instagram/TikTok/Facebook gönderilerindeki fotoğraflar (`.jpg/.png/.webp/.gif`) ve sayfadaki doğrudan video adresleri
 - **Yerleşik tarayıcı** — videoyu oynatırken HLS/DASH akışını yakalar. **Site desteği sınırlı değil:** kendi akışını sunan film/dizi siteleri dâhil, yt-dlp'nin tanımadığı her siteden indirebilir
 - **Akış yakalama** — `shouldInterceptRequest` ile ağ trafiği izlenir; JSON içine gizlenmiş manifestler de bulunur. Yakalanan akışlar **sürüklenebilir yuvarlak baloncuktan** açılır (dokun: akışlar, uzun bas: tüm istekler); baloncuğun sol üstündeki sayı kaç akış yakalandığını gösterir
 - **Yakalama anında manifest önbelleği** — kısa ömürlü token'lar süresi dolmadan çözülür
@@ -105,10 +107,11 @@ Derleme kırılırsa `build-log.txt` repoya yazılır.
 
 ```
 app/src/main/java/dev/viddown/
-  MainActivity.kt        alt gezinme, 4 sekme, paylaşım girişi
+  MainActivity.kt        alt gezinme, 5 sekme, paylaşım girişi
   IndirmelerFragment.kt  kuyruk listesi + bağlantı ekleme
   GecmisFragment.kt      tamamlananlar
   TarayiciFragment.kt    WebView + ağ yakalama + içerik denetimi
+  SosyalFragment.kt      sosyal bölüm: Instagram/TikTok/Facebook/YouTube'a giriş, medya yakalama
   AyarlarFragment.kt     çerez, klasör, tanı
   DownloadService.kt     foreground servis, paralel kuyruk, bildirim
   Takip.kt               dizi takibi (yeni bölüm -> kuyruk)
@@ -153,6 +156,16 @@ app/src/main/python/viddown_core.py
 | yt-dlp'nin tanımadığı siteler | Yalnızca tarayıcı yakalaması ile denenebilir |
 
 ## Sürüm notları
+
+**6.25**
+- **Yeni “Sosyal” sekmesi** (alt menüde, Tarayıcı'nın yanında): Instagram, TikTok, Facebook ve **YouTube** için uygulama içinden **hesaba giriş** yapılan gömülü tarayıcı. Kart üzerinde hesabın bağlı olup olmadığı görünür (çerezden okunur: Instagram `sessionid`, TikTok `sessionid/sid_tt`, Facebook `c_user`, YouTube `SAPISID/__Secure-3PSID`).
+- **Neden gerekli:** bazı videolar dışarıdan (hesap olmadan) görünmez — gizli profiller, üyelere özel YouTube videoları, yaş sınırlı içerik, arkadaşlara açık Facebook gönderileri. Giriş aynı WebView'de yapıldığı için siteye normal tarayıcıdan girer gibi gezilir.
+- **Giriş bilgisi yt-dlp'ye geçer:** `Cerez.kt` artık her zaman sosyal alan adlarını (`instagram.com`, `tiktok.com`, `facebook.com`, `youtube.com`, `x.com` …) `cookies.txt`'e yazar; böylece “Bu sayfayı indir” dediğinde yt-dlp **hesap oturumuyla** çalışır. Çerezler yalnız cihazda kalır, hiçbir sunucuya gönderilmez.
+- **Fotoğraf indirme** (`kind=resim`): Instagram/TikTok/Facebook gönderilerindeki fotoğraflar. Python'da yeni `gorsel_indir()` — içerik-tipinden uzantı seçer (`.jpg/.png/.webp/.gif/.avif`), gerekli `Referer`/`Origin` başlıklarını ekler. `Medya.mime()` ve temizlik listesi fotoğraf uzantılarıyla genişletildi.
+- **Sayfadaki medyayı topla:** Sosyal bölümündeki tarayıcıda sayfa açılınca JS ile `<video>`/`<source>`/`<img>`/`og:image`/`og:video` ve `.mp4` bağlantıları toplanır; sağ altta **sürüklenebilir baloncuk** kaç medya bulunduğunu gösterir (konum `balon_sosyal` prefs'te hatırlanır). Baloncuğa dokun → “Bu sayfayı indir (hesap oturumuyla)”, yakalanan HLS/DASH akışları (kalite penceresi) ve sayfadaki videolar/fotoğraflar.
+- **Hızlı bağlantı:** Sosyal başlıktaki “Bağlantıyı yapıştır” alanı, normal “Bağlantıdan indir” akışına devreder (kopyala‑yapıştır ile de indirebilirsin).
+- **Sekme değişince video durur:** Sosyal tarayıcı da 6.24'teki kurala uyar — başka sekmeye geçince veya arka plana alınınca WebView'deki ses/video duraklar.
+- Doğrulama: `gorsel_indir` yerel HTTP sunucusuyla denendi (PNG → `Deneme fotosu.png`, 2012 bayt, `tip: image/png`; 404 → temiz `{"hata": "HTTPError..."}`). Python `py_compile` temiz, XML'ler ayrıştırıldı, CI yeşil.
 
 **6.22**
 - **"Yeni video indirirken önceki videonun adı yazıyor ve 'bu zaten indirildi' diyor" düzeltildi.** Kök neden tek satır: `Depo.yinelenen()` adres karşılaştırması için `url.substringBefore("?")` yapıyordu, yani **sorgu kısmını tamamen atıyordu**. YouTube'da video kimliği tam da sorgudadır (`watch?v=5fsczyAZ7tQ`) → **bütün YouTube videoları** `https://www.youtube.com/watch` olarak görünüyor, ilk indirdiğin video her yeni videoda "zaten indirildi" diye karşına çıkıyordu (uyarıda da eski kaydın adı yazıyordu).
