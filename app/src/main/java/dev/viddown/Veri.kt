@@ -174,26 +174,119 @@ object Depo {
     }
 
     /**
+     * 6.22: Adresin KIMLIGI (karsilastirma anahtari).
+     *
+     * Eskiden sorgu kismi tamamen atiliyordu (`url.substringBefore("?")`).
+     * YouTube'da video kimligi tam da sorgudadir (`?v=5fsczyAZ7tQ`) — bu
+     * yuzden TUM YouTube videolari `https://www.youtube.com/watch` olarak
+     * goruluyor ve ilk indirdigin video "zaten indirildi" diye her yeni
+     * videoda karsina cikiyordu (ekranda da ESKI videonun adi yaziyordu).
+     *
+     * Artik: sema/host/kunye korunur (host kucultulur), sorgu parametreleri
+     * icinden yalniz IMZA/TOKEN gibi ucucu olanlar atilir, kimligi tasiyanlar
+     * (`v`, `list`, `id`, ...) aynen kalir. Parca (#) atilir.
+     */
+    private val UCUCU = setOf(
+        "token", "sig", "signature", "s", "o", "expires", "expire", "exp", "n",
+        "ip", "pot", "ei", "key", "hash", "h", "t", "time_continue", "start",
+        "end", "range", "rs", "spc", "svpuc", "cver", "rn", "rbuf", "sq", "c",
+        "mh", "mm", "mn", "ms", "mv", "mvi", "pl", "initcwndbps", "ref",
+        "referrer", "fbclid", "gclid", "yclid", "si", "feature", "pp",
+        "ab_channel", "utm_source", "utm_medium", "utm_campaign", "utm_term",
+        "utm_content", "is", "sp"
+    )
+
+    fun urlKimlik(url: String): String {
+        var u = url.trim()
+        if (u.isBlank()) return ""
+        val diyez = u.indexOf('#')
+        if (diyez >= 0) u = u.substring(0, diyez)
+        val soru = u.indexOf('?')
+        var taban = if (soru >= 0) u.substring(0, soru) else u
+        val sorgu = if (soru >= 0) u.substring(soru + 1) else ""
+        // sema://host kucultulur, kunye korunur
+        var host = ""
+        var yol = ""
+        val semaSon = taban.indexOf("://")
+        if (semaSon >= 0) {
+            val bas = taban.substring(0, semaSon + 3).lowercase()
+            val kalan = taban.substring(semaSon + 3)
+            val egik = kalan.indexOf('/')
+            host = (if (egik >= 0) kalan.substring(0, egik) else kalan)
+                .lowercase().removePrefix("www.")
+            yol = (if (egik >= 0) kalan.substring(egik) else "").trimEnd('/')
+            taban = bas + host + yol
+        } else {
+            taban = taban.trimEnd('/')
+        }
+        // 6.22: YouTube'da AYNI videoya giden farkli adresler (youtu.be/ID,
+        // /shorts/ID, /embed/ID, m.youtube.com/watch?v=ID, &t=45s) tek kimlik.
+        if (host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")) {
+            val vid = youtubeKimlik(host, yol, sorgu)
+            if (vid.isNotBlank()) return "https://youtube.com/watch?v=" + vid
+        }
+        if (sorgu.isBlank()) return taban
+        val parcalar = sorgu.split('&').filter { it.isNotBlank() }
+            .filter { p -> p.substringBefore('=').lowercase() !in UCUCU }
+            .sortedBy { it.substringBefore('=').lowercase() }
+        return if (parcalar.isEmpty()) taban else taban + "?" + parcalar.joinToString("&")
+    }
+
+    /** YouTube video kimligi (ID) — yoksa "" */
+    private fun youtubeKimlik(host: String, yol: String, sorgu: String): String {
+        val v = sorgu.split('&').firstOrNull {
+            it.startsWith("v=", true)
+        }?.substringAfter('=')
+        if (v != null && v.length in 6..20) return v
+        if (host == "youtu.be" || host.endsWith(".youtu.be")) {
+            val id = yol.trimStart('/').substringBefore('/')
+            if (id.length in 6..20) return id
+        }
+        val p = yol.split('/').filter { it.isNotBlank() }
+        if (p.size >= 2 && (p[0].equals("shorts", true) ||
+                p[0].equals("embed", true) || p[0].equals("live", true) ||
+                p[0].equals("v", true))) {
+            val id = p[1]
+            if (id.length in 6..20) return id
+        }
+        return ""
+    }
+
+    /**
      * Ayni video daha once indirildi mi?
      *
-     * 6.19: Eskiden AD benzerligi de "yinelenen" sayiliyordu. Tarayici
-     * yakalamasinda ad manifest dosyasindan geldigi icin ("master.txt")
-     * farkli filmler ayni adi aliyor, "Bu video zaten indirilmis" uyarisi
-     * YANLIS video icin cikiyordu. Artik:
-     *   - adres ayni ise (sorgu/parca haric) -> yinelenen
-     *   - ad ayni ise YALNIZ ad ANLAMLIysa ("master", "index", "video"
-     *     gibi genel adlar sayilmaz)
+     * 6.19: ad benzerligi tek basina "yinelenen" sayiliyordu; tarayici
+     * yakalamasinda ad manifest adindan ("master.txt") geldigi icin farkli
+     * filmler eslesiyordu. 6.22: adres karsilastirmasi da kimlik tasiyan
+     * sorgu parametrelerini koruyor (YouTube ?v=...) ve ad eslesmesi artik
+     * YALNIZ ayni sitede aranıyor.
      */
     fun yinelenen(c: Context, url: String, ad: String): Is? {
-        val temizUrl = url.substringBefore("?").substringBefore("#").lowercase()
+        val kim = urlKimlik(url)
         val adT = ad.trim()
         return oku(c).firstOrNull {
             if (it.hata.isNotBlank()) return@firstOrNull false
-            val u = it.url.substringBefore("?").substringBefore("#").lowercase()
-            if (u.isNotBlank() && u == temizUrl) return@firstOrNull true
-            adT.length >= 8 && !Ad.generikMi(adT) &&
-                it.ad.trim().equals(adT, ignoreCase = true)
+            val k = urlKimlik(it.url)
+            if (kim.isNotBlank() && k == kim) return@firstOrNull true
+            if (adT.length < 8 || Ad.generikMi(adT)) return@firstOrNull false
+            if (!it.ad.trim().equals(adT, ignoreCase = true)) return@firstOrNull false
+            // ad ayni: ayni site mi? (baska sitenin ayni adli videosu engellenmesin)
+            val h1 = hostAl(k)
+            val h2 = hostAl(kim)
+            h1.isNotBlank() && h1 == h2
         }
+    }
+
+    private fun hostAl(kimlik: String): String {
+        val i = kimlik.indexOf("://")
+        if (i < 0) return ""
+        val kalan = kimlik.substring(i + 3)
+        var son = kalan.length
+        val e = kalan.indexOf('/')
+        if (e >= 0) son = e
+        val q = kalan.indexOf('?')
+        if (q >= 0 && q < son) son = q
+        return kalan.substring(0, son).lowercase()
     }
 
     fun disaAktar(c: Context): String = try {

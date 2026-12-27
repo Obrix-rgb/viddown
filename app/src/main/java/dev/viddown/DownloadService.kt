@@ -59,7 +59,8 @@ class DownloadService : Service() {
         fun anahtar(j: JSONObject): String = try {
             val b = j.optDouble("bas", 0.0).let { if (it > 0) it else 0.0 }
             val s = j.optDouble("son", 0.0).let { if (it > 0) it else 0.0 }
-            j.optString("url") + "|" + "%.0f".format(b) + "|" +
+            // 6.22: URL kimligi (token/t parametreleri atilir, ?v= korunur)
+            Depo.urlKimlik(j.optString("url")) + "|" + "%.0f".format(b) + "|" +
                 "%.0f".format(s) + "|" + j.optString("mod")
         } catch (t: Throwable) { "" }
 

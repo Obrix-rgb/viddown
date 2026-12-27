@@ -153,6 +153,14 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.22**
+- **"Yeni video indirirken önceki videonun adı yazıyor ve 'bu zaten indirildi' diyor" düzeltildi.** Kök neden tek satır: `Depo.yinelenen()` adres karşılaştırması için `url.substringBefore("?")` yapıyordu, yani **sorgu kısmını tamamen atıyordu**. YouTube'da video kimliği tam da sorgudadır (`watch?v=5fsczyAZ7tQ`) → **bütün YouTube videoları** `https://www.youtube.com/watch` olarak görünüyor, ilk indirdiğin video her yeni videoda "zaten indirildi" diye karşına çıkıyordu (uyarıda da eski kaydın adı yazıyordu).
+- Yeni `Depo.urlKimlik(url)`: şema/host/künye korunur (host küçültülür), sorgu parametrelerinden yalnız **imza/token/izleme** parametreleri atılır (`s`, `o`, `token`, `sig`, `expires`, `t`, `ref`, `utm_*`, `fbclid`, …), **kimlik taşıyanlar** (`v`, `list`, `id`, …) aynen kalır. YouTube'un aynı videoya giden bütün adresleri (`youtu.be/ID`, `/shorts/ID`, `/embed/ID`, `m.youtube.com/watch?v=ID`, `&t=45s`) tek kimliğe indirilir.
+- `Depo.yinelenen` artık ad benzerliğini **yalnız aynı sitede** ve ad anlamlıysa dikkate alıyor (6.19'daki "genel ad" kuralı duruyor: `master`, `index`, `video` gibi adlar asla sayılmaz).
+- `DownloadService.anahtar` da aynı kimliği kullanıyor → aynı video farklı bir bağlantı biçimiyle (`youtu.be/...`) ikinci kez kuyruğa eklenmiyor.
+- Doğrulama (Java ile aynı mantık, 18 vaka): YouTube farklı videolar **ayrı**, aynı video (`youtu.be`/`&t=`/`m.`/`shorts`) **aynı**; hdfilmcehennemi farklı filmler **ayrı**, aynı film (`?ref=1` farkıyla) **aynı**; aynı başlıklı iki video farklı sitede **ayrı**; `master 1080p` gibi genel adlar **sayılmaz**. Ekran görüntüsündeki durum (eski kayıt "Tarihin EN BÜYÜK Borç Krizi", yeni "Türkiye Zengin AMA Sen Hariç") artık **yinelenen sayılmıyor**.
+- Başka hiçbir ayar/davranış değiştirilmedi (6.21'deki kesit ve iki-parça akışı aynen çalışıyor).
+
 **6.21**
 - **"Başlangıç / bitiş süresi belirleme çalışmıyor" düzeltildi.** Kök neden: `bas`/`son` değerleri yalnızca **ffmpeg** yolunda (`_ffmpeg_hls`) ve yt-dlp'nin `download_ranges` seçeneğinde kullanılıyordu. Cihazda ffmpeg çalışmadığı ve film siteleri **parça (segment) yolundan** indiği için kesit hiçbir şey yapmıyordu. Artık:
   - `parse_m3u8` her parçanın süresini (`EXTINF`) saklar; `_indir_pl` yalnız **istenen aralığı kapsayan parçaları** indirir (2 saatlik filmde 30 dk'lık bölüm için tamamı inmez).
