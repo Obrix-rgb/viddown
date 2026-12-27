@@ -522,10 +522,12 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
             ogeListe.take(12).forEach { o ->
                 val ad = if (o.tip == "video") "Video" else "Fotoğraf"
                 val boyut = if (o.w > 0 && o.h > 0) "  ·  " + o.w + "×" + o.h else ""
-                kok.addView(satir(c, ad + boyut, host(o.url) + "  ·  " + o.url.takeLast(34))) {
-                    if (o.tip == "video") dosyaIndir(o.url)
-                    else resimIndir(o)
-                }
+                kok.addView(
+                    satir(c, ad + boyut, host(o.url) + "  ·  " + o.url.takeLast(34)) {
+                        if (o.tip == "video") dosyaIndir(o.url)
+                        else resimIndir(o)
+                    }
+                )
             }
         }
 
