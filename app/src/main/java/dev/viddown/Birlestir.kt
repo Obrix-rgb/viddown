@@ -408,11 +408,14 @@ object Birlestir {
                 }
             }
             if (n < 0) break
-            val z = ex.sampleTime - bas
-            if (z <= son) {                     // geri giden/ayni damga: atla
-                if (!ex.advance()) break
-                continue
-            }
+            var z = ex.sampleTime - bas
+            if (z < 0) z = 0
+            // 6.20: Eskiden z <= son olan kareler ATILIYORDU. B-kareli
+            // akista (YouTube H.264) MediaExtractor ornekleri kodlama
+            // sirasinda PTS ile verir; PTS dizisi artan olmadigi icin
+            // karelerin ~%45'i eleniyor ve bozuk mp4 olusuyordu. Artik
+            // MediaMuxer'in istedigi ARTAN damga zorlanir, kare atilmaz.
+            if (z <= son) z = son + 1
             son = z
             bilgi.set(0, n, z, ex.sampleFlags)
             try {

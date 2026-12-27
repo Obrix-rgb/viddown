@@ -37,6 +37,7 @@ object Tercih {
     @Volatile var altyaziDosya: Boolean = true         // ayri .srt/.vtt kaydet
     @Volatile var altyaziDil: String = ""            // "" = yok; "tr" gibi
     @Volatile var altyaziOto: Int = 0                // 1 = otomatik altyazi
+    @Volatile var uyduUyum: Boolean = false            // 6.20: eski cihaz (Main profil, <=30fps, <=1080p)
     @Volatile var sonYedek: Long = 0L                  // otomatik yedek zamani
     @Volatile var arkaPlanTakip: Boolean = true        // WorkManager ile 6 saatte bir
     @Volatile var toplamBayt: Long = 0L                // bu cihazda indirilen toplam veri
@@ -68,6 +69,7 @@ object Tercih {
         diziTut = sp.getInt("dizi_tut", 0)
         bosEsikMb = sp.getInt("bos_esik", 0)
         tekDokunus = sp.getBoolean("tek_dokunus", false)
+        uyduUyum = sp.getBoolean("uydu", false)
         altyaziDosya = sp.getBoolean("altyazi_dosya", true)
         altyaziDil = sp.getString("altyazi_dil", "") ?: ""
         altyaziOto = sp.getInt("altyazi_oto", 0)
@@ -126,6 +128,7 @@ object Tercih {
         yaz { putInt("dizi_tut", diziTut) }
     }
     fun tekDokunusKaydet(a: Boolean) { tekDokunus = a; yaz { putBoolean("tek_dokunus", a) } }
+    fun uyduKaydet(a: Boolean) { uyduUyum = a; yaz { putBoolean("uydu", a) } }
     fun altyaziKaydet(a: Boolean) { altyaziDosya = a; yaz { putBoolean("altyazi_dosya", a) } }
 
     fun altyaziDilKaydet(dil: String, oto: Int) {

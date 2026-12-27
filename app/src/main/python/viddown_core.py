@@ -2473,6 +2473,500 @@ def _mp4_stbl(stsd, tr, ctts):
     return _mp4_box(b"stbl", bytes(parca))
 
 
+# ====================================================================
+# 6.20: MP4 (fMP4 / duz) -> MP4 birlestirme — ffmpeg YOK, MediaMuxer YOK
+#
+# YouTube'un DASH dosyalari PARCALI (fragmented) MP4'dir (moof/trun) ve
+# H.264 B-kare icerir. 6.7'den 6.19'a kadar bu parcalar Android'in
+# MediaMuxer'i ile birlestiriliyordu. MediaMuxer ornek zamanlarinin ARTAN
+# olmasini zorunlu tuttugu icin B-kareli akista karelerin bir kismi
+# ELENIYORDU (olculdu: 22450 karenin 10057'si = %45). hdfilmcehennemi gibi
+# siteler TS -> ts_mp4 yolundan gectigi icin onlar dogru uretiliyordu ve
+# eski uydu alicilarinda ACILIYORDU.
+#
+# Bu bolum mp4 dosyalarini okuyup `_mp4_yaz()` yazicimizla yeniden yazar:
+# DTS/PTS (ctts) dogru, avcC/hvcC/esds girdiden birebir korunur.
+# ====================================================================
+
+_M4_SR = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
+          16000, 12000, 11025, 8000, 7350]
+
+
+def _m4_boxlar(veri, bas, son):
+    i = bas
+    while i + 8 <= son:
+        sz = struct.unpack_from(">I", veri, i)[0]
+        typ = bytes(veri[i + 4:i + 8])
+        hdr = 8
+        if sz == 1:
+            if i + 16 > son:
+                break
+            sz = struct.unpack_from(">Q", veri, i + 8)[0]
+            hdr = 16
+        elif sz == 0:
+            sz = son - i
+        if sz < hdr or i + sz > son + 8:
+            break
+        yield typ, i + hdr, min(i + sz, son)
+        i += sz
+
+
+def _m4_esds_asc(veri, bas=0):
+    """esds kutusundan AudioSpecificConfig baytlarini cikarir."""
+    p = bas + 4                      # version + flags
+    n = len(veri)
+    while p < n:
+        etiket = veri[p]
+        p += 1
+        uz = 0
+        for _ in range(4):
+            if p >= n:
+                return b""
+            b = veri[p]
+            p += 1
+            uz = (uz << 7) | (b & 0x7F)
+            if not (b & 0x80):
+                break
+        if p + uz > n:
+            uz = n - p
+        govde = veri[p:p + uz]
+        if etiket == 0x03:            # ES_Descriptor
+            if len(govde) < 3:
+                return b""
+            q = 3
+            fl = govde[2]
+            if fl & 0x80:
+                q += 2
+            if fl & 0x40:
+                q += 1 + (govde[q] if q < len(govde) else 0)
+            if fl & 0x20:
+                q += 2
+            a = _m4_esds_asc(b"\x00\x00\x00\x00" + govde[q:], 0)
+            if a:
+                return a
+        elif etiket == 0x04:          # DecoderConfigDescriptor
+            a = _m4_esds_asc(b"\x00\x00\x00\x00" + govde[13:], 0)
+            if a:
+                return a
+        elif etiket == 0x05:          # DecoderSpecificInfo
+            return bytes(govde)
+        p += uz
+    return b""
+
+
+def _m4_asc_coz(asc):
+    """(ornekleme hizi, kanal sayisi, profil)"""
+    if not asc:
+        return 44100, 2, 2
+    b0 = asc[0]
+    b1 = asc[1] if len(asc) > 1 else 0
+    aot = (b0 >> 3) & 0x1F
+    sfi = ((b0 & 0x07) << 1) | (b1 >> 7)
+    kanal = (b1 >> 3) & 0x0F
+    sr = _M4_SR[sfi] if sfi < len(_M4_SR) else 44100
+    return sr, (kanal if 0 < kanal < 8 else 2), aot
+
+
+class _M4Oku:
+    """MP4 dosyasindan TEK izin orneklerini kodlama sirasinda okur."""
+
+    def __init__(self, yol):
+        self.yol = yol
+        self.f = open(yol, "rb")
+        self.n = os.path.getsize(yol)
+        self.iz = None
+        self.parcali = False
+        self._trex = {}
+        self._win_bas = -1
+        self._win = b""
+
+    # ------------------------------------------------ baslik / kutu
+    def _baslik(self, off):
+        self.f.seek(off)
+        h = self.f.read(16)
+        if len(h) < 8:
+            return None
+        sz = struct.unpack(">I", h[:4])[0]
+        typ = h[4:8]
+        hdr = 8
+        if sz == 1:
+            if len(h) < 16:
+                return None
+            sz = struct.unpack(">Q", h[8:16])[0]
+            hdr = 16
+        elif sz == 0:
+            sz = self.n - off
+        if sz < 8:
+            return None
+        return typ, sz, hdr
+
+    def _moov(self):
+        off = 0
+        while off < self.n - 8:
+            b = self._baslik(off)
+            if not b:
+                break
+            typ, sz, hdr = b
+            if typ == b"moov":
+                self.f.seek(off + hdr)
+                return self.f.read(sz - hdr)
+            off += sz
+        return b""
+
+    def _oku(self, off, adet):
+        """Toplu (pencere) okuma: her ornek icin ayri syscall olmasin."""
+        if adet <= 0:
+            return b""
+        if self._win_bas <= off and off + adet <= self._win_bas + len(self._win):
+            b = off - self._win_bas
+            return self._win[b:b + adet]
+        self.f.seek(off)
+        veri = self.f.read(max(adet, 4 * 1048576))
+        self._win_bas = off
+        self._win = veri
+        return veri[:adet]
+
+    # ------------------------------------------------ iz bilgileri
+    def kur(self, tur):
+        """tur: b"vide" veya b"soun". Iz bilgilerini yukler."""
+        moov = self._moov()
+        if not moov:
+            raise RuntimeError("MP4: moov kutusu yok")
+        for t, b, s in _m4_boxlar(moov, 0, len(moov)):
+            if t == b"mvex":
+                for t2, b2, s2 in _m4_boxlar(moov, b, s):
+                    if t2 == b"trex":
+                        tid = struct.unpack_from(">I", moov, b2 + 4)[0]
+                        self._trex[tid] = {
+                            "sure": struct.unpack_from(">I", moov, b2 + 12)[0],
+                            "boyut": struct.unpack_from(">I", moov, b2 + 16)[0],
+                            "bayrak": struct.unpack_from(">I", moov, b2 + 20)[0],
+                        }
+            elif t == b"trak":
+                iz = self._trak(moov, b, s)
+                if iz and iz["tur"] == tur:
+                    self.iz = iz
+        if self.iz is None:
+            raise RuntimeError("MP4: '%s' izi yok" % tur.decode("latin1"))
+        self.parcali = bool(self._trex)
+        return self.iz
+
+    def _trak(self, moov, b, s):
+        iz = {"tur": b"", "ts": 1, "id": 0, "entry": b"", "w": 0, "h": 0,
+              "cocuk": {}, "stts": [], "ctts": [], "stsz": [], "stsz_sabit": 0,
+              "stco": [], "stsc": [], "stss": set()}
+        for t, cb, cs in _m4_boxlar(moov, b, s):
+            if t == b"tkhd":
+                ver = moov[cb]
+                o = cb + 4 + (8 if ver == 0 else 16)
+                iz["id"] = struct.unpack_from(">I", moov, o)[0]
+            elif t == b"mdia":
+                for t2, mb2, ms2 in _m4_boxlar(moov, cb, cs):
+                    if t2 == b"mdhd":
+                        ver = moov[mb2]
+                        o = mb2 + 4 + (8 if ver == 0 else 16)
+                        iz["ts"] = struct.unpack_from(">I", moov, o)[0] or 1
+                    elif t2 == b"hdlr":
+                        iz["tur"] = bytes(moov[mb2 + 8:mb2 + 12])
+                    elif t2 == b"minf":
+                        self._stbl(moov, mb2, ms2, iz)
+        return iz
+
+    def _stbl(self, moov, b, s, iz):
+        # minf -> stbl (stsd/stts/... stbl'nin icindedir)
+        for tb, b3, s3 in _m4_boxlar(moov, b, s):
+            if tb == b"stbl":
+                b, s = b3, s3
+                break
+        for tb, b3, s3 in _m4_boxlar(moov, b, s):
+            if tb == b"stsd":
+                o = b3 + 4
+                cnt = struct.unpack_from(">I", moov, o)[0]
+                o += 4
+                if cnt:
+                    esz = struct.unpack_from(">I", moov, o)[0]
+                    ent = bytes(moov[o:o + esz])
+                    govde = ent[8:]
+                    et = bytes(ent[4:8])
+                    iz["entry"] = et
+                    if et in (b"avc1", b"avc3", b"hev1", b"hvc1"):
+                        iz["w"] = struct.unpack_from(">H", govde, 24)[0]
+                        iz["h"] = struct.unpack_from(">H", govde, 26)[0]
+                        for ct, cbb, css in _m4_boxlar(govde, 78, len(govde)):
+                            iz["cocuk"][ct] = bytes(govde[cbb:css])
+                    else:
+                        for ct, cbb, css in _m4_boxlar(govde, 28, len(govde)):
+                            iz["cocuk"][ct] = bytes(govde[cbb:css])
+            elif tb == b"stts":
+                cnt = struct.unpack_from(">I", moov, b3 + 4)[0]
+                p = b3 + 8
+                for _ in range(cnt):
+                    n2, d = struct.unpack_from(">II", moov, p)
+                    iz["stts"].append((n2, d))
+                    p += 8
+            elif tb == b"ctts":
+                ver = moov[b3]
+                cnt = struct.unpack_from(">I", moov, b3 + 4)[0]
+                p = b3 + 8
+                for _ in range(cnt):
+                    n2, of = struct.unpack_from(">Ii" if ver == 1 else ">II", moov, p)
+                    iz["ctts"].append((n2, of))
+                    p += 8
+            elif tb == b"stsz":
+                iz["stsz_sabit"] = struct.unpack_from(">I", moov, b3 + 4)[0]
+                cnt = struct.unpack_from(">I", moov, b3 + 8)[0]
+                if iz["stsz_sabit"] == 0:
+                    p = b3 + 12
+                    for _ in range(cnt):
+                        iz["stsz"].append(struct.unpack_from(">I", moov, p)[0])
+                        p += 4
+                else:
+                    iz["stsz"] = [iz["stsz_sabit"]] * cnt
+            elif tb == b"stsc":
+                cnt = struct.unpack_from(">I", moov, b3 + 4)[0]
+                p = b3 + 8
+                for _ in range(cnt):
+                    iz["stsc"].append(struct.unpack_from(">III", moov, p))
+                    p += 12
+            elif tb == b"stco":
+                cnt = struct.unpack_from(">I", moov, b3 + 4)[0]
+                p = b3 + 8
+                for _ in range(cnt):
+                    iz["stco"].append(struct.unpack_from(">I", moov, p)[0])
+                    p += 4
+            elif tb == b"co64":
+                cnt = struct.unpack_from(">I", moov, b3 + 4)[0]
+                p = b3 + 8
+                for _ in range(cnt):
+                    iz["stco"].append(struct.unpack_from(">Q", moov, p)[0])
+                    p += 8
+            elif tb == b"stss":
+                cnt = struct.unpack_from(">I", moov, b3 + 4)[0]
+                p = b3 + 8
+                for _ in range(cnt):
+                    iz["stss"].add(struct.unpack_from(">I", moov, p)[0])
+                    p += 4
+
+    # ------------------------------------------------ ornekler
+    def ornekler(self):
+        if self.parcali:
+            return self._parcali_ornekler()
+        return self._duz_ornekler()
+
+    def _parcali_ornekler(self):
+        iz = self.iz
+        tid = iz["id"]
+        trex = self._trex.get(tid, {})
+        dts = 0
+        off = 0
+        while off < self.n - 8:
+            b = self._baslik(off)
+            if not b:
+                break
+            typ, sz, hdr = b
+            if typ != b"moof":
+                off += sz
+                continue
+            self.f.seek(off + hdr)
+            moof = self.f.read(sz - hdr)
+            taban = off
+            for t, mb, ms in _m4_boxlar(moof, 0, len(moof)):
+                if t != b"traf":
+                    continue
+                fl = 0
+                tf_tid = 0
+                def_sure = def_boyut = def_bayrak = 0
+                base_off = None
+                tfdt = None
+                trunlar = []
+                for t2, b2, s2 in _m4_boxlar(moof, mb, ms):
+                    if t2 == b"tfhd":
+                        fl = struct.unpack_from(">I", moof, b2)[0] & 0xFFFFFF
+                        tf_tid = struct.unpack_from(">I", moof, b2 + 4)[0]
+                        p = b2 + 8
+                        if fl & 0x1:
+                            base_off = struct.unpack_from(">Q", moof, p)[0]
+                            p += 8
+                        if fl & 0x2:
+                            p += 4
+                        if fl & 0x8:
+                            def_sure = struct.unpack_from(">I", moof, p)[0]
+                            p += 4
+                        if fl & 0x10:
+                            def_boyut = struct.unpack_from(">I", moof, p)[0]
+                            p += 4
+                        if fl & 0x20:
+                            def_bayrak = struct.unpack_from(">I", moof, p)[0]
+                            p += 4
+                    elif t2 == b"tfdt":
+                        ver = moof[b2]
+                        tfdt = (struct.unpack_from(">Q", moof, b2 + 4)[0]
+                                if ver == 1 else
+                                struct.unpack_from(">I", moof, b2 + 4)[0])
+                    elif t2 == b"trun":
+                        trunlar.append((b2, s2))
+                if tf_tid != tid:
+                    continue
+                if tfdt is not None:
+                    dts = tfdt
+                if base_off is None:
+                    base_off = taban
+                if not def_sure:
+                    def_sure = trex.get("sure", 0)
+                if not def_boyut:
+                    def_boyut = trex.get("boyut", 0)
+                if not def_bayrak:
+                    def_bayrak = trex.get("bayrak", 0)
+                veri_off = base_off
+                for tb2, ts2 in trunlar:
+                    vf = struct.unpack_from(">I", moof, tb2)[0]
+                    ver = vf >> 24
+                    tfl = vf & 0xFFFFFF
+                    cnt = struct.unpack_from(">I", moof, tb2 + 4)[0]
+                    p = tb2 + 8
+                    if tfl & 0x1:
+                        doff = struct.unpack_from(">i", moof, p)[0]
+                        p += 4
+                        veri_off = base_off + doff
+                    fsf = None
+                    if tfl & 0x4:
+                        fsf = struct.unpack_from(">I", moof, p)[0]
+                        p += 4
+                    for i in range(cnt):
+                        sure = def_sure
+                        boyut = def_boyut
+                        bayrak = fsf if (fsf is not None and i == 0) else def_bayrak
+                        co = 0
+                        if tfl & 0x100:
+                            sure = struct.unpack_from(">I", moof, p)[0]
+                            p += 4
+                        if tfl & 0x200:
+                            boyut = struct.unpack_from(">I", moof, p)[0]
+                            p += 4
+                        if tfl & 0x400:
+                            bayrak = struct.unpack_from(">I", moof, p)[0]
+                            p += 4
+                        if tfl & 0x800:
+                            co = struct.unpack_from(
+                                ">i" if ver == 1 else ">I", moof, p)[0]
+                            p += 4
+                        yield {"dts": dts, "co": co, "boyut": boyut,
+                               "off": veri_off,
+                               "anahtar": ((bayrak >> 16) & 1) == 0}
+                        dts += sure
+                        veri_off += boyut
+            off += sz
+
+    def _duz_ornekler(self):
+        iz = self.iz
+        stts = []
+        for sayi, delta in iz["stts"]:
+            stts.extend([delta] * sayi)
+        ctts = []
+        for sayi, of in iz["ctts"]:
+            ctts.extend([of] * sayi)
+        boyutlar = iz["stsz"]
+        stsc = iz["stsc"]
+        stss = iz["stss"]
+        dts = 0
+        ornek = 0
+        for ci, c_off in enumerate(iz["stco"], start=1):
+            # bu chunk'taki ornek sayisi (stsc)
+            n = 0
+            for ilk, adet, _ in stsc:
+                if ilk <= ci:
+                    n = adet
+                else:
+                    break
+            o = c_off
+            for _ in range(n):
+                if ornek >= len(boyutlar):
+                    return
+                b = boyutlar[ornek]
+                co = ctts[ornek] if ornek < len(ctts) else 0
+                yield {"dts": dts, "co": co, "boyut": b, "off": o,
+                       "anahtar": (ornek + 1) in stss or not stss}
+                dts += stts[ornek] if ornek < len(stts) else 0
+                o += b
+                ornek += 1
+
+
+class _M4VK:
+    """Video izi -> `_mp4_yaz()` yazicisinin bekledigi arayuz."""
+
+    def __init__(self, yol):
+        self.ok = _M4Oku(yol)
+        iz = self.ok.kur(b"vide")
+        self.hevc = iz["entry"] in (b"hev1", b"hvc1")
+        self.sps = iz["cocuk"].get(b"avcC") or iz["cocuk"].get(b"hvcC") or b""
+        self.pps = self.sps
+        self.vps = self.sps
+        self.boyut = (iz["w"], iz["h"])
+        self._avcc = iz["cocuk"].get(b"avcC") or b""
+        self._hvcc = iz["cocuk"].get(b"hvcC") or b""
+        self.ts = iz["ts"] or 1
+        if not self.sps:
+            raise RuntimeError("MP4: video parametre kumesi (avcC/hvcC) yok")
+
+    def ornekler(self):
+        ts = self.ts
+        for s in self.ok.ornekler():
+            d90 = (s["dts"] * 90000) // ts
+            p90 = ((s["dts"] + s["co"]) * 90000) // ts
+            veri = self.ok._oku(s["off"], s["boyut"])
+            if len(veri) < s["boyut"]:
+                veri = veri + b"\x00" * (s["boyut"] - len(veri))
+            yield {"pts": p90, "dts": d90, "veri": veri,
+                   "anahtar": s["anahtar"]}
+
+    def avcc(self):
+        return self._avcc
+
+    def hvcc(self):
+        return self._hvcc
+
+
+class _M4AK:
+    """Ses izi -> `_mp4_yaz()` yazicisinin bekledigi arayuz."""
+
+    def __init__(self, yol):
+        self.ok = _M4Oku(yol)
+        iz = self.ok.kur(b"soun")
+        self._asc = b""
+        if b"esds" in iz["cocuk"]:
+            self._asc = _m4_esds_asc(iz["cocuk"][b"esds"])
+        self.sr, self.kanal, _ = _m4_asc_coz(self._asc)
+        self.ts = iz["ts"] or self.sr
+        if not self._asc:
+            raise RuntimeError("MP4: ses yapilandirmasi (esds/ASC) yok")
+
+    def ornekler(self):
+        ts = self.ts
+        for s in self.ok.ornekler():
+            p90 = ((s["dts"] + s["co"]) * 90000) // ts
+            veri = self.ok._oku(s["off"], s["boyut"])
+            if len(veri) < s["boyut"]:
+                veri = veri + b"\x00" * (s["boyut"] - len(veri))
+            yield p90, veri
+
+    def asc(self):
+        return self._asc
+
+
+def mp4_birlestir(video, ses, cikti, ilerleme=None, kapsam=""):
+    """video.mp4 + ses.m4a -> tek mp4 (ffmpeg'siz, MediaMuxer'siz)."""
+    vk = _M4VK(video)
+    ak = _M4AK(ses) if ses and os.path.isfile(ses) and \
+        os.path.getsize(ses) > 0 else None
+    toplam = 0
+    try:
+        toplam = os.path.getsize(video) + (os.path.getsize(ses) if ak else 0)
+    except Exception:
+        toplam = 0
+    return _mp4_yaz(vk, ak, cikti, ilerleme=ilerleme, kapsam=kapsam,
+                    toplam=toplam)
+
+
 def ts_iki(video, ses, cikti):
     """Kotlin'den cagrilir: iki TS dosyasini tek, sesli TS'ye birlestirir."""
     try:
@@ -2518,6 +3012,18 @@ def _altyazi_tasi(klasor, outdir, ad):
     return cikti
 
 
+def _m4_dosya_mi(yol):
+    """ISO-BMFF (mp4/m4a/mov) mi? Ilk kutu ftyp/moov/moof/free ise evet."""
+    try:
+        with open(yol, "rb") as f:
+            h = f.read(12)
+        if len(h) < 8:
+            return False
+        return h[4:8] in (b"ftyp", b"moov", b"moof", b"free", b"styp", b"skip")
+    except Exception:
+        return False
+
+
 def _tek_dosya(klasor, onek):
     """`onek.ext` bicimindeki indirilmis dosyayi bulur."""
     try:
@@ -2536,7 +3042,7 @@ def _tek_dosya(klasor, onek):
 
 
 def _indir_parcali(yt_dlp, url, hj, klasor, cb, yh, hz, kesit,
-                   alt_dil="", alt_oto=0):
+                   alt_dil="", alt_oto=0, uydu=0):
     """ffmpeg YOKKEN videoyu ve sesi AYRI indirir.
 
     Amac: yt-dlp'nin "merging of multiple formats but ffmpeg is not
@@ -2555,12 +3061,31 @@ def _indir_parcali(yt_dlp, url, hj, klasor, cb, yh, hz, kesit,
       - Ses secicisi yanlislikla sesi de gomulu TEK dosyayi secmisse (b)
         onunla birlestirme yapilmaz: o dosya zaten tamdir.
     """
-    if yh:
+    # 6.20: "Eski cihaz uyumu" (uydu alicisi / TV): H.264 Main profil,
+    # en cok 30 fps, en cok 1080p. YouTube 1080p60 High profil (avc1.6400xx)
+    # ve 60 fps akis eski alicilarda ACILMIYOR.
+    hh = int(yh or 0)
+    if int(uydu or 0) == 1:
+        if hh <= 0 or hh > 1080:
+            hh = 1080
+        vsecs = [
+            ("bv*[height<=%d][fps<=30][vcodec^=avc1.4d][ext=mp4]/"
+             "bv*[height<=%d][fps<=30][vcodec^=avc1][ext=mp4]/"
+             "bv*[height<=%d][fps<=30][ext=mp4]/"
+             "bv*[height<=%d][fps<=30]" % (hh, hh, hh, hh)),
+            ("bv*[height<=%d][vcodec^=avc1.4d][ext=mp4]/"
+             "bv*[height<=%d][vcodec^=avc1][ext=mp4]/"
+             "bv*[height<=%d][ext=mp4]" % (hh, hh, hh)),
+            "bv*[height<=%d]/bv*/b[height<=%d]/b" % (hh, hh),
+        ]
+        asecs = ["ba[acodec^=mp4a][ext=m4a]/ba[acodec^=mp4a]/ba",
+                 "ba/b"]
+    elif hh:
         vsecs = [
             ("bv*[height<=%d][vcodec^=avc1][ext=mp4]/"
              "bv*[height<=%d][vcodec^=avc1]/"
-             "bv*[height<=%d][ext=mp4]/bv*[height<=%d]" % (yh, yh, yh, yh)),
-            "bv*[height<=%d]/bv*/b[height<=%d]/b" % (yh, yh),
+             "bv*[height<=%d][ext=mp4]/bv*[height<=%d]" % (hh, hh, hh, hh)),
+            "bv*[height<=%d]/bv*/b[height<=%d]/b" % (hh, hh),
         ]
     else:
         vsecs = ["bv*[vcodec^=avc1][ext=mp4]/bv*",
@@ -2958,7 +3483,8 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 int(j.get("liste") or 0) != 1:
             try:
                 v, a = _indir_parcali(yt_dlp, j["url"], hj, yt_klasor, cb,
-                                      yh, hz, kesit, alt_dil, alt_oto)
+                                      yh, hz, kesit, alt_dil, alt_oto,
+                                      int(j.get("uydu") or 0))
                 alt_yollar = _altyazi_tasi(yt_klasor, outdir, ad)
                 if not a:
                     # sitede tek dosyada ses vardi: birlestirmeye gerek yok
@@ -2973,7 +3499,51 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                                "altyazilar": alt_yollar,
                                "boyut_mb": round(
                                    os.path.getsize(hedef0) / 1048576.0, 1)})
+                # 6.20: video + ses PARCALARINI biz birlestiriyoruz (MP4 -> MP4).
+                # Eskiden Android'in MediaMuxer'i yapiyordu; o, ornek
+                # zamanlarinin ARTAN olmasini zorunlu tuttugu icin B-kareli
+                # akista karelerin ~%45'ini eliyor ve bozuk/oynatilamayan mp4
+                # uretiyordu (eski uydu alicilari acmiyordu). Simdi cikti
+                # ts_mp4 ile ayni yazicidan cikiyor: DTS/PTS dogru.
+                e_m4 = None
+                if _m4_dosya_mi(v) and _m4_dosya_mi(a):
+                    try:
+                        cb.onProgress(96.0, 0.0, 0.0, 0.0, 0, "MP4'e ceviriyor")
+                        hedef_mp4 = os.path.join(outdir, ad + ".mp4")
+
+                        def _m4_il(bayt, top):
+                            try:
+                                if top > 0:
+                                    cb.onProgress(96.0 + 3.5 * bayt / top,
+                                                  bayt / 1048576.0, 0.0, 0.0, 0,
+                                                  "MP4'e ceviriyor")
+                            except Exception:
+                                pass
+
+                        mp4_birlestir(v, a, hedef_mp4, ilerleme=_m4_il,
+                                      kapsam=cb.kapsam)
+                        _sil_klasor(yt_klasor)
+                        cb.onProgress(100.0, 0.0, 0.0, 0.0, 0, "Tamam")
+                        return _j({"dosya": hedef_mp4,
+                                   "altyazi": (alt_yollar[0] if alt_yollar else ""),
+                                   "altyazilar": alt_yollar,
+                                   "boyut_mb": round(
+                                       os.path.getsize(hedef_mp4) / 1048576.0, 1)})
+                    except Exception as e_m4:
+                        try:
+                            if os.path.isfile(hedef_mp4):
+                                os.remove(hedef_mp4)
+                        except Exception:
+                            pass
+                        if "IPTAL" in str(e_m4):
+                            raise
+                        try:
+                            cb.onProgress(96.0, 0.0, 0.0, 0.0, 0,
+                                          "Birlestiriliyor (yedek)")
+                        except Exception:
+                            pass
                 return _j({"parcalar": [v, a], "birlestir": 1,
+                           "m4_hata": (str(e_m4)[:200] if e_m4 else ""),
                            "altyazi": (alt_yollar[0] if alt_yollar else ""),
                            "altyazilar": alt_yollar,
                            "boyut_mb": round((os.path.getsize(v) +

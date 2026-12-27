@@ -812,6 +812,8 @@ object Arayuz {
             put("altyazi_dosya", if (Tercih.altyaziDosya) 1 else 0)
             put("altyazi_dil", Tercih.altyaziDil)
             put("altyazi_oto", Tercih.altyaziOto)
+            // 6.20: eski cihaz (uydu alicisi/TV) uyumu
+            put("uydu", if (Tercih.uyduUyum) 1 else 0)
         }
     }
 

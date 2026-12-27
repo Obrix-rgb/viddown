@@ -646,7 +646,9 @@ class DownloadService : Service() {
                         // 6.18: Python'un MP4 cevirme hatasi kaybolmasin
                         val mp4Hata = r.optString("mp4_hata") +
                             (if (r.optString("ts_hata").isNotBlank())
-                                " | ts: " + r.optString("ts_hata") else "")
+                                " | ts: " + r.optString("ts_hata") else "") +
+                            (if (r.optString("m4_hata").isNotBlank())
+                                " | mp4: " + r.optString("m4_hata") else "")
                         if (mp4Hata.isNotBlank()) {
                             try {
                                 Kayit.ekle(this, "indirme",

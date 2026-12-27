@@ -598,6 +598,11 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             isChecked = Tercih.altyaziDosya
             setOnCheckedChangeListener { _, a -> Tercih.altyaziKaydet(a) }
         }
+        // 6.20: eski uydu alicisi / TV uyumu (Main profil, <=30 fps, <=1080p)
+        v.findViewById<MaterialSwitch>(R.id.uydu).apply {
+            isChecked = Tercih.uyduUyum
+            setOnCheckedChangeListener { _, a -> Tercih.uyduKaydet(a) }
+        }
         // Varsayilan alt yazi dili: indirme penceresinde hazir secili gelir
         v.findViewById<MaterialSwitch>(R.id.altyaziDosya).setOnLongClickListener {
             val adlar = arrayOf("Yok", "Turkce (tr)", "Ingilizce (en)", "Otomatik: Turkce",
