@@ -173,13 +173,26 @@ object Depo {
         kaydet(c, oku(c).map { if (it.id == id) { it.yildiz = yildiz; it } else it })
     }
 
-    /** Ayni video daha once indirildi mi? (url veya ad benzerligi) */
+    /**
+     * Ayni video daha once indirildi mi?
+     *
+     * 6.19: Eskiden AD benzerligi de "yinelenen" sayiliyordu. Tarayici
+     * yakalamasinda ad manifest dosyasindan geldigi icin ("master.txt")
+     * farkli filmler ayni adi aliyor, "Bu video zaten indirilmis" uyarisi
+     * YANLIS video icin cikiyordu. Artik:
+     *   - adres ayni ise (sorgu/parca haric) -> yinelenen
+     *   - ad ayni ise YALNIZ ad ANLAMLIysa ("master", "index", "video"
+     *     gibi genel adlar sayilmaz)
+     */
     fun yinelenen(c: Context, url: String, ad: String): Is? {
-        val temizUrl = url.substringBefore("?").lowercase()
+        val temizUrl = url.substringBefore("?").substringBefore("#").lowercase()
+        val adT = ad.trim()
         return oku(c).firstOrNull {
-            it.hata.isBlank() &&
-                (it.url.substringBefore("?").lowercase() == temizUrl ||
-                    (ad.length > 6 && it.ad.equals(ad, true)))
+            if (it.hata.isNotBlank()) return@firstOrNull false
+            val u = it.url.substringBefore("?").substringBefore("#").lowercase()
+            if (u.isNotBlank() && u == temizUrl) return@firstOrNull true
+            adT.length >= 8 && !Ad.generikMi(adT) &&
+                it.ad.trim().equals(adT, ignoreCase = true)
         }
     }
 

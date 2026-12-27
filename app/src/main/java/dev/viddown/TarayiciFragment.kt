@@ -31,6 +31,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private lateinit var akis: MaterialButton
     private var masaustu = false
     @Volatile private var sayfaUrl = ""
+    /** 6.19: acik sayfanin basligi (dosya adi onerisi icin). */
+    @Volatile private var sayfaBaslik = ""
     /** #19: sekme + kendi geri/ileri gecmisi. */
     private class Sekme(var url: String) {
         val gecmis = ArrayList<String>()
@@ -164,6 +166,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     // Gezinme gecmisi: baslik WebView'den, adres cubugundan bagimsiz
                     try {
                         val b = v?.title ?: ""
+                        sayfaBaslik = b ?: ""
                         TarayiciGecmisi.ekle(u, if (b.isNullOrBlank()) "" else b)
                     } catch (t: Throwable) { }
                 }
@@ -576,6 +579,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             // farkli sayfa: eski akislari at
             Sniffer.clear()
             taranan.clear()
+            sayfaBaslik = ""
         }
         oturumKaydet()
         sayac()
@@ -630,6 +634,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         )
                     } else {
                         val f = this@TarayiciFragment
+                        Ad.basligiDuzelt(r, sayfaBaslik, sayfaUrl)
                         Arayuz.kaliteSec(f, r) { sec, ses ->
                             Arayuz.iseVer(f, null, r, sec, ses, h)
                         }
@@ -1635,6 +1640,11 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         .show()
                 } else {
                     Profil.basarili(c.url)
+                    // 6.19: manifest adi ("master.txt") yerine sayfa basligi
+                    // ("Dexter 1. Sezon 5. Bolum" -> "Dexter S01E05")
+                    Ad.basligiDuzelt(
+                        son, sayfaBaslik, sayfaHedef.ifBlank { sayfaUrl }
+                    )
                     Arayuz.kaliteSec(this, son) { sec, ses ->
                         Arayuz.iseVer(this, c, son, sec, ses, basSon)
                     }

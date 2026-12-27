@@ -627,7 +627,12 @@ object Arayuz {
     ) {
         val c2 = f.requireContext()
         val etiket = o.optString("etiket")
-        val baslik = info.optString("baslik", "video")
+        val baslik0 = info.optString("baslik", "video")
+        // 6.19: manifest adi ("master.txt", "index.m3u8") anlamsiz: URL'den
+        // anlamli bir ad uret (dizi ise S01E05 eklenir).
+        val baslik = if (baslik0.isBlank() || Ad.generikMi(baslik0))
+            Ad.oner("", o.optString("url"), baslik0).ifBlank { baslik0 }
+        else baslik0
         val siteAdi = c?.host ?: ""
         val hamAd = (baslik.substringBeforeLast(".").ifBlank { "video" }) +
             (if (etiket.isNotBlank()) " " + etiket else "")
@@ -985,7 +990,9 @@ object Arayuz {
 
     /** Sayfa basligini alir (yalnizca ad tahmini icin). */
     private fun sayfaAdi(c: Context, link: String): String =
-        link.substringAfter("//").substringAfter("/").ifBlank { "video" }.take(60)
+        Ad.slugAd(link).ifBlank {
+            link.substringAfter("//").substringAfter("/").ifBlank { "video" }
+        }.take(60)
 
     private fun hataDlg(c: Context, bas: String, mesaj: String) {
         AlertDialog.Builder(c)

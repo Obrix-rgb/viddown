@@ -2518,6 +2518,23 @@ def _altyazi_tasi(klasor, outdir, ad):
     return cikti
 
 
+def _tek_dosya(klasor, onek):
+    """`onek.ext` bicimindeki indirilmis dosyayi bulur."""
+    try:
+        for f in sorted(os.listdir(klasor)):
+            if not f.startswith(onek + "."):
+                continue
+            if f.endswith((".part", ".ytdl", ".srt", ".vtt", ".json3", ".jpg",
+                           ".webp", ".png", ".temp")):
+                continue
+            p = os.path.join(klasor, f)
+            if os.path.isfile(p) and os.path.getsize(p) > 0:
+                return p
+    except Exception:
+        pass
+    return ""
+
+
 def _indir_parcali(yt_dlp, url, hj, klasor, cb, yh, hz, kesit,
                    alt_dil="", alt_oto=0):
     """ffmpeg YOKKEN videoyu ve sesi AYRI indirir.
@@ -2526,43 +2543,70 @@ def _indir_parcali(yt_dlp, url, hj, klasor, cb, yh, hz, kesit,
     installed" hatasini tamamen ortadan kaldirmak. Iki parca iner, birlestirmeyi
     Android'in kendi MediaMuxer'i yapar (Kotlin: Birlestir.kt). Yeniden kodlama
     yok, kalite kaybi yok.
+
+    6.19:
+      - YouTube bazi videolarda yalniz DASH (video-only + audio-only) format
+        sunar; "tek dosyada ses" (best) hic yoktur. Eski kod bu durumda
+        "Requested format is not available" hatasi veriyordu. Artik parcali
+        seciciler kademeli denenir (once avc1/mp4, sonra herhangi bir kodek,
+        sonra tek dosya) ve hata mesaji GERCEK sebebi soyler.
+      - YouTube ara sira 403 veriyor (gecici). Her parca 3 kez denenir
+        (taze extract_info ile; URL'ler yenilenir).
+      - Ses secicisi yanlislikla sesi de gomulu TEK dosyayi secmisse (b)
+        onunla birlestirme yapilmaz: o dosya zaten tamdir.
     """
     if yh:
-        vsec = ("bv*[height<=%d][vcodec^=avc1][ext=mp4]/"
-                "bv*[height<=%d][vcodec^=avc1]/"
-                "bv*[height<=%d][ext=mp4]/bv*[height<=%d]/b[height<=%d]"
-                % (yh, yh, yh, yh, yh))
+        vsecs = [
+            ("bv*[height<=%d][vcodec^=avc1][ext=mp4]/"
+             "bv*[height<=%d][vcodec^=avc1]/"
+             "bv*[height<=%d][ext=mp4]/bv*[height<=%d]" % (yh, yh, yh, yh)),
+            "bv*[height<=%d]/bv*/b[height<=%d]/b" % (yh, yh),
+        ]
     else:
-        vsec = "bv*[vcodec^=avc1][ext=mp4]/bv*/b"
-    asec = "ba[acodec^=mp4a][ext=m4a]/ba[acodec^=mp4a]/ba/b"
+        vsecs = ["bv*[vcodec^=avc1][ext=mp4]/bv*",
+                 "bv*/b"]
+    asecs = ["ba[acodec^=mp4a][ext=m4a]/ba[acodec^=mp4a]/ba",
+             "ba/b"]
 
-    def tek(sec, onek, etiket, alt=False):
-        o = _ydl_opts(klasor, hj, cb=cb, ffmpeg_bin="", yukseklik=0,
-                      mod="mp4", hiz=hz, kesit=kesit, altyazi=alt,
-                      alt_dil=alt_dil, alt_oto=alt_oto)
-        o["format"] = sec
-        o["outtmpl"] = {"default": os.path.join(klasor, onek + ".%(ext)s")}
-        with yt_dlp.YoutubeDL(o) as y:
-            y.extract_info(url, download=True)
-        for f in sorted(os.listdir(klasor)):
-            if not f.startswith(onek + "."):
-                continue
-            if f.endswith((".part", ".ytdl", ".srt", ".vtt", ".json3")):
-                continue
-            p = os.path.join(klasor, f)
-            if os.path.isfile(p) and os.path.getsize(p) > 0:
-                return p
-        return ""
+    def tek(secs, onek, etiket, alt=False):
+        sonhata = ""
+        for deneme in range(3):
+            for sec in secs:
+                o = _ydl_opts(klasor, hj, cb=cb, ffmpeg_bin="", yukseklik=0,
+                              mod="mp4", hiz=hz, kesit=kesit, altyazi=alt,
+                              alt_dil=alt_dil, alt_oto=alt_oto)
+                o["format"] = sec
+                o["outtmpl"] = {"default": os.path.join(klasor, onek + ".%(ext)s")}
+                info = None
+                try:
+                    with yt_dlp.YoutubeDL(o) as y:
+                        info = y.extract_info(url, download=True)
+                except Exception as e:
+                    sonhata = "%s: %s" % (type(e).__name__, str(e)[:240])
+                    if "Requested format is not available" in sonhata:
+                        continue              # secici uymadi: sonrakini dene
+                    break                     # ag hatasi: tekrar dene
+                p = _tek_dosya(klasor, onek)
+                if p:
+                    return p, (info or {})
+            if deneme < 2:
+                time.sleep(1.5 * (deneme + 1))
+        raise RuntimeError("%s parcasi indirilemedi: %s" %
+                           (etiket, sonhata or "bilinmeyen hata"))
 
+    cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Video indiriliyor")
+    v, vi = tek(vsecs, "v", "Video", alt=bool(alt_dil))
+    if not v:
+        raise RuntimeError("video parcasi indirilemedi")
+    cb.onProgress(50.0, 0.0, 0.0, 0.0, 0, "Ses indiriliyor")
+    a, ai = tek(asecs, "a", "Ses")
+    # "Ses" secicisi tek dosyada sesi gomulu formati sectiyse: tekrar indirme
     try:
-        cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Video indiriliyor")
-        v = tek(vsec, "v", "Video", alt=bool(alt_dil))
-        if not v:
-            raise RuntimeError("video parcasi indirilemedi")
-        cb.onProgress(50.0, 0.0, 0.0, 0.0, 0, "Ses indiriliyor")
-        a = tek(asec, "a", "Ses")
+        rq = (ai.get("requested_downloads") or [{}])[0]
+        if a and rq.get("vcodec") not in (None, "none"):
+            a = ""                       # video zaten sesli: birlestirme gerekmez
     except Exception:
-        raise
+        pass
     cb.onProgress(90.0, 0.0, 0.0, 0.0, 0, "Birlestiriliyor")
     return v, a
 
@@ -2935,12 +2979,18 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                            "boyut_mb": round((os.path.getsize(v) +
                                               os.path.getsize(a)) / 1048576.0, 1)})
             except Exception as e_p:
-                # Parcali yol olmadi: normal yola don (progressive tek dosya)
-                Kayit_yok = str(e_p)[:160]
+                # 6.19: Parcali yol denendi ve BASARISIZ. Eskiden burada
+                # birlesmesiz "best[...]" secicisine dusuluyordu; YouTube'un
+                # yalniz DASH sunan videolarinda o secici her zaman
+                # "Requested format is not available" diyor ve GERCEK sebebi
+                # (403, ag, kodek...) gizliyordu. Artik gercek hata bildirilir.
+                if "IPTAL" in str(e_p):
+                    raise
                 try:
                     cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Tek dosya deneniyor")
                 except Exception:
                     pass
+                raise RuntimeError(str(e_p)[:700])
 
         try:
             info = None

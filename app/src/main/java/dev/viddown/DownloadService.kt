@@ -232,10 +232,51 @@ class DownloadService : Service() {
             EYLEM_DEVAM -> duraklatKapat()
         }
 
+        // 6.19: ARKA PLANDAYKEN de indirme + birlestirme kesilmesin diye
+        // servis suresince CPU uyanik tutulur (is basina ayri kilit zaten var
+        // ama 2 saatlik zaman asimi dolabiliyordu).
+        servisKilitAl()
+
         if (calisiyor.compareAndSet(false, true)) {
             Thread { dongu() }.start()
         }
         return START_NOT_STICKY
+    }
+
+    // ------------------------------------------------ 6.19 arka plan
+
+    private var servisKilit: PowerManager.WakeLock? = null
+
+    private fun servisKilitAl() {
+        try {
+            if (servisKilit?.isHeld == true) return
+            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            servisKilit = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "viddown:servis")
+                .apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            Kayit.ekle(this, "servis", "ekran/CPU kilidi alindi (arka plan)")
+        } catch (t: Throwable) { }
+    }
+
+    private fun servisKilitBirak() {
+        try {
+            servisKilit?.release()
+        } catch (t: Throwable) { }
+        servisKilit = null
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Kullanici uygulamayi "son uygulamalar"dan kaydirip atti. Indirmeler
+        // servis olarak devam eder; parca klasoru + `devam` kaydi diskte.
+        Kayit.ekle(this, "servis", "uygulama listeden kapatildi; indirmeler suruyor")
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        servisKilitBirak()
+        super.onDestroy()
     }
 
     // ------------------------------------------------ duraklat / iptal
@@ -288,6 +329,7 @@ class DownloadService : Service() {
 
     private fun durdur() {
         try {
+            servisKilitBirak()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         } catch (t: Throwable) { }
@@ -512,7 +554,7 @@ class DownloadService : Service() {
         try {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             kilit = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "viddown:indirme")
-            kilit.acquire(2 * 60 * 60 * 1000L)
+            kilit.acquire(6 * 60 * 60 * 1000L)
         } catch (t: Throwable) { }
 
         val klasor = File(getExternalFilesDir("Download") ?: filesDir, "").apply { mkdirs() }
@@ -643,6 +685,8 @@ class DownloadService : Service() {
                             val ap = par?.optString(1) ?: ""
                             islem.asama = "Birlestiriliyor"
                             Isler.haber()
+                            Kayit.ekle(this, "indirme",
+                                "birlestirme (MediaMuxer): " + islem.ad.take(40))
                             val guvenli = islem.ad
                                 .replace(Regex("[\\\\/:*?\"<>|]"), "_")
                                 .take(100).ifBlank { "video" }

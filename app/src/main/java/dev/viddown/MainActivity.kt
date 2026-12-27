@@ -29,6 +29,18 @@ class MainActivity : AppCompatActivity() {
         else -> IndirmelerFragment()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // 6.19: tani — arka plana gecerken kac isin surdugunu kaydet
+        try {
+            val n = DownloadService.bekleyen()
+            if (n > 0) {
+                Kayit.ekle(this, "yonetim",
+                    "uygulama arka plana alindi · " + n + " is suruyor")
+            }
+        } catch (t: Throwable) { }
+    }
+
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         setContentView(R.layout.activity_main)
