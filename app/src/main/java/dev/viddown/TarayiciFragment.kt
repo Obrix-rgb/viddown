@@ -30,6 +30,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private lateinit var adres: EditText
     private lateinit var akis: View
     private lateinit var akisSayi: TextView
+    @Volatile private var duruk = false
     private var masaustu = false
     @Volatile private var sayfaUrl = ""
     /** 6.19: acik sayfanin basligi (dosya adi onerisi icin). */
@@ -888,7 +889,53 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
     override fun onPause() {
         oturumKaydet()
+        // 6.24: uygulama arka plana gecerken de calan video/ses dursun
+        if (!isHidden) medyaDurdur(true)
         super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!isHidden) medyaDurdur(false)
+    }
+
+    /**
+     * 6.24: sekmeler `hide/show` ile degistigi icin onPause cagrilmiyor.
+     * Tarayicidan cikinca (Indirmeler/Geçmiş/Ayarlar) WebView'in calan
+     * video/sesini durdur; geri donunce timerlari tekrar ac.
+     */
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        medyaDurdur(hidden)
+    }
+
+    private fun medyaDurdur(durdur: Boolean) {
+        if (!this::web.isInitialized) return
+        duruk = durdur
+        try {
+            if (durdur) {
+                // Once JS ile calan tum <video>/<audio> ogelerini duraklat,
+                // sonra WebView'i duraklat (biraz gecikmeyle ki JS yine kosabilsin).
+                web.evaluateJavascript(
+                    "(function(){function p(w){try{var l=w.document.querySelectorAll('video,audio');" +
+                        "for(var i=0;i<l.length;i++){try{l[i].pause()}catch(e){}}}catch(e){}" +
+                        "try{for(var j=0;j<w.frames.length;j++){p(w.frames[j])}}catch(e){}}" +
+                        "p(window);return '1'})()",
+                    null
+                )
+                web.postDelayed({
+                    if (!this::web.isInitialized) return@postDelayed
+                    if (!duruk) return@postDelayed   // hizli donuste tekrar duraklatma
+                    try {
+                        web.onPause()
+                        web.pauseTimers()
+                    } catch (t: Throwable) { }
+                }, 140L)
+            } else {
+                web.onResume()
+                web.resumeTimers()
+            }
+        } catch (t: Throwable) { }
     }
 
     // ------------------------------------------------ listeler

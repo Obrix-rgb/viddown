@@ -37,6 +37,7 @@ Tek APK, arm64, sunucu yok, hesap yok, reklam yok.
 - **Site başına eşzamanlılık sınırı** — 429/ban riskini azaltır
 - **Depolama kuralları** — dizi başına son N bölüm, boş alan eşiğinde temizlik
 - **Tek kopya** — dosya yalnızca `Downloads/Viddown` (veya seçtiğin klasörde) tutulur; uygulama içinde kopya bırakılmaz
+- **Tarayıcıdan çıkınca video durur** — İndirmeler / Geçmiş / Ayarlar sekmesine geçince ya da uygulama arka plana alınınca WebView'de çalan video ve ses duraklar (kaldığın yer korunur, geri dönünce oynat'a basarsın)
 - **Tarayıcı geçmişi** — gezilen sayfalar diske yazılır; Geçmiş sekmesinde "Tarayıcı" bölümünde listelenir, adres çubuğuna uzun basınca son sayfalar çıkar
 - **Oturum hatırlama** — uygulama son açık sekmede ve tarayıcıdaki sekmelerle açılır
 - **Arka plan takibi** — WorkManager 6 saatte bir takip listesini kontrol eder; uygulama kapalıyken de yeni bölüm bulunur
