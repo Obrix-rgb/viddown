@@ -157,6 +157,12 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.29**
+- **Güncelleme diyaloğu modernleştirildi.** Eski düz `AlertDialog` (başlık + tek parça uzun metin) gitti; yerine **yuvarlak köşeli kart**: üstte indirme ikonu, büyük başlık **“Güncelleme gerekli”**, altında **sürüm rozeti** (`v6.29`), kısa açıklama, **biçimlendirilmiş sürüm notları** (kaydırılabilir) ve altta **“Çıkış” + “İndir”** düğmeleri (yeşil hap). En altta küçük “Şu anki sürüm: v6.28 · 49,4 MB” satırı.
+- **Sürüm notları artık okunur hale geliyor:** `Guncelleme.notlariBicimle()` — `### başlık` → kalın+büyük, `- madde` → `•`, `**kalın**` → kalın, `` `kod` `` → düz, `[metin](adres)` → **yeşil tıklanabilir bağlantı** (LinkMovementMethod). Uzun notlarda liste en çok ekranın %34'ü kadar yüksek olur, içinden kaydırılır.
+- Davranış aynı: diyalog **kapatılamaz**, düğmeler diyaloğu kapatmaz (güncelleme kurulana kadar kapı kapalı); dışına dokunma / geri tuşu etkisiz; `onResume`'da yeniden açılır.
+- Yeni kaynaklar: `layout/dialog_guncelleme.xml`, `drawable/dialog_kart.xml` (28dp kart), `drawable/ic_guncelleme.xml`, `drawable/guncelleme_rozet.xml`, `style/Tema.Viddown.Guncelleme` (şeffaf pencere + koyu karartma).
+
 **6.28**
 - **Sosyal bölümünden YouTube girdisi kaldırıldı.** YouTube zaten “Bağlantıdan indir” ile çalışıyor ve girişli videolar için Tarayıcı sekmesi + çerez (`cookies.txt`) yolu var; sosyal ekranda ayrı bir YouTube giriş kartı gereksizdi. Kalan kartlar: **Instagram, TikTok, Facebook**.
 - Başlık açıklaması, bağlantı kutusu ipucu ve README bu listeye göre güncellendi. `Cerez.kt`'nin YouTube çerezlerini `cookies.txt`'e yazması **duruyor** (Tarayıcı'da YouTube'a giriş yapılırsa yt-dlp yine kullanır).

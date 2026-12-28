@@ -6,6 +6,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.app.AlertDialog
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import com.google.android.material.navigation.NavigationBarView
@@ -257,7 +261,7 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------ 6.15 zorunlu guncelleme
 
-    private var zorunluDiyalog: AlertDialog? = null
+    private var zorunluDiyalog: android.app.Dialog? = null
 
     /**
      * ZORUNLU GUNCELLEME KAPISI (6.15+).
@@ -288,23 +292,55 @@ class MainActivity : AppCompatActivity() {
     private fun zorunluGoster(s: Guncelleme.Sonuc) {
         if (isFinishing || isDestroyed) return
         if (zorunluDiyalog?.isShowing == true) return
-        val d = AlertDialog.Builder(this)
-            .setTitle("Güncelleme gerekli: v" + s.surum)
-            .setMessage(
-                "Bu sürüm artık kullanılamaz. Devam etmek için v" + s.surum +
-                    " sürümünü kurmalısın.\n\nŞu anki sürüm: v" +
-                    BuildConfig.VERSION_NAME +
-                    (if (s.boyutMb > 0) "\nBoyut: %.1f MB".format(s.boyutMb) else "") +
-                    (if (s.notlar.isNotBlank()) "\n\n" + s.notlar.take(500) else "")
-            )
-            .setCancelable(false)
-            .setPositiveButton("İndir", null)
-            .setNegativeButton("Çıkış", null)
-            .create()
+
+        // 6.29: modern kart diyalogu (eski duz AlertDialog metin yigini gitti)
+        val v = layoutInflater.inflate(R.layout.dialog_guncelleme, null)
+        val rozet = v.findViewById<TextView>(R.id.guncRozet)
+        rozet.text = "v" + s.surum
+
+        val alt = v.findViewById<TextView>(R.id.guncAlt)
+        alt.text = "v" + s.surum + " yayınlandı. Bu sürüm artık kullanılamaz — " +
+            "devam etmek için güncellemen gerekiyor."
+
+        val kaydir = v.findViewById<ScrollView>(R.id.guncKaydir)
+        val notTV = v.findViewById<TextView>(R.id.guncNotlar)
+        val notlar = s.notlar.trim()
+        if (notlar.isBlank()) {
+            kaydir.visibility = View.GONE
+        } else {
+            notTV.text = Guncelleme.notlariBicimle(this, notlar)
+            // baglantilar tiklanabilsin
+            notTV.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            // uzun notlarda pencere ekrani kaplamasin: en cok %34 yukseklik
+            notTV.post {
+                try {
+                    val enCok = (resources.displayMetrics.heightPixels * 0.34).toInt()
+                    if (kaydir.height > enCok) {
+                        kaydir.layoutParams.height = enCok
+                        kaydir.requestLayout()
+                    }
+                } catch (t: Throwable) { }
+            }
+        }
+
+        val bilgi = v.findViewById<TextView>(R.id.guncBilgi)
+        bilgi.text = buildString {
+            append("Şu anki sürüm: v").append(BuildConfig.VERSION_NAME)
+            if (s.boyutMb > 0) append("  \u00b7  ").append("%.1f MB".format(s.boyutMb))
+        }
+
+        val d = android.app.Dialog(this, R.style.Tema_Viddown_Guncelleme)
+        d.setContentView(v)
+        d.setCancelable(false)
         d.setCanceledOnTouchOutside(false)
-        d.show()
+        try {
+            d.window?.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+            )
+        } catch (t: Throwable) { }
+
         // Butonlar diyalogu KAPATMAZ: guncelleme kurulana kadar ekran kapali kalir.
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        v.findViewById<View>(R.id.guncIndir).setOnClickListener {
             val adres = s.adres.ifBlank { Guncelleme.githubYeniSurumSayfasi() }
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(adres)))
@@ -318,7 +354,16 @@ class MainActivity : AppCompatActivity() {
                 Arayuz.tost(this, "Tarayıcı açılamadı — adres panoya kopyalandı")
             }
         }
-        d.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { finishAffinity() }
+        v.findViewById<View>(R.id.guncCikis).setOnClickListener {
+            try { d.dismiss() } catch (t: Throwable) { }
+            finishAffinity()
+        }
+
+        d.show()
+        try {
+            val en = (resources.displayMetrics.widthPixels * 0.92).toInt()
+            d.window?.setLayout(en, ViewGroup.LayoutParams.WRAP_CONTENT)
+        } catch (t: Throwable) { }
         zorunluDiyalog = d
     }
 

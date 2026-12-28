@@ -67,6 +67,17 @@
         <item name="shapeAppearanceMediumComponent">@style/Sekil.Buyuk</item>
     </style>
 
+    <!-- 6.29: guncelleme diyalogu (kendi kartimizi ciziyoruz: seffaf pencere) -->
+    <style name="Tema.Viddown.Guncelleme" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:backgroundDimAmount">0.78</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+        <item name="colorSurface">@color/kart</item>
+        <item name="colorOnSurface">@color/fg</item>
+    </style>
+
     <!-- ====== sekiller ====== -->
     <style name="Sekil.Kucuk" parent="">
         <item name="cornerFamily">rounded</item>

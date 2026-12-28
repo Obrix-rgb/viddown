@@ -146,6 +146,107 @@ object Guncelleme {
     /** Bu adres bir APK indirme adresi mi? (uygulamanin yonlendirmesi icin) */
     fun githubYeniSurumSayfasi(): String = "https://github.com/$REPO/releases/latest"
 
+    // ------------------------------------------------ 6.29: notlari bicimleme
+
+    /**
+     * Surum notlarini (GitHub markdown'un kucuk bir dilimi) okunur hale
+     * getirir: `### baslik` → kalin, `- madde` → "•", `**kalin**` → kalin,
+     * `[metin](adres)` → tiklanabilir baglanti, `` `kod` `` → duz metin.
+     */
+    fun notlariBicimle(c: Context, md: String): CharSequence {
+        val sb = android.text.SpannableStringBuilder()
+        val satirlar = md.replace("\r\n", "\n").split('\n')
+        var ilk = true
+        var bosBekliyor = false
+        for (ham in satirlar) {
+            val s = ham.trimEnd()
+            val t = s.trim()
+            if (t.isEmpty()) {
+                if (!ilk) bosBekliyor = true
+                continue
+            }
+            if (!ilk) {
+                sb.append("\n")
+                if (bosBekliyor) sb.append("\n")
+            }
+            ilk = false
+            bosBekliyor = false
+
+            val baslik = Regex("^#{1,6}\\s+(.*)$").find(t)
+            if (baslik != null) {
+                val a = sb.length
+                satirEkle(sb, baslik.groupValues[1], c)
+                sb.setSpan(
+                    android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    a, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                sb.setSpan(
+                    android.text.style.RelativeSizeSpan(1.08f),
+                    a, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                continue
+            }
+            val madde = Regex("^[-*•]\\s+(.*)$").find(t)
+            if (madde != null) {
+                sb.append("•  ")
+                satirEkle(sb, madde.groupValues[1], c)
+                continue
+            }
+            if (t == "---" || t == "***") continue
+            if (t.startsWith("> ")) { sb.append("  "); satirEkle(sb, t.removePrefix("> "), c); continue }
+            satirEkle(sb, t, c)
+        }
+        return sb
+    }
+
+    private val HARIC = Regex(
+        "\\*\\*(.+?)\\*\\*|__(.+?)__|`([^`]+)`|\\[([^\\]]+)]\\(([^)\\s]+)\\)"
+    )
+
+    private fun satirEkle(sb: android.text.SpannableStringBuilder, s: String, c: Context) {
+        var i = 0
+        for (m in HARIC.findAll(s)) {
+            if (m.range.first > i) sb.append(s.substring(i, m.range.first))
+            val g = m.groups
+            val a = sb.length
+            when {
+                g[1] != null -> {
+                    sb.append(g[1]!!.value)
+                    sb.setSpan(
+                        android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                        a, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+                g[2] != null -> {
+                    sb.append(g[2]!!.value)
+                    sb.setSpan(
+                        android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                        a, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+                g[3] != null -> sb.append(g[3]!!.value)
+                g[4] != null -> {
+                    sb.append(g[4]!!.value)
+                    val adres = g[5]!!.value
+                    if (adres.startsWith("http")) {
+                        sb.setSpan(
+                            android.text.style.URLSpan(adres),
+                            a, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                        try {
+                            sb.setSpan(
+                                android.text.style.ForegroundColorSpan(c.getColor(R.color.vurgu_acik)),
+                                a, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                        } catch (t: Throwable) { }
+                    }
+                }
+            }
+            i = m.range.last + 1
+        }
+        if (i < s.length) sb.append(s.substring(i))
+    }
+
     /** Gunde en fazla bir kez, arka planda. */
     fun belkiDenetle(c: Context, sessiz: Boolean = true) {
         val simdi = System.currentTimeMillis()
