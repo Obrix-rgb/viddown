@@ -157,6 +157,13 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.30**
+- **`URLError: <urlopen error [Errno 7] No address associated with hostname>` artık bir hata değil, geçici bir kesinti.** Bu, alan adının bir an çözülemediğini söyler (Wi-Fi kopması, DNS gecikmesi, çok sayıda paralel bağlantıda çözümleyicinin yorulması). Eskiden tek parça indirilemeyince koca film **hemen "Hata"** oluyordu.
+- **Parça indirme artık DNS/bağlantı hatalarında daha çok ve daha uzun bekliyor** (`_seg`: 5 deneme, artan bekleme 1,5 → 4 → 8 → 15 sn). Bekleme sırasında **Durdur** da dinleniyor. Kalıcı hatalarda (`HTTP 403/404`, DRM, AES) hiç beklenmiyor, hemen düşüyor.
+- **Manifest isteği de tekrar deniyor:** yeni `_get_tekrar()` (4 deneme, 1 → 3 → 7 sn) — ilk `.m3u8` isteği DNS'e takılırsa indirme başlamadan düşmüyor.
+- **İş seviyesinde otomatik yeniden deneme:** `DownloadService.yenidenDenenir()` artık DNS hatalarını (`no address associated`, `getaddrinfo`, `errno 7`, `network is unreachable` …) **geçici** sayıyor → iş 2 kez daha denenir (25 sn, 50 sn bekleyerek) ve **kaldığı yerden** devam eder (inmiş parçalar saklanır, `devam` klasörü kullanılır).
+- **Anlaşılır hata metni:** hata satırı artık "İnternet bağlantısı koptu ya da alan adı çözülemedi (Wi-Fi/veri bir an kesilmiş olabilir). Yeniden dene'ye bas — indirilmiş parçalar saklanır, kaldığı yerden devam eder." ipucunu da yazıyor (hem görev kartında hem hata görüntüleyicide).
+
 **6.29**
 - **Güncelleme diyaloğu modernleştirildi.** Eski düz `AlertDialog` (başlık + tek parça uzun metin) gitti; yerine **yuvarlak köşeli kart**: üstte indirme ikonu, büyük başlık **“Güncelleme gerekli”**, altında **sürüm rozeti** (`v6.29`), kısa açıklama, **biçimlendirilmiş sürüm notları** (kaydırılabilir) ve altta **“Çıkış” + “İndir”** düğmeleri (yeşil hap). En altta küçük “Şu anki sürüm: v6.28 · 49,4 MB” satırı.
 - **Sürüm notları artık okunur hale geliyor:** `Guncelleme.notlariBicimle()` — `### başlık` → kalın+büyük, `- madde` → `•`, `**kalın**` → kalın, `` `kod` `` → düz, `[metin](adres)` → **yeşil tıklanabilir bağlantı** (LinkMovementMethod). Uzun notlarda liste en çok ekranın %34'ü kadar yüksek olur, içinden kaydırılır.

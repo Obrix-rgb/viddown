@@ -812,7 +812,7 @@ class DownloadService : Service() {
                 Isler.haber()
                 Kayit.ekle(this, "indirme", "yeniden: " + islem.ad + " #" + deneme)
                 var b = 0
-                while (b < deneme * 15 && !iptalMi(islem.id) && !duraklat) {
+                while (b < deneme * 25 && !iptalMi(islem.id) && !duraklat) {
                     Thread.sleep(100)
                     b++
                 }
@@ -963,6 +963,15 @@ class DownloadService : Service() {
             "not supported", "desteklemiyor"
         )
         for (k in kalici) if (a.contains(k)) return false
+        // 6.30: DNS hatalari da gecicidir (Wi-Fi bir an kopar, alan adi
+        // cozulemez: "[Errno 7] No address associated with hostname").
+        // Eskiden bu hata tek denemede isi "Hata" yapiyordu.
+        if (a.contains("no address associated") || a.contains("getaddrinfo") ||
+            a.contains("name or service not known") || a.contains("nodename nor servname") ||
+            a.contains("errno 7") || a.contains("errno -2") || a.contains("errno -3") ||
+            a.contains("network is unreachable") || a.contains("errno 101") ||
+            a.contains("temporary failure in name resolution")
+        ) return true
         return a.contains("timeout") || a.contains("timed out") ||
             a.contains("connection") || a.contains("reset by peer") ||
             a.contains("temporary") || a.contains("too many requests") ||
@@ -972,6 +981,14 @@ class DownloadService : Service() {
     private fun ipucu(h: String): String {
         val a = h.lowercase()
         val ek = when {
+            // 6.30: DNS / ag kopmasi — en sik gorulen hata
+            a.contains("no address associated") || a.contains("getaddrinfo") ||
+                a.contains("name or service not known") || a.contains("errno 7") ||
+                a.contains("network is unreachable") ||
+                a.contains("temporary failure in name resolution") ->
+                "\n\nIpucu: Internet baglantisi koptu ya da alan adi cozulemedi " +
+                    "(Wi-Fi/veri bir an kesilmis olabilir). Yeniden dene'ye bas — " +
+                    "indirilmis parcalar saklanir, kaldigi yerden devam eder."
             a.contains("postprocessing") || a.contains("stream #") ->
                 "\n\nIpucu: Ses/video kodegi konteynere uymadi. Baska kalite dene."
             a.contains("bot") || a.contains("sign in") || a.contains("cookies") ->

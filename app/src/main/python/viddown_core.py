@@ -536,7 +536,58 @@ def _temiz(s):
     return (re.sub(r"\s+", " ", s)[:120].strip(" .") or "video")
 
 
-def _seg(url, h, yol, deneme=3, kapsam=""):
+def _ag_hatasi(e):
+    """6.30: Bu hata gecici bir AG/DNS hatasi mi? (tekrar denenmeli)
+
+    Ornek: `<urlopen error [Errno 7] No address associated with hostname>`
+    (alan adi cozulemedi — Wi-Fi koptu, DNS gec kaldi), baslanti
+    sifirlanmasi, zaman asimi, 429, 5xx. HTTP 4xx (403/404/410 ...) kalici
+    sayilir; tekrar denemek sadece zaman kaybi olur.
+    """
+    try:
+        import urllib.error
+        if isinstance(e, urllib.error.HTTPError):
+            k = getattr(e, "code", 0) or 0
+            # 408 (zaman asimi) ve 429 (cok istek) gecicidir; diger 4xx kalici
+            return k in (408, 429) or k >= 500
+    except Exception:
+        pass
+    s = str(e).lower()
+    for k in ("no address associated", "getaddrinfo", "name or service not known",
+              "nodename nor servname", "temporary failure in name resolution",
+              "errno 7", "errno -2", "errno -3", "errno -5", "errno 101", "errno 110",
+              "errno 111", "errno 104", "network is unreachable",
+              "connection reset", "remote end closed", "timed out", "timeout",
+              "connection refused", "handshake", "ssl", "broken pipe",
+              "too many requests", "429", "temporary", "try again",
+              "http error 5", " 500", " 502", " 503", " 504"):
+        if k in s:
+            return True
+    return False
+
+
+def _get_tekrar(url, h, limit=8000000, timeout=60, deneme=4):
+    """6.30: DNS/ag hatasinda artan beklemeyle tekrar dener (manifest icin)."""
+    for i in range(deneme):
+        try:
+            return _get(url, h, limit=limit, timeout=timeout)
+        except Exception as e:
+            if i == deneme - 1 or not _ag_hatasi(e):
+                raise
+            b = (1.0, 3.0, 7.0)[min(i, 2)]
+            t0 = time.time()
+            while time.time() - t0 < b:
+                time.sleep(0.3)
+
+
+def _seg(url, h, yol, deneme=5, kapsam=""):
+    """Tek parcayi indirir.
+
+    6.30: DNS / baglanti hatalarinda ARTAN beklemeyle daha cok deneme
+    (1.5, 4, 8, 15 sn). Eskiden 3 deneme x 1.2 sn idi; Wi-Fi bir an
+    kopunca (`No address associated with hostname`) koca film "Hata"
+    olup duruyordu. Kalici hatalarda (HTTP 403/404) hic beklenmez.
+    """
     for i in range(deneme):
         try:
             _iptal_kontrol(kapsam)
@@ -547,10 +598,17 @@ def _seg(url, h, yol, deneme=3, kapsam=""):
                 f.write(data)
             os.replace(gecici, yol)
             return len(data)
-        except Exception:
+        except Exception as e:
             if i == deneme - 1:
                 raise
-            time.sleep(1.2)
+            if not _ag_hatasi(e):
+                raise
+            bekle = (1.5, 4.0, 8.0, 15.0)[min(i, 3)]
+            # bekleme sirasinda da iptal (Durdur) dinlenir
+            t0 = time.time()
+            while time.time() - t0 < bekle:
+                _iptal_kontrol(kapsam)
+                time.sleep(0.35)
 
 
 def _klasor_dolu(klasor):
@@ -795,11 +853,11 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0,
         bilgi = {}
     bilgi["kayma"] = 0.0
     kapsam = getattr(cb, "kapsam", "") or ""
-    raw, final = _get(pl, h)
+    raw, final = _get_tekrar(pl, h)
     d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
     if d["master"] and d["variants"]:
         vs = sorted(d["variants"], key=lambda x: -(x["h"] or 0))
-        raw, final = _get(vs[0]["url"], h)
+        raw, final = _get_tekrar(vs[0]["url"], h)
         d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
     if d["drm"]:
         raise RuntimeError("DRM korumali")

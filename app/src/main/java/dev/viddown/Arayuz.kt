@@ -69,6 +69,12 @@ object Arayuz {
                 "oynat, sonra Akislar listesinde [M] isaretli olani sec."
             a.contains("timeout") || a.contains("timed out") ->
                 "Baglanti zaman asimina ugradi. Agi kontrol edip tekrar dene."
+            // 6.30: DNS / ag kopmasi
+            a.contains("no address associated") || a.contains("getaddrinfo") ||
+                a.contains("name or service not known") || a.contains("errno 7") ||
+                a.contains("network is unreachable") ->
+                "Internet baglantisi koptu ya da alan adi cozulemedi.\n\n" +
+                    "Wi-Fi/veriyi kontrol edip yeniden dene; inen parcalar saklanir."
             a.contains("ffmpeg") ->
                 "Bu akista ses ayri geliyor ve birlestirme basarisiz oldu."
             else -> hata.take(700)
