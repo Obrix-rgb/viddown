@@ -157,6 +157,13 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.32**
+- **"Güvenlik doğrulaması başarılı diyor ama siyah ekranda takılıyor" düzeltildi.** Kök neden: 6.24'te eklenen "sekmeden çıkınca videoyu durdur" kodu `web.pauseTimers()` çağırıyordu — bu çağrı **tüm uygulamadaki WebView'lerin JavaScript zamanlayıcılarını** durdurur (global). Tarayıcı sekmesinden çıkıldığında 140 ms sonra bu çağrı geliyor, ama Sosyal sekmesi kendi WebView'ini o sırada çoktan uyandırmış oluyor → sayfadaki tüm JavaScript (Cloudflare doğrulaması, giriş yönlendirmesi, oynatıcı) donuyor ve sayfa **siyah** kalıyordu. Aynı şey bir WebView duraklatıldığında diğer tüm sayfaları da etkiliyordu ("hiçbir sitede açılmıyor").
+- Artık `pauseTimers()` / `resumeTimers()` hiç çağrılmıyor. Sadece o WebView'un kendi `onPause()` / `onResume()`'u + `<video>/<audio>` öğelerini duraklatan JS kullanılıyor (video yine durur, sayfa donmaz).
+- **Üçüncü taraf çerezleri açıldı** (Tarayıcı sekmesi): Cloudflare Turnstile / reCAPTCHA doğrulaması iframe içinden çerez yazar; çerez kabul edilmezse doğrulama geçer ama sayfa yüklenmez.
+- **JS `alert`/`confirm` pencereleri artık görünüyor** (`WebChromeClient`) — WebView'de varsayılan olarak hiç görünmezlerdi; bazı siteler/pop'lar orada bekler.
+- **Yükleme hataları artık sessiz kalmıyor:** ana çerçeve yüklenemezse `Ayarlar → Olay kaydı`'na `web · yuklenemedi: …` yazılır + kısa bir uyarı gösterilir. Konsol hataları da kayda düşer.
+
 **6.31**
 - **"Başka akış dene" listesi baştan yazıldı (1DM tarzı).** Her satırda artık: **akış adı**, **mavi adres** (dokun → tarayıcıda açılır), ve altında **bilgi satırı** — `~996.5 MB · 5805 parça · 1080p · 1h36m46s · Dil: Türkçe`. Bilgiler liste açılırken arka planda **`akis_bilgi`** ile tek tek alınır ve satırlar dolar (önce "Sorgulanıyor…" yazar).
 - **Sırala:** listenin altındaki **"Sırala: …"** düğmesi → *Boyut (büyük → küçük)* · *Süre (uzun → kısa)* · *Ad (A → Z)* · *Parça sayısı* · *Varsayılan (en iyi aday önce)*. Varsayılan: boyut.

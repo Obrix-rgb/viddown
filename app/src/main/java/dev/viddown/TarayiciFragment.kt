@@ -107,6 +107,59 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         web.addJavascriptInterface(Kopru(), "VD")
         web.setBackgroundColor(0xFF06140C.toInt())
 
+        // 6.32: ucuncu taraf cerezleri + JS alert/confirm pencereleri.
+        // Cloudflare/reCAPTCHA dogrulamasi iframe icinde cerez yazar; cerez
+        // kabul edilmezse dogrulama "basarili" der ama sayfa yuklenmez
+        // (siyah ekranda takılma). JS alert'leri de WebChromeClient olmadan
+        // hic gorunmez ve bazi siteler orada bekler.
+        try {
+            val cm = android.webkit.CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(web, true)
+        } catch (t: Throwable) { }
+
+        web.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onJsAlert(
+                v: WebView?, u: String?, mesaj: String?, sonuc: android.webkit.JsResult?
+            ): Boolean {
+                try {
+                    AlertDialog.Builder(requireContext())
+                        .setTitle("Sayfa")
+                        .setMessage(mesaj ?: "")
+                        .setPositiveButton("Tamam") { _, _ -> try { sonuc?.confirm() } catch (t: Throwable) { } }
+                        .setCancelable(false)
+                        .show()
+                } catch (t: Throwable) { try { sonuc?.cancel() } catch (x: Throwable) { } }
+                return true
+            }
+
+            override fun onJsConfirm(
+                v: WebView?, u: String?, mesaj: String?, sonuc: android.webkit.JsResult?
+            ): Boolean {
+                try {
+                    AlertDialog.Builder(requireContext())
+                        .setTitle("Sayfa")
+                        .setMessage(mesaj ?: "")
+                        .setPositiveButton("Tamam") { _, _ -> try { sonuc?.confirm() } catch (t: Throwable) { } }
+                        .setNegativeButton("İptal") { _, _ -> try { sonuc?.cancel() } catch (t: Throwable) { } }
+                        .setCancelable(false)
+                        .show()
+                } catch (t: Throwable) { try { sonuc?.cancel() } catch (x: Throwable) { } }
+                return true
+            }
+
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
+                try {
+                    val s = m?.message() ?: return true
+                    val sv = (m.messageLevel().name).lowercase()
+                    if (sv.contains("error")) {
+                        Kayit.ekle(requireContext(), "web", s.take(160))
+                    }
+                } catch (t: Throwable) { }
+                return true
+            }
+        }
+
         web.webViewClient = object : WebViewClient() {
 
             override fun shouldInterceptRequest(
@@ -186,6 +239,20 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 if (u.startsWith("http") || u.startsWith("about:")) return false
                 try { startActivity(Intent(Intent.ACTION_VIEW, r.url)) } catch (t: Throwable) { }
                 return true
+            }
+
+            // 6.32: yukleme hatasini sessizce yutma (siyah ekran teshisi)
+            override fun onReceivedError(
+                v: WebView?, r: WebResourceRequest?, e: android.webkit.WebResourceError?
+            ) {
+                try {
+                    if (r?.isForMainFrame != true) return
+                    val aciklama = e?.description?.toString() ?: "hata"
+                    Kayit.ekle(requireContext(), "web",
+                        "yuklenemedi: " + aciklama.take(120) + " · " + (r.url?.host ?: ""))
+                    if (isAdded) Arayuz.tost(requireContext(),
+                        "Sayfa yuklenemedi: " + aciklama.take(60))
+                } catch (t: Throwable) { }
             }
         }
 
@@ -929,12 +996,15 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     if (!duruk) return@postDelayed   // hizli donuste tekrar duraklatma
                     try {
                         web.onPause()
-                        web.pauseTimers()
+                        // DIKKAT (6.32): web.pauseTimers() GLOBALDIR — tum
+                        // WebView'lerin (Sosyal, oteki sekmeler) JS zamanlayicilarini
+                        // da durdurur. Bir WebView duraklatinca Sosyal'deki sayfa
+                        // (Cloudflare dogrulamasi, betikler) siyah ekranda kalıyordu.
+                        // Onun icin yalnizca bu WebView'in onPause()'u cagrilir.
                     } catch (t: Throwable) { }
                 }, 140L)
             } else {
                 web.onResume()
-                web.resumeTimers()
             }
         } catch (t: Throwable) { }
     }

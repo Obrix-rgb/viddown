@@ -316,12 +316,13 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
                     if (!duruk) return@postDelayed
                     try {
                         web.onPause()
-                        web.pauseTimers()
+                        // 6.32: pauseTimers/resumeTimers GLOBALDIR (tum WebView'ler).
+                        // Tarayici sekmesindeki bir duraklatma Sosyal'deki sayfayi
+                        // (Cloudflare dogrulamasi) siyah ekranda birakabiliyordu.
                     } catch (t: Throwable) { }
                 }, 140L)
             } else {
                 web.onResume()
-                web.resumeTimers()
             }
         } catch (t: Throwable) { }
     }
@@ -349,6 +350,23 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
             userAgentString = Arayuz.UA_MOBIL
         }
         web.setBackgroundColor(0xFF06140C.toInt())
+
+        // 6.32: JS alert/confirm pencereleri (giris dogrulamalari orada bekleyebilir)
+        web.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onJsAlert(
+                v: WebView?, u: String?, mesaj: String?, sonuc: android.webkit.JsResult?
+            ): Boolean {
+                try {
+                    AlertDialog.Builder(requireContext())
+                        .setTitle("Sayfa")
+                        .setMessage(mesaj ?: "")
+                        .setPositiveButton("Tamam") { _, _ -> try { sonuc?.confirm() } catch (t: Throwable) { } }
+                        .setCancelable(false)
+                        .show()
+                } catch (t: Throwable) { try { sonuc?.cancel() } catch (x: Throwable) { } }
+                return true
+            }
+        }
 
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
