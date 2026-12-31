@@ -33,6 +33,12 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private lateinit var akisSayi: TextView
     @Volatile private var duruk = false
     private var masaustu = false
+    /** 6.36: Cloudflare/guvenlik dogrulamasi surerken yakalayici devre disi kalir. */
+    @Volatile private var dogrulamaAktif = false
+    private var dogrulamaUrl = ""
+    private var dogrulamaBasladi = 0L
+    private var dogrulamaYenileme = 0
+    private var dogrulamaTost = 0L
     @Volatile private var sayfaUrl = ""
     /** 6.19: acik sayfanin basligi (dosya adi onerisi icin). */
     @Volatile private var sayfaBaslik = ""
@@ -76,8 +82,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
         v.findViewById<View>(R.id.masaustu).setOnClickListener {
             masaustu = !masaustu
+            // 6.36: sabit UA yerine WebView'in kendi Chromium surumuyle tutarli UA
             web.settings.userAgentString =
-                if (masaustu) Arayuz.UA_MASAUSTU else Arayuz.UA_MOBIL
+                if (masaustu) Arayuz.masaustuUA(requireContext())
+                else Arayuz.chromeUA(requireContext())
             web.settings.useWideViewPort = true
             web.reload()
             Arayuz.tost(requireContext(), if (masaustu) "Masaustu site" else "Mobil site")
@@ -102,7 +110,12 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             useWideViewPort = true
             loadWithOverviewMode = true
-            userAgentString = if (masaustu) Arayuz.UA_MASAUSTU else Arayuz.UA_MOBIL
+            // 6.36: sabit UA (= Chrome/124 + "Pixel 7") KALDIRILDI. Gercek motor
+            // yeni Chromium'dur ve istege kendi Sec-CH-UA ipuclarini ekler; sabit
+            // UA bu basliklarla celisiyordu -> Cloudflare dogrulamasi gecse bile
+            // sayfa gosterilmiyordu. Artik UA, WebView'un kendi surumunden turetilir.
+            userAgentString = if (masaustu) Arayuz.masaustuUA(requireContext())
+            else Arayuz.chromeUA(requireContext())
         }
         web.addJavascriptInterface(Kopru(), "VD")
         web.setBackgroundColor(0xFF06140C.toInt())
@@ -129,6 +142,11 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
             private fun engelle(r: WebResourceRequest): WebResourceResponse? {
                 val u = r.url.toString()
+
+                // 6.36: guvenlik dogrulamasi (Cloudflare) surerken HIC bir istege
+                // karismayiz: ne engelleme, ne ek ag istegi, ne de yakalama.
+                // Dogrulama sayfasi kendi script/fetch'lerini engelsiz yurutmeli.
+                if (dogrulamaAktif) return null
 
                 // --- reklam / izleyici engelleme ---
                 // 6.33: SAYFANIN KENDISI (ana cerceve) ASLA engellenmez.
@@ -175,20 +193,31 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     adresDegisti(u)
                 }
                 jsEnjekte(v, u)
+                // 6.36: dogrulama sayfasi basladi -> yakalayiciyi durdur, taniyi yaz
+                if (dogrulamaSayfasiMi(u)) dogrulamaBasla(u)
+                else if (u != null && !u.startsWith("about:")) dogrulamaAktif = false
             }
 
             override fun onPageFinished(v: WebView?, u: String?) {
                 if (u != null && u.isNotBlank() && !u.startsWith("about:")) {
                     adresDegisti(u)
                     // Gezinme gecmisi: baslik WebView'den, adres cubugundan bagimsiz
-                    try {
-                        val b = v?.title ?: ""
-                        sayfaBaslik = b ?: ""
-                        TarayiciGecmisi.ekle(u, if (b.isNullOrBlank()) "" else b)
-                    } catch (t: Throwable) { }
+                    if (!dogrulamaSayfasiMi(u)) {
+                        try {
+                            val b = v?.title ?: ""
+                            sayfaBaslik = b ?: ""
+                            TarayiciGecmisi.ekle(u, if (b.isNullOrBlank()) "" else b)
+                        } catch (t: Throwable) { }
+                    }
                 }
                 jsEnjekte(v, u)
                 sayac()
+                if (dogrulamaSayfasiMi(u)) {
+                    dogrulamaBekle(v)
+                } else {
+                    dogrulamaAktif = false
+                    cerezYaz()
+                }
             }
 
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -260,6 +289,131 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             v.evaluateJavascript(JS_ADRES, null)
             v.evaluateJavascript(JS_UZUN, null)
         } catch (t: Throwable) { }
+    }
+
+    // ------------------------------------------------ 6.36: dogrulama (Cloudflare)
+
+    private fun dogrulamaBasla(u: String?) {
+        if (u.isNullOrBlank()) return
+        dogrulamaAktif = true
+        if (u == dogrulamaUrl) return
+        dogrulamaUrl = u
+        dogrulamaYenileme = 0
+        dogrulamaBasladi = System.currentTimeMillis()
+        try {
+            val c = requireContext()
+            Kayit.ekle(c, "web", "dogrulama sayfasi: " + uriHost(u))
+        } catch (t: Throwable) { }
+        saatKontrol(u)
+    }
+
+    /** Dokunmadan, dogrulama surerken yeniden yuklemeyi dener.
+     *  Once Cloudflare cerezleri tazelenir (eski UA/depo ile kalmis `cf_clearance`
+     *  yeni UA'ya uymadigi icin dogrulama dongusu olabiliyor). */
+    private fun dogrulamaBekle(v: WebView?) {
+        try {
+            v?.postDelayed({
+                try {
+                    if (!isAdded || !this::web.isInitialized) return@postDelayed
+                    val simdi = web.url ?: return@postDelayed
+                    if (!dogrulamaSayfasiMi(simdi)) return@postDelayed
+                    if (System.currentTimeMillis() - dogrulamaBasladi < 9000) return@postDelayed
+                    val host = uriHost(simdi)
+                    when (dogrulamaYenileme) {
+                        0 -> {
+                            dogrulamaYenileme = 1
+                            cfCerezSil(host)
+                            Kayit.ekle(requireContext(), "web", "dogrulama takildi: cerez tazelenip yeniden yukleniyor (" + host + ")")
+                            web.reload()
+                        }
+                        else -> {
+                            dogrulamaYenileme = 2
+                            Kayit.ekle(requireContext(), "web", "dogrulama gecmedi: " + host +
+                                " · UA=" + Arayuz.uaOzet(requireContext()) +
+                                (if (masaustu) " · masaustu" else ""))
+                            if (System.currentTimeMillis() - dogrulamaTost > 60000L) {
+                                dogrulamaTost = System.currentTimeMillis()
+                                Arayuz.tost(
+                                    requireContext(),
+                                    "Site dogrulamasi gecmedi (Cloudflare). Linki uzun basip dis tarayicida acabilirsin."
+                                )
+                            }
+                        }
+                    }
+                } catch (t: Throwable) { }
+            }, 11000L)
+        } catch (t: Throwable) { }
+    }
+
+    /** Cloudflare'in oturum cerezleri: bayat `cf_clearance` dogrulama dongusu yapar. */
+    private fun cfCerezSil(host: String) {
+        if (host.isBlank()) return
+        try {
+            val cm = android.webkit.CookieManager.getInstance()
+            val eski = cm.getCookie("https://" + host) ?: ""
+            for (ad in listOf("cf_clearance", "__cf_bm", "cf_chl_2", "cf_chl_prog", "cf_chl_rc_m")) {
+                if (eski.contains(ad + "=")) {
+                    cm.setCookie("https://" + host, ad + "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/")
+                }
+            }
+            cm.flush()
+        } catch (t: Throwable) { }
+    }
+
+    /** Cerezleri diske yaz (uygulama olurse oturum kaybolmasin). */
+    private fun cerezYaz() {
+        try { android.webkit.CookieManager.getInstance().flush() } catch (t: Throwable) { }
+    }
+
+    /** Cihaz saati sunucudan ne kadar sapmis? (ms, pozitif = cihaz ileri) */
+    private fun saatKontrol(u: String?) {
+        val ctx = context?.applicationContext ?: return
+        val host = uriHost(u ?: return)
+        if (host.isBlank()) return
+        tarayici.execute {
+            try {
+                var bag: HttpURLConnection? = null
+                var farkMs: Long? = null
+                try {
+                    bag = (URL("https://" + host + "/").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "HEAD"
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                        instanceFollowRedirects = false
+                        useCaches = false
+                        setRequestProperty("User-Agent", Arayuz.chromeUA(ctx))
+                    }
+                    val t = bag.getHeaderField("Date")
+                    if (!t.isNullOrBlank()) {
+                        val bicim = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
+                        bicim.timeZone = java.util.TimeZone.getTimeZone("GMT")
+                        val sunucu = bicim.parse(t)?.time ?: 0L
+                        if (sunucu > 0L) farkMs = System.currentTimeMillis() - sunucu
+                    }
+                } catch (t: Throwable) {
+                } finally {
+                    try { bag?.disconnect() } catch (t: Throwable) { }
+                }
+                val f = farkMs ?: return@execute
+                val sn = f / 1000
+                val abs = kotlin.math.abs(sn)
+                try {
+                    Kayit.ekle(ctx, "web", "saat: cihaz sunucudan $abs sn " +
+                        (if (sn >= 0) "ileri" else "geri") + " (" + host + ")")
+                } catch (t: Throwable) { }
+                if (abs > 300) {
+                    try {
+                        web.post {
+                            if (!isAdded) return@post
+                            Arayuz.tost(
+                                requireContext(),
+                                "Cihaz saati ~${abs / 60} dk hatali gorunuyor — site dogrulamasi gecmez. Ayarlar > Tarih ve saat > otomatik yap."
+                            )
+                        }
+                    } catch (t: Throwable) { }
+                }
+            } catch (t: Throwable) { }
+        }
     }
 
     // ------------------------------------------------ ağ denetimi
@@ -617,14 +771,19 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         val yeniYol = yol(yeni)
         sayfaUrl = yeni
         if (this::adres.isInitialized && adres.text.toString() != yeni) adres.setText(yeni)
-        if (sekmeIndeks in sekmeListesi.indices) {
-            val k = sekmeListesi[sekmeIndeks]
-            k.url = yeni
-            k.git(yeni)
-        } else if (sekmeListesi.isEmpty()) {
-            val k = Sekme(yeni)
-            k.git(yeni)
-            sekmeListesi.add(k)
+        // 6.36: dogrulama adresi (?__cf_chl_rt_tk=...) sekme listesine/geri gecmisine
+        // YAZILMAZ — sekme etiketi anlamsiz token olmasin, "geri" de dogrulama
+        // dongusune dusmesin; gercek sayfa adresi korunur.
+        if (!dogrulamaSayfasiMi(yeni)) {
+            if (sekmeIndeks in sekmeListesi.indices) {
+                val k = sekmeListesi[sekmeIndeks]
+                k.url = yeni
+                k.git(yeni)
+            } else if (sekmeListesi.isEmpty()) {
+                val k = Sekme(yeni)
+                k.git(yeni)
+                sekmeListesi.add(k)
+            }
         }
 
         if (eskiYol.isNotEmpty() && yeniYol.isNotEmpty() && eskiYol != yeniYol) {
@@ -959,6 +1118,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
     private fun medyaDurdur(durdur: Boolean) {
         if (!this::web.isInitialized) return
+        // 6.36: dogrulama surerken sayfayi duraklatma (JS zamani/ag istegi kesilmesin)
+        if (durdur && dogrulamaAktif) return
         duruk = durdur
         try {
             if (durdur) {
@@ -1819,6 +1980,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         secenekler.add(if (medya) "Bu akisi indir" else "Bu baglantiyi indir")
         if (!medya) secenekler.add("yt-dlp ile sayfayi coz")
         secenekler.add("Yeni sekmede ac")
+        secenekler.add("Dis tarayicida ac")
         secenekler.add("Baglantiyi kopyala")
         AlertDialog.Builder(c)
             .setTitle(if (medya) "Akis baglantisi" else "Baglanti")
@@ -1837,6 +1999,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     sec.startsWith("yt-dlp") ->
                         ytdlp(Cap(url, emptyMap(), uriHost(url), yol(url), url, "elle"))
                     sec.startsWith("Yeni sekmede") -> yeniSekme(url)
+                    sec.startsWith("Dis tarayicida") -> baglantiAc(url)
                     else -> kopyala(url)
                 }
             }

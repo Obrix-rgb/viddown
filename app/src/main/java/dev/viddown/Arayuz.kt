@@ -27,10 +27,50 @@ import java.io.File
 
 object Arayuz {
 
-    const val UA_MOBIL = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
+    const val UA_MOBIL = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
     const val UA_MASAUSTU = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+    /** 6.36: WebView'in GERCEK UA'si (`...; wv) ... Version/4.0 Chrome/141.x ...`). */
+    fun webViewUA(c: Context): String = try {
+        android.webkit.WebSettings.getDefaultUserAgent(c)
+    } catch (t: Throwable) { UA_MOBIL }
+
+    /** 6.36: WebView UA'sindan turetilen "normal mobil Chrome" UA'si.
+     *
+     *  Onceden sabit bir UA veriliyordu (`Android 14; Pixel 7 ... Chrome/124`).
+     *  Oysa gercek motor yeni Chromium'dur ve isteklerle birlikte kendi
+     *  `Sec-CH-UA` istemci ipuclarini (surum, model, platform surumu) gonderir.
+     *  Sabit UA ile bu basliklar CELISIYORDU; Cloudflare Turnstile / yonetilen
+     *  dogrulama bunu "sahte tarayici" sayip dogrulamayi gecirse bile sayfayi
+     *  gostermiyor (adres `?__cf_chl_rt_tk=...` olarak kalip ekran bosaliyor).
+     *
+     *  Burada WebView'in kendi UA'sindan yalniz `; wv)` ve `Version/4.0 `
+     *  parcalari cikarilir -> ayni Chromium ana surumuyle tutarli bir mobil
+     *  Chrome UA'si kalir; boylece ipuclari ile UA celismez.
+     */
+    fun chromeUA(c: Context): String = try {
+        val d = webViewUA(c)
+        if (d.isNullOrBlank() || !d.contains("Chrome/")) UA_MOBIL
+        else d.replace("; wv)", ")").replace(Regex("Version/[0-9.]+ "), "")
+    } catch (t: Throwable) { UA_MOBIL }
+
+    /** 6.36: masaustu modu icin UA — Chromium ana surumu WebView'inkiyle ayni. */
+    fun masaustuUA(c: Context): String {
+        var sur = "124"
+        try {
+            Regex("Chrome/([0-9]+)").find(webViewUA(c))
+                ?.groupValues?.getOrNull(1)?.let { sur = it }
+        } catch (t: Throwable) { }
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/$sur.0.0.0 Safari/537.36"
+    }
+
+    /** 6.36: olay kaydi icin kisa UA ozeti ("Chrome/141"). */
+    fun uaOzet(c: Context): String = try {
+        Regex("Chrome/[0-9.]+ ").find(webViewUA(c) + " ")?.value?.trim() ?: "?"
+    } catch (t: Throwable) { "?" }
 
     private const val C_CARD = 0xFF121C16.toInt()
     private const val C_CARD2 = 0xFF0E1712.toInt()

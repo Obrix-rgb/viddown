@@ -347,7 +347,10 @@ class SosyalFragment : Fragment(R.layout.fragment_sosyal) {
             loadWithOverviewMode = true
             // mobil UA: sosyal sitelerin mobil arayuzu daha hafif ve daha cok
             // medya yakalanir
-            userAgentString = Arayuz.UA_MOBIL
+            // 6.36: sabit UA yerine WebView'un kendi Chromium surumunden turetilen
+            // UA (Sec-CH-UA ipuclari ile celismesin; Instagram/Facebook girisleri
+            // de "sahte tarayici" sayilmasin)
+            userAgentString = Arayuz.chromeUA(requireContext())
         }
         web.setBackgroundColor(0xFF06140C.toInt())
 
