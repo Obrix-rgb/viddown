@@ -1351,14 +1351,14 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(8), 0, 0)
         }
-        fun dugme(metin: String, is: () -> Unit): TextView = TextView(c).apply {
+        fun dugme(metin: String, tik: () -> Unit): TextView = TextView(c).apply {
             text = metin
             textSize = 12.5f
             setTextColor(0xFF6FE3A2.toInt())
             gravity = android.view.Gravity.CENTER
             isClickable = true
             setPadding(dp(6), dp(10), dp(6), dp(10))
-            setOnClickListener { is() }
+            setOnClickListener { tik() }
         }
         alt.addView(dugme("Sırala: " + akisSiraAd[akisSira]) {
             val secim = arrayOfNulls<Int>(1)
