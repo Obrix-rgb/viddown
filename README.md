@@ -157,6 +157,13 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.31**
+- **"Başka akış dene" listesi baştan yazıldı (1DM tarzı).** Her satırda artık: **akış adı**, **mavi adres** (dokun → tarayıcıda açılır), ve altında **bilgi satırı** — `~996.5 MB · 5805 parça · 1080p · 1h36m46s · Dil: Türkçe`. Bilgiler liste açılırken arka planda **`akis_bilgi`** ile tek tek alınır ve satırlar dolar (önce "Sorgulanıyor…" yazar).
+- **Sırala:** listenin altındaki **"Sırala: …"** düğmesi → *Boyut (büyük → küçük)* · *Süre (uzun → kısa)* · *Ad (A → Z)* · *Parça sayısı* · *Varsayılan (en iyi aday önce)*. Varsayılan: boyut.
+- **Linkler mavi ve tıklanabilir:** akış listesi, yakalanan istek penceresi ve adres bilgi penceresindeki URL'ler **mavi** gösterilir; dokununca sistem tarayıcısında açılır (tarayıcı yoksa adres panoya kopyalanır).
+- Satıra dokunma eskisi gibi o akışı **seçmeye** (kalite penceresine) devam eder; **uzun bas** adresi kopyalar.
+- Python `akis_bilgi`: master akışlar için artık **`parca`** (segment sayısı) ve **`diller`** (ayrı ses gruplarının dilleri) alanlarını da döndürür.
+
 **6.30**
 - **`URLError: <urlopen error [Errno 7] No address associated with hostname>` artık bir hata değil, geçici bir kesinti.** Bu, alan adının bir an çözülemediğini söyler (Wi-Fi kopması, DNS gecikmesi, çok sayıda paralel bağlantıda çözümleyicinin yorulması). Eskiden tek parça indirilemeyince koca film **hemen "Hata"** oluyordu.
 - **Parça indirme artık DNS/bağlantı hatalarında daha çok ve daha uzun bekliyor** (`_seg`: 5 deneme, artan bekleme 1,5 → 4 → 8 → 15 sn). Bekleme sırasında **Durdur** da dinleniyor. Kalıcı hatalarda (`HTTP 403/404`, DRM, AES) hiç beklenmiyor, hemen düşüyor.

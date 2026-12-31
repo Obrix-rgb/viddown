@@ -4262,6 +4262,7 @@ def akis_bilgi(url, hj="", workdir="", limit=10):
         # sure: en yuksek kaliteli varyantin medya listesinden
         sure = 0.0
         uzanti = d.get("uzanti") or ""
+        d2 = None
         try:
             r2, f2 = _get(vs[0]["url"], h, limit=6000000, timeout=30)
             d2 = parse_m3u8(r2.decode("utf-8", "ignore"), f2)
@@ -4271,6 +4272,24 @@ def akis_bilgi(url, hj="", workdir="", limit=10):
             pass
         sonuc["sure"] = round(sure, 1)
         sonuc["uzanti"] = uzanti
+        # 6.31: parca sayisi + diller (1DM tarzi liste icin)
+        try:
+            sonuc["parca"] = len((d2 or {}).get("segments") or [])
+        except Exception:
+            sonuc["parca"] = 0
+        try:
+            diller = []
+            for a in (d.get("audio") or []):
+                ad = DIL.get(a["lang"], a["name"] or a["lang"])
+                if ad and ad not in diller:
+                    diller.append(ad)
+            sonuc["diller"] = diller
+        except Exception:
+            sonuc["diller"] = []
+        try:
+            sonuc["uzanti_her"] = (d2 or {}).get("uzanti") or uzanti
+        except Exception:
+            pass
         for v in vs:
             bw = v["bw"] or 0
             mb = (bw / 8.0 * sure / 1048576.0) if (bw and sure) else 0

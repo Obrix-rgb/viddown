@@ -16,6 +16,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import org.json.JSONArray
@@ -1165,35 +1166,269 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private fun buAdet(n: Int): String =
         if (n > 1) "  ·  $n akis" else ""
 
+    // ------------------------------------------------ 6.31: baglantilar
+
+    /** 6.31: baglantiyi tarayicida acar (yoksa panoya kopyalar). */
+    private fun baglantiAc(u: String) {
+        try {
+            requireContext().startActivity(
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u))
+            )
+        } catch (t: Throwable) {
+            kopyala(u)
+            Arayuz.tost(requireContext(), "Tarayici acilamadi — adres kopyalandi")
+        }
+    }
+
+    /** 6.31: mavi, tiklaninca tarayicida acilan tiklama span'i. */
+    private fun urlSpan(url: String): android.text.style.ClickableSpan =
+        object : android.text.style.ClickableSpan() {
+            override fun onClick(w: View) { baglantiAc(url) }
+            override fun updateDrawState(ds: android.text.TextPaint) {
+                ds.color = 0xFF7FB6F0.toInt()
+                ds.isUnderlineText = false
+            }
+        }
+
+    /** 6.31: mavi, tiklaninca tarayicida acilan adres gorunumu. */
+    private fun baglantiGorunumu(tv: TextView, url: String) {
+        val s = android.text.SpannableString(url)
+        s.setSpan(
+            urlSpan(url), 0, url.length,
+            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        tv.text = s
+        tv.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+        tv.setLinkTextColor(0xFF7FB6F0.toInt())
+        tv.setTextColor(0xFF7FB6F0.toInt())
+    }
+
+    /** 6.31: dialog icinde gosterilecek mavi baglanti + aciklama. */
+    private fun baglantiKutu(c: android.content.Context, url: String, ek: String = ""): TextView {
+        val tv = TextView(c)
+        val sb = android.text.SpannableStringBuilder()
+        sb.append(url)
+        sb.setSpan(
+            urlSpan(url), 0, url.length,
+            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        if (ek.isNotBlank()) sb.append("\n\n").append(ek)
+        tv.text = sb
+        tv.setTextSize(13f)
+        tv.setTextColor(0xFFC9DED1.toInt())
+        tv.setPadding(dp(20), dp(6), dp(20), dp(6))
+        tv.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+        tv.setLinkTextColor(0xFF7FB6F0.toInt())
+        return tv
+    }
+
+    // ------------------------------------------------ 6.31: akis listesi (1DM tarzi)
+
+    private class AkisSatir(val cap: Cap) {
+        var mb: Double = -1.0
+        var sure: Double = -1.0
+        var parca: Int = -1
+        var kalite: String = ""
+        var dil: String = ""
+        var durum: String = "Sorgulanıyor..."
+        var bitti: Boolean = false
+    }
+
+    /** Siralama: 0 boyut, 1 sure, 2 ad, 3 parca, 4 varsayilan */
+    private var akisSira = 0
+    private val akisSiraAd = arrayOf(
+        "Boyut (büyük → küçük)", "Süre (uzun → kısa)",
+        "Ad (A → Z)", "Parça sayısı (çok → az)", "Varsayılan (en iyi aday önce)"
+    )
+
+    private fun akisSiraBir(x: AkisSatir, y: AkisSatir): Int {
+        fun azalan(a: Double, b: Double): Int =
+            if (a < 0 && b < 0) 0 else if (a < 0) 1 else if (b < 0) -1 else b.compareTo(a)
+        return when (akisSira) {
+            0 -> azalan(x.mb, y.mb)
+            1 -> azalan(x.sure, y.sure)
+            2 -> x.cap.ad.lowercase().compareTo(y.cap.ad.lowercase())
+            3 -> azalan(x.parca.toDouble(), y.parca.toDouble())
+            else -> 0
+        }
+    }
+
+    /** Akis listesi: her satirda boyut / sure / kalite / parca + mavi adres. */
     private fun digerAkislar(liste: List<Cap>) {
         val c = requireContext()
-        val etiketler = ArrayList<String>()
-        liste.forEach {
-            etiketler.add(
-                (if (it.masterMi) "[M] " else "") + it.ad.take(40) + "\n" + it.host
+        val act = activity
+        val app = c.applicationContext
+        val satirlar = ArrayList<AkisSatir>()
+        liste.take(14).forEach { satirlar.add(AkisSatir(it)) }
+
+        val kok = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+        }
+        kok.addView(TextView(c).apply {
+            text = "Akışlar (" + liste.size + ")"
+            textSize = 17f
+            setTextColor(0xFFECF5EF.toInt())
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        kok.addView(TextView(c).apply {
+            text = "Dokun: akışı seç  ·  mavi adres: tarayıcıda aç  ·  uzun bas: kopyala"
+            textSize = 11f
+            setTextColor(0xFF8FAC9B.toInt())
+            setPadding(0, dp(4), 0, dp(10))
+        })
+
+        val kutu = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(c).apply { addView(kutu) }
+        kok.addView(
+            scroll,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.50).toInt()
             )
-        }
-        val dlg = AlertDialog.Builder(c)
-            .setTitle("Akislar · uzun bas: kopyala")
-            .setAdapter(
-                android.widget.ArrayAdapter(
-                    c, android.R.layout.simple_list_item_1, etiketler
-                )
-            ) { _, i -> coz(liste[i]) }
-            .setNeutralButton("Tumu kopyala") { _, _ ->
-                kopyala(liste.joinToString("\n") { it.url })
-            }
-            .setNegativeButton("Kapat", null)
-            .create()
-        dlg.setOnShowListener {
-            try {
-                dlg.listView.setOnItemLongClickListener { _, _, i, _ ->
-                    kopyala(liste[i].url)
-                    true
+        )
+
+        var dlg: android.app.AlertDialog? = null
+        fun kapat() { try { dlg?.dismiss() } catch (t: Throwable) { } }
+
+        fun ciz() {
+            val sy = try { scroll.scrollY } catch (t: Throwable) { 0 }
+            kutu.removeAllViews()
+            val sirali = satirlar.sortedWith(
+                java.util.Comparator { a, b -> akisSiraBir(a, b) }
+            )
+            sirali.forEach { s ->
+                val cap = s.cap
+                val satir = LinearLayout(c).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = cam(0xFF121C16.toInt())
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
                 }
-            } catch (t: Throwable) { }
+                // baslik: dokun -> akisi sec
+                satir.addView(TextView(c).apply {
+                    text = (if (cap.masterMi) "[M] " else "") + cap.ad
+                    textSize = 13.5f
+                    setTextColor(0xFFECF5EF.toInt())
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                    setOnClickListener { kapat(); coz(cap) }
+                    setOnLongClickListener { kopyala(cap.url); true }
+                })
+                // mavi adres: dokun -> tarayicida ac
+                satir.addView(TextView(c).apply {
+                    textSize = 10.5f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                    setPadding(0, dp(2), 0, dp(1))
+                    baglantiGorunumu(this, cap.url)
+                })
+                // bilgi satiri: ~996.5 MB · 5805 parça · 1080p · 1h36m46s · Dil: Türkçe
+                val par = ArrayList<String>()
+                if (s.mb > 0) par.add("~%.1f MB".format(s.mb))
+                else if (s.bitti && s.durum.isNotBlank() && s.durum != "Sorgulanıyor...") par.add(s.durum)
+                else if (!s.bitti) par.add(s.durum)
+                if (s.parca > 0) par.add(s.parca.toString() + " parça")
+                if (s.kalite.isNotBlank()) par.add(s.kalite)
+                if (s.sure > 0) par.add(sureMetin(s.sure))
+                if (s.dil.isNotBlank()) par.add("Dil: " + s.dil)
+                if (par.isEmpty()) par.add(cap.host)
+                satir.addView(TextView(c).apply {
+                    text = par.joinToString("  ·  ")
+                    textSize = 10.5f
+                    setTextColor(0xFF8FAC9B.toInt())
+                    setPadding(0, dp(1), 0, 0)
+                })
+                kutu.addView(satir, LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(6)
+                })
+            }
+            try { scroll.post { scroll.scrollTo(0, sy) } } catch (t: Throwable) { }
         }
-        dlg.show()
+
+        // alt dugmeler: Sirala · Tumu kopyala · Kapat
+        val alt = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        fun dugme(metin: String, is: () -> Unit): TextView = TextView(c).apply {
+            text = metin
+            textSize = 12.5f
+            setTextColor(0xFF6FE3A2.toInt())
+            gravity = android.view.Gravity.CENTER
+            isClickable = true
+            setPadding(dp(6), dp(10), dp(6), dp(10))
+            setOnClickListener { is() }
+        }
+        alt.addView(dugme("Sırala: " + akisSiraAd[akisSira]) {
+            val secim = arrayOfNulls<Int>(1)
+            AlertDialog.Builder(c)
+                .setTitle("Sırala")
+                .setSingleChoiceItems(akisSiraAd, akisSira) { _, i -> secim[0] = i }
+                .setPositiveButton("Tamam") { _, _ ->
+                    secim[0]?.let { akisSira = it }
+                    ciz()
+                }
+                .setNegativeButton("Vazgeç", null)
+                .show()
+        }, LinearLayout.LayoutParams(0, -2, 1.6f))
+        alt.addView(dugme("Tümü kopyala") {
+            kopyala(liste.joinToString("\n") { it.url })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        alt.addView(dugme("Kapat") { kapat() }, LinearLayout.LayoutParams(0, -2, 1f))
+        kok.addView(alt)
+
+        dlg = AlertDialog.Builder(c)
+            .setView(kok)
+            .create()
+        try { dlg!!.window?.setBackgroundDrawableResource(R.drawable.kart_kutu) } catch (t: Throwable) { }
+        dlg!!.show()
+        dlgKapat = { kapat() }
+        ciz()
+
+        // Bilgileri arka planda sirayla al (sure / kalite / tahmini boyut / parca)
+        Thread {
+            for (s in satirlar) {
+                val r = try {
+                    val b = JSONObject()
+                    s.cap.headers.forEach { (k, v) -> b.put(k, v) }
+                    Profil.tamamla(b, s.cap.url, s.cap.sayfa.ifBlank { sayfaUrl })
+                    if (!b.has("Referer") && sayfaUrl.isNotBlank()) b.put("Referer", sayfaUrl)
+                    cerezEkle(b, s.cap.url, sayfaUrl)
+                    Arayuz.py(app, "akis_bilgi", s.cap.url, b.toString(),
+                        app.filesDir.absolutePath)
+                } catch (t: Throwable) {
+                    JSONObject().put("hata", t.message ?: "hata")
+                }
+                if (r.has("hata")) {
+                    s.bitti = true
+                    s.durum = "—"
+                    act?.runOnUiThread { if (isAdded) ciz() }
+                    continue
+                }
+                s.bitti = true
+                s.durum = ""
+                s.sure = r.optDouble("sure", 0.0)
+                s.parca = r.optInt("parca", r.optInt("parca_sayisi", 0))
+                try {
+                    val dil = r.optJSONArray("diller")
+                    if (dil != null && dil.length() > 0) s.dil = dil.optString(0)
+                } catch (t: Throwable) { }
+                try {
+                    val sec = r.optJSONArray("secenekler")
+                    if (sec != null && sec.length() > 0) {
+                        val o = sec.optJSONObject(0)
+                        if (o != null) {
+                            if (o.optString("etiket").isNotBlank() && o.optString("etiket") != "?")
+                                s.kalite = o.optString("etiket")
+                            s.mb = o.optDouble("mb", 0.0)
+                        }
+                    }
+                } catch (t: Throwable) { }
+                if (s.mb <= 0) s.mb = r.optDouble("boyut_mb", 0.0)
+                act?.runOnUiThread { if (isAdded) ciz() }
+            }
+        }.start()
     }
 
     private fun dp(v: Int): Int =
@@ -1206,14 +1441,13 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         }
 
     private fun kart(c: Cap) {
-        val aciklama = buildString {
-            append(c.url.take(400))
-            if (c.kaynak.isNotBlank()) append("\n\nkaynak: ").append(c.kaynak)
-            if (c.sayfa.isNotBlank()) append("\nsayfa: ").append(c.sayfa.take(100))
+        val ek = buildString {
+            if (c.kaynak.isNotBlank()) append("kaynak: ").append(c.kaynak)
+            if (c.sayfa.isNotBlank()) { if (isNotEmpty()) append("\n"); append("sayfa: ").append(c.sayfa.take(100)) }
         }
         AlertDialog.Builder(requireContext())
             .setTitle(c.host)
-            .setMessage(aciklama)
+            .setView(baglantiKutu(requireContext(), c.url, ek))
             .setPositiveButton("Indir") { _, _ -> coz(c) }
             .setNeutralButton("JS ile getir") { _, _ -> jsGetir(c) }
             .setNegativeButton("Kapat", null)
@@ -1431,7 +1665,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         if (Sniffer.altyaziMi(h.url)) {
             AlertDialog.Builder(requireContext())
                 .setTitle("Altyazi")
-                .setMessage(h.url.take(400))
+                .setView(baglantiKutu(requireContext(), h.url))
                 .setPositiveButton("Altyazi (.srt) indir") { _, _ -> altyaziIndir(listOf(h.url)) }
                 .setNeutralButton("Kopyala") { _, _ -> kopyala(h.url) }
                 .setNegativeButton("Kapat", null)
@@ -1440,7 +1674,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         }
         AlertDialog.Builder(requireContext())
             .setTitle(h.host)
-            .setMessage(h.url.take(500))
+            .setView(baglantiKutu(requireContext(), h.url))
             .setPositiveButton("yt-dlp ile") { _, _ ->
                 ytdlp(Cap(h.url, emptyMap(), h.host, h.yol, sayfaUrl))
             }
