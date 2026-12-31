@@ -157,6 +157,11 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.33**
+- **Ana sayfa (ana çerçeve) artık hiçbir zaman reklam filtresiyle engellenmiyor.** Eskiden filtre yalnızca adrese bakıyordu: yolunda `/ad/`, `/promo/`, `/interstitial` gibi bir parça geçen veya engel listesindeki bir alan adında duran **sayfanın kendisi** boş yanıtla yükleniyor → **bembeyaz/siyah boş sayfa** kalıyordu. Artık `shouldInterceptRequest` yalnızca **alt kaynakları** (script/görsel/iframe) engelliyor; sayfa her koşulda açılır.
+- **Güvenlik doğrulaması adresleri engel listesinin dışında:** `challenges.cloudflare.com`, `challenge-platform`, `cdn-cgi/challenge`, `turnstile`, `recaptcha`, `captcha`, `hcaptcha` hiçbir zaman engellenmez — doğrulama "başarılı" deyip donmasın.
+- (6.32'de düzeltilen asıl sebebin üstüne güvenlik ağı: `pauseTimers()` global çağrısı 6.32'de kaldırılmıştı.)
+
 **6.32**
 - **"Güvenlik doğrulaması başarılı diyor ama siyah ekranda takılıyor" düzeltildi.** Kök neden: 6.24'te eklenen "sekmeden çıkınca videoyu durdur" kodu `web.pauseTimers()` çağırıyordu — bu çağrı **tüm uygulamadaki WebView'lerin JavaScript zamanlayıcılarını** durdurur (global). Tarayıcı sekmesinden çıkıldığında 140 ms sonra bu çağrı geliyor, ama Sosyal sekmesi kendi WebView'ini o sırada çoktan uyandırmış oluyor → sayfadaki tüm JavaScript (Cloudflare doğrulaması, giriş yönlendirmesi, oynatıcı) donuyor ve sayfa **siyah** kalıyordu. Aynı şey bir WebView duraklatıldığında diğer tüm sayfaları da etkiliyordu ("hiçbir sitede açılmıyor").
 - Artık `pauseTimers()` / `resumeTimers()` hiç çağrılmıyor. Sadece o WebView'un kendi `onPause()` / `onResume()`'u + `<video>/<audio>` öğelerini duraklatan JS kullanılıyor (video yine durur, sayfa donmaz).

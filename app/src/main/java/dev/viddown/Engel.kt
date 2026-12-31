@@ -44,10 +44,14 @@ object Engel {
         "/sponsor", "/promoted", "/tracking/", "/pixel?", "/beacon?"
     )
 
-    /** Asla engellenmemesi gerekenler (medya + sayfa). */
+    /** Asla engellenmemesi gerekenler (medya + sayfa + guvenlik dogrulamalari). */
     private val izinli = listOf(
         ".m3u8", ".mpd", ".mp4", ".webm", ".m4s", ".ts", ".vtt", ".srt",
-        ".key", ".aac", ".m4a", ".mp3"
+        ".key", ".aac", ".m4a", ".mp3",
+        // 6.33: Cloudflare / Turnstile / reCAPTCHA gibi guvenlik dogrulamalari.
+        // Bunlar engellenirse "dogrulama basarili" ekraninda donar.
+        "challenges.cloudflare.com", "challenge-platform", "cdn-cgi/challenge",
+        "turnstile", "recaptcha", "captcha", "hcaptcha"
     )
 
     @Volatile var acik: Boolean = true

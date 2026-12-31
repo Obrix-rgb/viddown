@@ -175,7 +175,12 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 val u = r.url.toString()
 
                 // --- reklam / izleyici engelleme ---
-                if (Engel.engelleMi(u)) {
+                // 6.33: SAYFANIN KENDISI (ana cerceve) ASLA engellenmez.
+                // Eskiden yalnizca adrese bakiliyordu; yolunda "/ad/" gecen
+                // ya da engel listesindeki bir alan adinda duran SAYFA
+                // bos yanitla yukleniyor ve ekranda siyah/bos sayfa kaliyordu
+                // ("hicbir site acilmiyor").
+                if (!r.isForMainFrame && Engel.engelleMi(u)) {
                     return Engel.bosYanit()
                 }
                 val bas = (r.requestHeaders ?: emptyMap()).filterKeys { k ->
