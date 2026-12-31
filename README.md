@@ -157,6 +157,11 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.35**
+- **"Sayfa boş görünüyor" diyaloğu kaldırıldı.** 6.34'te eklenen boş sayfa kurtarma (JS ölçüm + "Sayfa boş görünüyor" penceresi) tamamen geri çekildi; tarayıcı yine 6.30'daki gibi sessizce sayfayı yükler (boş sayfa uyarısı / otomatik filtre kapatma yok).
+- **Güvenlik doğrulama sayfalarına JS enjeksiyonu yapılmıyor (yeni).** Adres Cloudflare/CAPTCHA doğrulamasıysa (`?__cf_chl_rt_tk=…`, `/cdn-cgi/challenge`, `challenges.cloudflare.com`, `turnstile`, `recaptcha`, `hcaptcha`, `captcha`) yakalayıcı betikler (`JS_KANCA` — XHR/fetch/responseText sarmalayıcıları, `JS_ADRES`, `JS_UZUN`) **enjekte edilmez**; doğrulama bitip asıl sayfaya geçilince normal enjekte edilir. (Bu sarmalayıcılar Cloudflare Turnstile tarafından "bot" işareti sayılıp doğrulama geçse bile sayfanın boş kalmasına yol açabiliyor.) Olay `Ayarlar → Olay kaydı`'na `web · dogrulama sayfasi: JS enjekte edilmedi` diye yazılır.
+- Tarayıcı davranışı (6.34'te 6.30'a döndürülen) aynen korunuyor: `pauseTimers` yok, üçüncü taraf çerezleri açık, ana çerçeve reklam filtresiyle engellenmiyor, güvenlik doğrulaması adresleri beyaz listede.
+
 **6.34**
 - **Tarayıcı motoru 6.30 davranışına geri alındı.** 6.32'de eklenen `WebChromeClient` (JS alert/confirm pencereleri + konsol kaydı) ve `onReceivedError` geri çekildi; sayfa yükleme yolu 6.30'daki hâline döndü. Korunanlar: `pauseTimers` global çağrısı kaldırılmış hâli, üçüncü taraf çerezleri, ana çerçevenin filtreyle engellenmemesi, güvenlik doğrulaması adreslerinin beyaz listede olması.
 - **Boş/siyah sayfa kurtarma (yeni):** sayfa açılıp 2,6 sn içinde **içerik gelmediyse** (gövde metni < 25 karakter, görünür medya yok) uygulama bunu fark eder: önce **reklam filtresini bu oturumluk kapatıp sayfayı bir kez daha yükler** (filtre bir kaynağı engelliyorsa sayfa boş kalıyordu); yine boş kalırsa **"Sayfa boş görünüyor"** penceresi açılır: **Yenile** · **Masaüstü modu** · **Dışarıda aç**. Olay `Ayarlar → Olay kaydı`'na `web · bos sayfa: …` olarak yazılır.

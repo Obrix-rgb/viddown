@@ -174,9 +174,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 if (u != null && !u.startsWith("about:")) {
                     adresDegisti(u)
                 }
-                v?.evaluateJavascript(JS_KANCA, null)
-                v?.evaluateJavascript(JS_ADRES, null)
-                v?.evaluateJavascript(JS_UZUN, null)
+                jsEnjekte(v, u)
             }
 
             override fun onPageFinished(v: WebView?, u: String?) {
@@ -189,12 +187,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         TarayiciGecmisi.ekle(u, if (b.isNullOrBlank()) "" else b)
                     } catch (t: Throwable) { }
                 }
-                v?.evaluateJavascript(JS_KANCA, null)
-                v?.evaluateJavascript(JS_ADRES, null)
-                v?.evaluateJavascript(JS_UZUN, null)
+                jsEnjekte(v, u)
                 sayac()
-                // 6.34: güvenlik doğrulamasından sonra bomboş/ siyah kalan sayfalar için
-                bosSayfaKontrol()
             }
 
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -204,8 +198,6 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 return true
             }
 
-            // 6.34: 6.32'de eklenen onReceivedError kaldirildi (6.30 davranisi).
-            // Bos sayfa kontrolu: onPageFinished -> bosSayfaKontrol()
         }
 
         if (Tercih.gizliMod) {
@@ -232,6 +224,42 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         if (this::web.isInitialized) web.saveState(out)
+    }
+
+    // ------------------------------------------------ 6.35: JS enjeksiyonu
+
+    /**
+     * Bu bir Cloudflare / guvenlik dogrulama sayfasi mi?
+     * (`?__cf_chl_rt_tk=...`, `/cdn-cgi/challenge-platform/...`, Captcha iframe'leri)
+     */
+    private fun dogrulamaSayfasiMi(u: String?): Boolean {
+        if (u.isNullOrBlank()) return false
+        val s = u.lowercase()
+        return s.contains("__cf_chl") || s.contains("/cdn-cgi/challenge") ||
+            s.contains("challenges.cloudflare.com") || s.contains("captcha") ||
+            s.contains("recaptcha") || s.contains("hcaptcha") ||
+            s.contains("turnstile")
+    }
+
+    /**
+     * 6.35: Yakalayıcı JS'i enjekte eder — ANCAK güvenlik doğrulama sayfasında
+     * ENJEKTE ETMEZ. JS_KANCA `XMLHttpRequest.prototype.open`, fetch ve
+     * `responseText` gibi yerleşik metotları sarar; Cloudflare'in Turnstile'ı
+     * bu tür değişiklikleri "bot" sayıp doğrulamayı geçirse bile sayfayı
+     * göstermeden bırakabiliyor. Doğrulama bitip gerçek sayfaya geçilince
+     * enjeksiyon normal olarak yapılır.
+     */
+    private fun jsEnjekte(v: WebView?, u: String?) {
+        if (v == null) return
+        if (dogrulamaSayfasiMi(u)) {
+            try { Kayit.ekle(requireContext(), "web", "dogrulama sayfasi: JS enjekte edilmedi") } catch (t: Throwable) { }
+            return
+        }
+        try {
+            v.evaluateJavascript(JS_KANCA, null)
+            v.evaluateJavascript(JS_ADRES, null)
+            v.evaluateJavascript(JS_UZUN, null)
+        } catch (t: Throwable) { }
     }
 
     // ------------------------------------------------ ağ denetimi
@@ -1461,81 +1489,6 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         }.start()
     }
 
-    // ------------------------------------------------ 6.34: bos sayfa kurtarma
-
-    /** Bool sayfa kontrolu: ana sayfa gercekten bos mu? */
-    private val bosDenendi = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private val bosSirada = java.util.concurrent.atomic.AtomicInteger(0)
-
-    /** Sayfa "bos" gorunuyorsa (guvenlik dogrulamasindan sonra siyah ekran):
-     *  1. Reklam filtresini bu oturumluk kapatip sayfayi yenile (filtre bir
-     *     kaynagi engelliyorsa sayfa bos kalabiliyor).
-     *  2. Yine bos kalirsa kullaniciya yenile / masaustu modu / harici tarayici
-     *     seceneklerini sun. */
-    private fun bosSayfaKontrol() {
-        if (!this::web.isInitialized) return
-        if (bosSirada.getAndIncrement() > 0) return
-        web.postDelayed({
-            try {
-                if (!isAdded || !this::web.isInitialized) { bosSirada.set(0); return@postDelayed }
-                web.evaluateJavascript(JS_BOS) { sonuc ->
-                    bosSirada.set(0)
-                    val s = (sonuc ?: "")
-                    if (!s.contains("BOS")) return@evaluateJavascript
-                    val u = sayfaUrl
-                    val host = try {
-                        android.net.Uri.parse(u).host?.lowercase() ?: ""
-                    } catch (t: Throwable) { "" }
-                    try {
-                        Kayit.ekle(requireContext(), "web",
-                            "bos sayfa: " + host + (if (Engel.acik) " (filtre acik)" else " (filtre kapali)"))
-                    } catch (t: Throwable) { }
-                    if (Engel.acik && bosDenendi.add(u)) {
-                        // filtreyi bu oturumluk kapat, bir kez daha dene
-                        Engel.acik = false
-                        try {
-                            Arayuz.tost(requireContext(),
-                                "Sayfa bos kaldi: reklam filtresi kapatilip yeniden yukleniyor…")
-                        } catch (t: Throwable) { }
-                        try { web.reload() } catch (t: Throwable) { }
-                        return@evaluateJavascript
-                    }
-                    bosSecenekleriSun(host)
-                }
-            } catch (t: Throwable) { bosSirada.set(0) }
-        }, 2600L)
-    }
-
-    private fun bosSecenekleriSun(host: String) {
-        if (!isAdded) return
-        val c = requireContext()
-        try {
-            AlertDialog.Builder(c)
-                .setTitle("Sayfa bos gorunuyor")
-                .setMessage(
-                    (if (host.isNotBlank()) host + " " else "") +
-                        "acildi ama icerik gelmedi.\n\n“Guvenlik dogrulamasi" +
-                        " basarili” yazip bos kalıyorsa sunlari dene:"
-                )
-                .setPositiveButton("Yenile") { _, _ ->
-                    try { web.reload() } catch (t: Throwable) { }
-                }
-                .setNeutralButton("Masaustu modu") { _, _ ->
-                    masaustu = true
-                    try {
-                        web.settings.userAgentString = Arayuz.UA_MASAUSTU
-                        web.settings.useWideViewPort = true
-                        web.reload()
-                    } catch (t: Throwable) { }
-                    Arayuz.tost(c, "Masaustu site — yeniden yukleniyor")
-                }
-                .setNegativeButton("Disarida ac") { _, _ ->
-                    if (sayfaUrl.isNotBlank()) baglantiAc(sayfaUrl)
-                }
-                .show()
-        } catch (t: Throwable) { }
-    }
-
     private fun dp(v: Int): Int =
         (v * resources.displayMetrics.density).toInt()
 
@@ -2224,28 +2177,6 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     }
 
     companion object {
-        /** 6.34: ana sayfa bos mu? ("BOS" / "DOLU") */
-        const val JS_BOS = """
-        (function(){
-          try{
-            var b = document.body;
-            if(!b) return 'BOS';
-            var t = (b.innerText || '').replace(/\s+/g,' ').trim();
-            if(t.length >= 25) return 'DOLU';
-            var m = document.querySelectorAll('video,audio,img,iframe,canvas,svg,input,button');
-            var gor = 0;
-            for(var i=0;i<m.length;i++){
-              try{
-                var r = m[i].getBoundingClientRect();
-                if(r.width > 60 && r.height > 60) gor++;
-              }catch(e){}
-            }
-            if(gor >= 1) return 'DOLU';
-            return 'BOS';
-          }catch(e){ return 'DOLU'; }
-        })();
-        """
-
         /** #21: baglantiya uzun basma (dokunma) yakalayicisi. */
         const val JS_UZUN = """
         (function(){
