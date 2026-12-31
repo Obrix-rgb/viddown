@@ -457,6 +457,29 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
             }
         }
 
+        // ---- 6.37: tarayici verilerini temizle (bayat cerez -> Cloudflare dongusu) ----
+        v.findViewById<View>(R.id.webTemizle)?.setOnClickListener {
+            try {
+                AlertDialog.Builder(ctx)
+                    .setTitle("Tarayici verilerini temizle")
+                    .setMessage(
+                        "Bütün site çerezleri ve tarayıcı deposu silinir.\n\n" +
+                            "• Cloudflare doğrulama döngüsü / \"site sürekli yenileniyor\" sorununu çözer\n" +
+                            "• Sosyal sekmedeki hesapların (Instagram/TikTok/Facebook) girişi kapanır, yeniden giriş gerekir\n\n" +
+                            "Indirmeler, geçmiş ve ayarlar silinmez."
+                    )
+                    .setPositiveButton("Temizle") { _, _ ->
+                        Arayuz.webVeriTemizle(ctx)
+                        try { Kayit.ekle(ctx, "web", "tarayici verileri temizlendi (ayarlar)") } catch (t: Throwable) { }
+                        Arayuz.tost(ctx, "Tarayıcı verileri temizlendi — tarayıcıyı yenile")
+                    }
+                    .setNegativeButton("Vazgeç", null)
+                    .show()
+            } catch (t: Throwable) {
+                Arayuz.tost(ctx, "Temizlenemedi: " + (t.message ?: ""))
+            }
+        }
+
         // ---- SAF klasor ----
         val safDugme =
             v.findViewById<com.google.android.material.button.MaterialButton>(R.id.saf)

@@ -37,6 +37,27 @@ object Arayuz {
         android.webkit.WebSettings.getDefaultUserAgent(c)
     } catch (t: Throwable) { UA_MOBIL }
 
+    /**
+     * 6.37: Tarayici verilerini temizler (cerezler + web deposu).
+     *
+     * Kullanici "Ayarlar > Uygulama verilerini sil" deyince Cloudflare dogrulamasi
+     * duzeliyordu: sebep eski UA/depoya bagli **bayat cerezler** (`cf_clearance`).
+     * Ayni etkiyi uygulama icinden vermek icin bu yardimci eklendi.
+     *
+     * UYARI: butun site cerezleri silinir -> Sosyal sekmesindeki hesaplarin
+     * (Instagram/TikTok/Facebook) girisi kapanir, yeniden giris gerekir.
+     */
+    fun webVeriTemizle(c: Context) {
+        try {
+            val cm = android.webkit.CookieManager.getInstance()
+            cm.removeAllCookies(null)
+            cm.flush()
+        } catch (t: Throwable) { }
+        try {
+            android.webkit.WebStorage.getInstance().deleteAllData()
+        } catch (t: Throwable) { }
+    }
+
     /** 6.36: WebView UA'sindan turetilen "normal mobil Chrome" UA'si.
      *
      *  Onceden sabit bir UA veriliyordu (`Android 14; Pixel 7 ... Chrome/124`).

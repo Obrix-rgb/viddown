@@ -35,10 +35,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     private var masaustu = false
     /** 6.36: Cloudflare/guvenlik dogrulamasi surerken yakalayici devre disi kalir. */
     @Volatile private var dogrulamaAktif = false
-    private var dogrulamaUrl = ""
     private var dogrulamaBasladi = 0L
-    private var dogrulamaYenileme = 0
-    private var dogrulamaTost = 0L
     @Volatile private var sayfaUrl = ""
     /** 6.19: acik sayfanin basligi (dosya adi onerisi icin). */
     @Volatile private var sayfaBaslik = ""
@@ -213,7 +210,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 jsEnjekte(v, u)
                 sayac()
                 if (dogrulamaSayfasiMi(u)) {
-                    dogrulamaBekle(v)
+                    dogrulamaZamanla()
                 } else {
                     dogrulamaAktif = false
                     cerezYaz()
@@ -248,6 +245,13 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         } else {
             web.restoreState(s)
         }
+        // 6.37: dogrulama adresi JS ile gelir; adres duzenli yoklanir
+        donguBasla()
+    }
+
+    override fun onDestroyView() {
+        donguDur()
+        super.onDestroyView()
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -291,57 +295,138 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         } catch (t: Throwable) { }
     }
 
-    // ------------------------------------------------ 6.36: dogrulama (Cloudflare)
+    // ------------------------------------------------ 6.37: dogrulama (Cloudflare)
+
+    /** Dogrulama dongusu: ayni host'ta kac kurtarma adimi denendigini tutar. */
+    private var dogrulamaHost = ""
+    private var dogrulamaAdim = 0
+    @Volatile private var dogrulamaZamanliyor = false
 
     private fun dogrulamaBasla(u: String?) {
         if (u.isNullOrBlank()) return
+        val host = uriHost(u)
+        if (host.isBlank()) return
         dogrulamaAktif = true
-        if (u == dogrulamaUrl) return
-        dogrulamaUrl = u
-        dogrulamaYenileme = 0
-        dogrulamaBasladi = System.currentTimeMillis()
-        try {
-            val c = requireContext()
-            Kayit.ekle(c, "web", "dogrulama sayfasi: " + uriHost(u))
-        } catch (t: Throwable) { }
-        saatKontrol(u)
+        if (host != dogrulamaHost) {
+            dogrulamaHost = host
+            dogrulamaAdim = 0
+            dogrulamaBasladi = System.currentTimeMillis()
+            try { Kayit.ekle(requireContext(), "web", "dogrulama sayfasi: " + host) } catch (t: Throwable) { }
+            saatKontrol(u)
+        }
+        dogrulamaZamanla()
     }
 
-    /** Dokunmadan, dogrulama surerken yeniden yuklemeyi dener.
-     *  Once Cloudflare cerezleri tazelenir (eski UA/depo ile kalmis `cf_clearance`
-     *  yeni UA'ya uymadigi icin dogrulama dongusu olabiliyor). */
-    private fun dogrulamaBekle(v: WebView?) {
-        try {
-            v?.postDelayed({
-                try {
-                    if (!isAdded || !this::web.isInitialized) return@postDelayed
-                    val simdi = web.url ?: return@postDelayed
-                    if (!dogrulamaSayfasiMi(simdi)) return@postDelayed
-                    if (System.currentTimeMillis() - dogrulamaBasladi < 9000) return@postDelayed
-                    val host = uriHost(simdi)
-                    when (dogrulamaYenileme) {
-                        0 -> {
-                            dogrulamaYenileme = 1
-                            cfCerezSil(host)
-                            Kayit.ekle(requireContext(), "web", "dogrulama takildi: cerez tazelenip yeniden yukleniyor (" + host + ")")
-                            web.reload()
+    /**
+     * 6.37: Dogrulama adresi JS ile (`history.replaceState("?__cf_chl_rt_tk=…")`)
+     * gelsin — o anda `onPageFinished` HIC tetiklenmez (yeni belge yok). 6.36'nin
+     * kurtarma adimi bu yuzden hic calismiyordu. Adres 1,5 sn'de bir yoklanir.
+     */
+    private val donguGorevi = object : Runnable {
+        override fun run() {
+            try {
+                if (isAdded && this@TarayiciFragment::web.isInitialized) {
+                    val u = try { web.url } catch (t: Throwable) { null }
+                    if (!u.isNullOrBlank()) {
+                        if (dogrulamaSayfasiMi(u)) {
+                            dogrulamaBasla(u)
+                        } else if (dogrulamaAktif) {
+                            // dogrulama gecti: normal sayfaya donduk
+                            dogrulamaAktif = false
+                            dogrulamaHost = ""
+                            dogrulamaAdim = 0
+                            cerezYaz()
                         }
-                        else -> {
-                            dogrulamaYenileme = 2
+                    }
+                }
+            } catch (t: Throwable) { }
+            try {
+                if (this@TarayiciFragment::web.isInitialized) web.postDelayed(this, 1500L)
+            } catch (t: Throwable) { }
+        }
+    }
+
+    private fun donguBasla() {
+        try {
+            if (!this::web.isInitialized) return
+            web.removeCallbacks(donguGorevi)
+            web.postDelayed(donguGorevi, 1500L)
+        } catch (t: Throwable) { }
+    }
+
+    private fun donguDur() {
+        try {
+            if (this::web.isInitialized) web.removeCallbacks(donguGorevi)
+        } catch (t: Throwable) { }
+    }
+
+    /**
+     * Kademeli kurtarma:
+     * 1) bayat Cloudflare cerezleri + onbellek temizlenip bir kez yeniden yuklenir
+     * 2) hala gecmiyorsa pencere: "Verileri temizle ve yenile" / "Disarida ac"
+     *    (kullanici "uygulama verilerini sil" deyince duzeliyordu — ayni etki.)
+     */
+    private fun dogrulamaZamanla() {
+        if (dogrulamaZamanliyor) return
+        dogrulamaZamanliyor = true
+        try {
+            web.postDelayed({
+                dogrulamaZamanliyor = false
+                try {
+                    if (!isAdded || !this@TarayiciFragment::web.isInitialized) return@postDelayed
+                    val u = try { web.url } catch (t: Throwable) { null }
+                    if (u.isNullOrBlank() || !dogrulamaSayfasiMi(u)) {
+                        dogrulamaAktif = false
+                        dogrulamaAdim = 0
+                        return@postDelayed
+                    }
+                    val host = uriHost(u)
+                    when (dogrulamaAdim) {
+                        0 -> {
+                            dogrulamaAdim = 1
+                            cfCerezSil(host)
+                            try { web.clearCache(true) } catch (t: Throwable) { }
+                            Kayit.ekle(requireContext(), "web", "dogrulama takildi: cerez+onbellek temizlenip yeniden yukleniyor (" + host + ")")
+                            web.reload()
+                            dogrulamaZamanla()
+                        }
+                        1 -> {
+                            dogrulamaAdim = 2
                             Kayit.ekle(requireContext(), "web", "dogrulama gecmedi: " + host +
                                 " · UA=" + Arayuz.uaOzet(requireContext()) +
                                 (if (masaustu) " · masaustu" else ""))
-                            if (System.currentTimeMillis() - dogrulamaTost > 60000L) {
-                                dogrulamaTost = System.currentTimeMillis()
-                                Arayuz.tost(
-                                    requireContext(),
-                                    "Site dogrulamasi gecmedi (Cloudflare). Linki uzun basip dis tarayicida acabilirsin."
-                                )
-                            }
+                            dogrulamaSecenekleri(host)
                         }
+                        else -> { }
                     }
                 } catch (t: Throwable) { }
-            }, 11000L)
+            }, 9000L)
+        } catch (t: Throwable) { dogrulamaZamanliyor = false }
+    }
+
+    /** Dogrulama gecmediyse: tarayici verilerini temizle + yenile, ya da disarida ac. */
+    private fun dogrulamaSecenekleri(host: String) {
+        try {
+            AlertDialog.Builder(requireContext())
+                .setTitle("Site dogrulamasi gecmedi")
+                .setMessage(
+                    host + " sitesinin guvenlik dogrulamasi (Cloudflare) tamamlanmadi. " +
+                        "Sebep cogunlukla eski cerez/onbellek olur. Tarayici verilerini " +
+                        "temizleyip sayfayi yeniden yuklemeyi dene."
+                )
+                .setPositiveButton("Verileri temizle ve yenile") { _, _ ->
+                    Arayuz.webVeriTemizle(requireContext())
+                    try { web.clearCache(true) } catch (t: Throwable) { }
+                    try {
+                        Kayit.ekle(requireContext(), "web", "tarayici verileri temizlendi (dogrulama kurtarma): " + host)
+                    } catch (t: Throwable) { }
+                    dogrulamaAdim = 1     // bir kez daha otomatik deneme
+                    dogrulamaAktif = true
+                    try { web.reload() } catch (t: Throwable) { }
+                }
+                .setNeutralButton("Disarida ac") { _, _ -> baglantiAc("https://" + host + "/") }
+                .setNegativeButton("Kapat", null)
+                .show()
         } catch (t: Throwable) { }
     }
 
@@ -1015,7 +1100,12 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
             if (yeniAdres.isBlank()) return
             // DIKKAT: bu metot WebView'un JS thread'inden gelir
             activity?.runOnUiThread {
-                if (isAdded) adresDegisti(yeniAdres)
+                if (!isAdded) return@runOnUiThread
+                adresDegisti(yeniAdres)
+                // 6.37: Cloudflare adresi `history.replaceState` ile yaziliyor ->
+                // adres cubugunda gorunur ama `onPageFinished` tetiklenmez.
+                // Bu yuzden dogrulamayi buradan da yakalariz.
+                if (dogrulamaSayfasiMi(yeniAdres)) dogrulamaBasla(yeniAdres)
             }
         }
 
@@ -1096,6 +1186,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
     override fun onPause() {
         oturumKaydet()
+        donguDur()
         // 6.24: uygulama arka plana gecerken de calan video/ses dursun
         if (!isHidden) medyaDurdur(true)
         super.onPause()
@@ -1103,7 +1194,10 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
 
     override fun onResume() {
         super.onResume()
-        if (!isHidden) medyaDurdur(false)
+        if (!isHidden) {
+            medyaDurdur(false)
+            donguBasla()
+        }
     }
 
     /**
@@ -1114,6 +1208,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
         medyaDurdur(hidden)
+        if (hidden) donguDur() else donguBasla()
     }
 
     private fun medyaDurdur(durdur: Boolean) {
