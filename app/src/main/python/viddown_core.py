@@ -4293,14 +4293,18 @@ def akis_bilgi(url, hj="", workdir="", limit=10):
         for v in vs:
             bw = v["bw"] or 0
             mb = (bw / 8.0 * sure / 1048576.0) if (bw and sure) else 0
+            coz = ("%dx%d" % (v["w"], v["h"])) if (v.get("w") and v.get("h")) else ""
             sonuc["secenekler"].append({
                 "etiket": ("%dp" % v["h"]) if v["h"] else "?",
                 "kalite": v["h"] or 0,
+                "cozunurluk": coz,
+                "fps": (v.get("fps") or ""),
                 "kbps": int(bw / 1000),
                 "hiz": ("%.1f Mbps" % (bw / 1000000.0)) if bw >= 1000000
                        else (("%d kbps" % (bw // 1000)) if bw else ""),
                 "uzanti": uzanti,
                 "mb": round(mb, 1) if mb else 0,
+                "sure": round(sure, 1),
                 "url": v["url"]})
         # Ayri ses akislari: "ses indir" secenegi (hdfilmcehennemi gibi)
         for au in (d["audio"] or []):

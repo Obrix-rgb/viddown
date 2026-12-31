@@ -157,6 +157,11 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.34**
+- **Tarayıcı motoru 6.30 davranışına geri alındı.** 6.32'de eklenen `WebChromeClient` (JS alert/confirm pencereleri + konsol kaydı) ve `onReceivedError` geri çekildi; sayfa yükleme yolu 6.30'daki hâline döndü. Korunanlar: `pauseTimers` global çağrısı kaldırılmış hâli, üçüncü taraf çerezleri, ana çerçevenin filtreyle engellenmemesi, güvenlik doğrulaması adreslerinin beyaz listede olması.
+- **Boş/siyah sayfa kurtarma (yeni):** sayfa açılıp 2,6 sn içinde **içerik gelmediyse** (gövde metni < 25 karakter, görünür medya yok) uygulama bunu fark eder: önce **reklam filtresini bu oturumluk kapatıp sayfayı bir kez daha yükler** (filtre bir kaynağı engelliyorsa sayfa boş kalıyordu); yine boş kalırsa **"Sayfa boş görünüyor"** penceresi açılır: **Yenile** · **Masaüstü modu** · **Dışarıda aç**. Olay `Ayarlar → Olay kaydı`'na `web · bos sayfa: …` olarak yazılır.
+- **"Başka akış dene" ve kalite listesinde çözünürlük + süre:** `akis_bilgi` her seçenek için **`cozunurluk`** (`1920x800`), **`fps`** ve **`sure`** döndürür; ana kalite satırları `1080p · 1920x800 · 8.0 Mbps · ~996 MB · 1h36m46s · .ts` biçiminde, 1DM listesi de `~996.5 MB · 5805 parça · 1080p · 1920x800 · 1h36m46s · Dil: Türkçe` biçiminde görünür.
+
 **6.33**
 - **Ana sayfa (ana çerçeve) artık hiçbir zaman reklam filtresiyle engellenmiyor.** Eskiden filtre yalnızca adrese bakıyordu: yolunda `/ad/`, `/promo/`, `/interstitial` gibi bir parça geçen veya engel listesindeki bir alan adında duran **sayfanın kendisi** boş yanıtla yükleniyor → **bembeyaz/siyah boş sayfa** kalıyordu. Artık `shouldInterceptRequest` yalnızca **alt kaynakları** (script/görsel/iframe) engelliyor; sayfa her koşulda açılır.
 - **Güvenlik doğrulaması adresleri engel listesinin dışında:** `challenges.cloudflare.com`, `challenge-platform`, `cdn-cgi/challenge`, `turnstile`, `recaptcha`, `captcha`, `hcaptcha` hiçbir zaman engellenmez — doğrulama "başarılı" deyip donmasın.

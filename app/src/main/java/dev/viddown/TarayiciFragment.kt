@@ -107,58 +107,14 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         web.addJavascriptInterface(Kopru(), "VD")
         web.setBackgroundColor(0xFF06140C.toInt())
 
-        // 6.32: ucuncu taraf cerezleri + JS alert/confirm pencereleri.
-        // Cloudflare/reCAPTCHA dogrulamasi iframe icinde cerez yazar; cerez
-        // kabul edilmezse dogrulama "basarili" der ama sayfa yuklenmez
-        // (siyah ekranda takılma). JS alert'leri de WebChromeClient olmadan
-        // hic gorunmez ve bazi siteler orada bekler.
+        // 6.34: 6.32'nin WebChromeClient'i GERI ALINDI — JS alert/confirm
+        // pencereleri ve konsol kaydi, sayfanin kendi akisini bozabiliyordu.
+        // 6.30'daki gibi: WebChromeClient kurulmaz.
         try {
             val cm = android.webkit.CookieManager.getInstance()
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(web, true)
         } catch (t: Throwable) { }
-
-        web.webChromeClient = object : android.webkit.WebChromeClient() {
-            override fun onJsAlert(
-                v: WebView?, u: String?, mesaj: String?, sonuc: android.webkit.JsResult?
-            ): Boolean {
-                try {
-                    AlertDialog.Builder(requireContext())
-                        .setTitle("Sayfa")
-                        .setMessage(mesaj ?: "")
-                        .setPositiveButton("Tamam") { _, _ -> try { sonuc?.confirm() } catch (t: Throwable) { } }
-                        .setCancelable(false)
-                        .show()
-                } catch (t: Throwable) { try { sonuc?.cancel() } catch (x: Throwable) { } }
-                return true
-            }
-
-            override fun onJsConfirm(
-                v: WebView?, u: String?, mesaj: String?, sonuc: android.webkit.JsResult?
-            ): Boolean {
-                try {
-                    AlertDialog.Builder(requireContext())
-                        .setTitle("Sayfa")
-                        .setMessage(mesaj ?: "")
-                        .setPositiveButton("Tamam") { _, _ -> try { sonuc?.confirm() } catch (t: Throwable) { } }
-                        .setNegativeButton("İptal") { _, _ -> try { sonuc?.cancel() } catch (t: Throwable) { } }
-                        .setCancelable(false)
-                        .show()
-                } catch (t: Throwable) { try { sonuc?.cancel() } catch (x: Throwable) { } }
-                return true
-            }
-
-            override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
-                try {
-                    val s = m?.message() ?: return true
-                    val sv = (m.messageLevel().name).lowercase()
-                    if (sv.contains("error")) {
-                        Kayit.ekle(requireContext(), "web", s.take(160))
-                    }
-                } catch (t: Throwable) { }
-                return true
-            }
-        }
 
         web.webViewClient = object : WebViewClient() {
 
@@ -237,6 +193,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 v?.evaluateJavascript(JS_ADRES, null)
                 v?.evaluateJavascript(JS_UZUN, null)
                 sayac()
+                // 6.34: güvenlik doğrulamasından sonra bomboş/ siyah kalan sayfalar için
+                bosSayfaKontrol()
             }
 
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -246,19 +204,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 return true
             }
 
-            // 6.32: yukleme hatasini sessizce yutma (siyah ekran teshisi)
-            override fun onReceivedError(
-                v: WebView?, r: WebResourceRequest?, e: android.webkit.WebResourceError?
-            ) {
-                try {
-                    if (r?.isForMainFrame != true) return
-                    val aciklama = e?.description?.toString() ?: "hata"
-                    Kayit.ekle(requireContext(), "web",
-                        "yuklenemedi: " + aciklama.take(120) + " · " + (r.url?.host ?: ""))
-                    if (isAdded) Arayuz.tost(requireContext(),
-                        "Sayfa yuklenemedi: " + aciklama.take(60))
-                } catch (t: Throwable) { }
-            }
+            // 6.34: 6.32'de eklenen onReceivedError kaldirildi (6.30 davranisi).
+            // Bos sayfa kontrolu: onPageFinished -> bosSayfaKontrol()
         }
 
         if (Tercih.gizliMod) {
@@ -1127,11 +1074,16 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                     if (u.isBlank()) continue
                     val uz = o.optString("uzanti")
                     val satir = TextView(c).apply {
-                        text = o.optString("etiket") + "  ·  " +
+                        val coz = o.optString("cozunurluk")
+                        val sr = if (o.optDouble("sure", 0.0) > 0) o.optDouble("sure", 0.0)
+                                 else r.optDouble("sure", 0.0)
+                        text = o.optString("etiket") +
+                            (if (coz.isNotBlank()) "  ·  " + coz else "") + "  ·  " +
                             (if (o.optInt("kbps") > 0)
                                 "%.1f Mbps".format(o.optInt("kbps") / 1000.0) else "-") +
                             (if (o.optDouble("mb") > 0)
                                 "  ·  ~%.0f MB".format(o.optDouble("mb")) else "") +
+                            (if (sr > 0) "  ·  " + sureMetin(sr) else "") +
                             (if (uz.isNotBlank()) "  ·  " + uz else "")
                         textSize = 12.5f
                         setTextColor(0xFFECF5EF.toInt())
@@ -1304,6 +1256,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         var sure: Double = -1.0
         var parca: Int = -1
         var kalite: String = ""
+        var coz: String = ""
         var dil: String = ""
         var durum: String = "Sorgulanıyor..."
         var bitti: Boolean = false
@@ -1405,6 +1358,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 else if (!s.bitti) par.add(s.durum)
                 if (s.parca > 0) par.add(s.parca.toString() + " parça")
                 if (s.kalite.isNotBlank()) par.add(s.kalite)
+                if (s.coz.isNotBlank()) par.add(s.coz)
                 if (s.sure > 0) par.add(sureMetin(s.sure))
                 if (s.dil.isNotBlank()) par.add("Dil: " + s.dil)
                 if (par.isEmpty()) par.add(cap.host)
@@ -1496,6 +1450,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         if (o != null) {
                             if (o.optString("etiket").isNotBlank() && o.optString("etiket") != "?")
                                 s.kalite = o.optString("etiket")
+                            s.coz = o.optString("cozunurluk")
                             s.mb = o.optDouble("mb", 0.0)
                         }
                     }
@@ -1504,6 +1459,81 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                 act?.runOnUiThread { if (isAdded) ciz() }
             }
         }.start()
+    }
+
+    // ------------------------------------------------ 6.34: bos sayfa kurtarma
+
+    /** Bool sayfa kontrolu: ana sayfa gercekten bos mu? */
+    private val bosDenendi = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val bosSirada = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Sayfa "bos" gorunuyorsa (guvenlik dogrulamasindan sonra siyah ekran):
+     *  1. Reklam filtresini bu oturumluk kapatip sayfayi yenile (filtre bir
+     *     kaynagi engelliyorsa sayfa bos kalabiliyor).
+     *  2. Yine bos kalirsa kullaniciya yenile / masaustu modu / harici tarayici
+     *     seceneklerini sun. */
+    private fun bosSayfaKontrol() {
+        if (!this::web.isInitialized) return
+        if (bosSirada.getAndIncrement() > 0) return
+        web.postDelayed({
+            try {
+                if (!isAdded || !this::web.isInitialized) { bosSirada.set(0); return@postDelayed }
+                web.evaluateJavascript(JS_BOS) { sonuc ->
+                    bosSirada.set(0)
+                    val s = (sonuc ?: "")
+                    if (!s.contains("BOS")) return@evaluateJavascript
+                    val u = sayfaUrl
+                    val host = try {
+                        android.net.Uri.parse(u).host?.lowercase() ?: ""
+                    } catch (t: Throwable) { "" }
+                    try {
+                        Kayit.ekle(requireContext(), "web",
+                            "bos sayfa: " + host + (if (Engel.acik) " (filtre acik)" else " (filtre kapali)"))
+                    } catch (t: Throwable) { }
+                    if (Engel.acik && bosDenendi.add(u)) {
+                        // filtreyi bu oturumluk kapat, bir kez daha dene
+                        Engel.acik = false
+                        try {
+                            Arayuz.tost(requireContext(),
+                                "Sayfa bos kaldi: reklam filtresi kapatilip yeniden yukleniyor…")
+                        } catch (t: Throwable) { }
+                        try { web.reload() } catch (t: Throwable) { }
+                        return@evaluateJavascript
+                    }
+                    bosSecenekleriSun(host)
+                }
+            } catch (t: Throwable) { bosSirada.set(0) }
+        }, 2600L)
+    }
+
+    private fun bosSecenekleriSun(host: String) {
+        if (!isAdded) return
+        val c = requireContext()
+        try {
+            AlertDialog.Builder(c)
+                .setTitle("Sayfa bos gorunuyor")
+                .setMessage(
+                    (if (host.isNotBlank()) host + " " else "") +
+                        "acildi ama icerik gelmedi.\n\n“Guvenlik dogrulamasi" +
+                        " basarili” yazip bos kalıyorsa sunlari dene:"
+                )
+                .setPositiveButton("Yenile") { _, _ ->
+                    try { web.reload() } catch (t: Throwable) { }
+                }
+                .setNeutralButton("Masaustu modu") { _, _ ->
+                    masaustu = true
+                    try {
+                        web.settings.userAgentString = Arayuz.UA_MASAUSTU
+                        web.settings.useWideViewPort = true
+                        web.reload()
+                    } catch (t: Throwable) { }
+                    Arayuz.tost(c, "Masaustu site — yeniden yukleniyor")
+                }
+                .setNegativeButton("Disarida ac") { _, _ ->
+                    if (sayfaUrl.isNotBlank()) baglantiAc(sayfaUrl)
+                }
+                .show()
+        } catch (t: Throwable) { }
     }
 
     private fun dp(v: Int): Int =
@@ -2194,6 +2224,28 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     }
 
     companion object {
+        /** 6.34: ana sayfa bos mu? ("BOS" / "DOLU") */
+        const val JS_BOS = """
+        (function(){
+          try{
+            var b = document.body;
+            if(!b) return 'BOS';
+            var t = (b.innerText || '').replace(/\s+/g,' ').trim();
+            if(t.length >= 25) return 'DOLU';
+            var m = document.querySelectorAll('video,audio,img,iframe,canvas,svg,input,button');
+            var gor = 0;
+            for(var i=0;i<m.length;i++){
+              try{
+                var r = m[i].getBoundingClientRect();
+                if(r.width > 60 && r.height > 60) gor++;
+              }catch(e){}
+            }
+            if(gor >= 1) return 'DOLU';
+            return 'BOS';
+          }catch(e){ return 'DOLU'; }
+        })();
+        """
+
         /** #21: baglantiya uzun basma (dokunma) yakalayicisi. */
         const val JS_UZUN = """
         (function(){
