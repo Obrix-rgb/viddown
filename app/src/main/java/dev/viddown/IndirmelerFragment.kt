@@ -123,6 +123,11 @@ class IndirmelerFragment : Fragment(R.layout.fragment_indirmeler) {
             }
             if (bitti > 0) { if (isNotEmpty()) append("  ·  "); append(bitti).append(" tamamlandi") }
             if (hatali > 0) { if (isNotEmpty()) append("  ·  "); append(hatali).append(" hatali") }
+            // 6.41: hiz siniri aciksa neden yavas indirdigi gorunsun
+            if (Tercih.hizSiniriKb > 0) {
+                if (isNotEmpty()) append("  ·  ")
+                append("hız sınırı ").append(Tercih.hizSiniriKb).append(" KB/s")
+            }
             if (isEmpty()) append("Hazir")
         }
     }

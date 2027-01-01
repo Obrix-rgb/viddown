@@ -584,8 +584,17 @@ class DownloadService : Service() {
         var yerel = ""
 
         try {
+            // 6.41: hiz siniri her ise baslarken AYARLARDAN tazelenir.
+            // Eskiden yalniz >0 iken yaziliyordu; is kaydinda eski bir "hiz"
+            // degeri kalirsa ayar "sinirsiz"a cekilse bile o is yavas kaliyordu.
             if (Tercih.hizSiniriKb > 0) {
                 try { job.put("hiz", Tercih.hizSiniriKb) } catch (t: Throwable) { }
+                try {
+                    Kayit.ekle(this, "indirme",
+                        "hiz siniri: " + Tercih.hizSiniriKb + " KB/s (Ayarlar)")
+                } catch (t: Throwable) { }
+            } else {
+                try { job.remove("hiz") } catch (t: Throwable) { }
             }
             // Site profilinden ogrenilmis basliklari tamamla (#2)
             try {

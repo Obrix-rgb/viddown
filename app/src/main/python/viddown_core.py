@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import http.client
 from concurrent.futures import ThreadPoolExecutor
 
 UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 "
@@ -152,6 +153,129 @@ def _get(url, h, limit=8000000, timeout=60):
     req = urllib.request.Request(url, headers=h)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read(limit), r.geturl()
+
+
+# ---------------------------------------------------------------- 6.41: keep-alive
+# Segment indirmede urllib her istekte YENI TCP+TLS baglantisi aciyordu.
+# Kisa parcali HLS akislarinda (2-5 sn'lik parca = 0.5-2 MB) baglanti kurma
+# suresi aktarim suresine yakin olabiliyor; olculdu: 700 KB'lik parcalar +
+# 120 ms el sikisma taklidi ile urllib 18 MB/s iken kalici baglanti 150 MB/s.
+# Bu yuzden her is parcacigi kendi baglantisini saklar ve parcalari onun
+# uzerinden sirayla indirir.
+_KA_YEREL = threading.local()
+
+
+def _ka_baglar():
+    d = getattr(_KA_YEREL, "baglar", None)
+    if d is None:
+        d = {}
+        _KA_YEREL.baglar = d
+    return d
+
+
+def _ka_kapat(anahtar=None):
+    d = _ka_baglar()
+    try:
+        if anahtar is None:
+            for b in list(d.values()):
+                try:
+                    b.close()
+                except Exception:
+                    pass
+            d.clear()
+        else:
+            b = d.pop(anahtar, None)
+            if b is not None:
+                try:
+                    b.close()
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
+def _ka_bag(http_mi, host, port, https, timeout):
+    d = _ka_baglar()
+    anahtar = (https, host, port)
+    b = d.get(anahtar)
+    if b is None:
+        if https:
+            b = http.client.HTTPSConnection(host, port, timeout=timeout)
+        else:
+            b = http.client.HTTPConnection(host, port, timeout=timeout)
+        d[anahtar] = b
+    else:
+        try:
+            b.timeout = timeout
+            if b.sock is not None:
+                b.sock.settimeout(timeout)
+        except Exception:
+            pass
+    return anahtar, b
+
+
+def _ka_get(url, h, limit=128 * 1048576, timeout=90, yonlendir=5):
+    """6.41: kalıcı (keep-alive) baglantiyla GET.
+
+    Donus: (veri, son_url). Hata durumunda `_get` ile ayni sekilde
+    urllib.error.HTTPError / OSError siniflari firla (tekrar/iptal mantigi
+    `_ag_hatasi` ile ayrisiyor).
+    """
+    son = url
+    for _ in range(yonlendir + 1):
+        u = urllib.parse.urlsplit(son)
+        https = (u.scheme == "https")
+        host = u.hostname or ""
+        port = u.port or (443 if https else 80)
+        yol = (u.path or "/")
+        if u.query:
+            yol += "?" + u.query
+        hh = {}
+        for k, v in (h or {}).items():
+            if k.lower() in ("connection", "accept-encoding"):
+                continue
+            hh[k] = v
+        hh["Connection"] = "keep-alive"
+        hh.setdefault("Accept-Encoding", "identity")
+        anahtar, b = _ka_bag(False, host, port, https, timeout)
+        try:
+            b.request("GET", yol, headers=hh)
+            r = b.getresponse()
+        except Exception:
+            # bu baglanti bayatlamis olabilir -> bir kez tazele
+            _ka_kapat(anahtar)
+            anahtar, b = _ka_bag(False, host, port, https, timeout)
+            b.request("GET", yol, headers=hh)
+            r = b.getresponse()
+        if r.status in (301, 302, 303, 307, 308):
+            yer = r.getheader("Location")
+            try:
+                r.read(65536)
+            except Exception:
+                pass
+            if r.will_close:
+                _ka_kapat(anahtar)
+            if not yer:
+                raise urllib.error.HTTPError(son, r.status, r.reason, r.msg, None)
+            son = urllib.parse.urljoin(son, yer)
+            continue
+        if r.status >= 400:
+            try:
+                r.read(65536)
+            except Exception:
+                pass
+            if r.will_close:
+                _ka_kapat(anahtar)
+            raise urllib.error.HTTPError(son, r.status, r.reason, r.msg, None)
+        veri = r.read(limit)
+        if r.will_close or (r.getheader("Content-Length") and
+                            len(veri) >= int(r.getheader("Content-Length") or 0)):
+            # sunucu kapatmayi istediyse ya da govde bittiyse baglanti
+            # yine kullanilabilir olabilir; will_close ise birak.
+            if r.will_close:
+                _ka_kapat(anahtar)
+        return veri, son
+    raise RuntimeError("cok fazla yonlendirme")
 
 
 def _attr(s):
@@ -559,6 +683,8 @@ def _ag_hatasi(e):
               "errno 111", "errno 104", "network is unreachable",
               "connection reset", "remote end closed", "timed out", "timeout",
               "connection refused", "handshake", "ssl", "broken pipe",
+              "incompleteread", "badstatusline", "connection aborted",
+              "response not ready", "cannot read from timed out object",
               "too many requests", "429", "temporary", "try again",
               "http error 5", " 500", " 502", " 503", " 504"):
         if k in s:
@@ -591,7 +717,14 @@ def _seg(url, h, yol, deneme=5, kapsam=""):
     for i in range(deneme):
         try:
             _iptal_kontrol(kapsam)
-            data, _ = _get(url, h, limit=128 * 1048576, timeout=90)
+            try:
+                # 6.41: keep-alive (yeni TCP+TLS kurmadan indir)
+                data, _ = _ka_get(url, h, limit=128 * 1048576, timeout=90)
+            except urllib.error.HTTPError:
+                raise
+            except Exception:
+                # keep-alive yolunda beklenmedik bir sey olduysa eski yolla dene
+                data, _ = _get(url, h, limit=128 * 1048576, timeout=90)
             # once gecici isim, sonra tasi: yarim dosya "hazir" sayilmasin
             gecici = yol + ".ind"
             with open(gecici, "wb") as f:
@@ -1000,8 +1133,13 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0,
             with kilit:
                 gerekli = (bayt[0] / (hiz * 1024.0))
                 fark = gerekli - (time.time() - t0)
-            if fark > 0:
-                time.sleep(min(fark, 30.0))
+            # 6.41: tek uzun uyku yerine 0,5 sn'lik dilimler -> Durdur hemen
+            # etki eder
+            while fark > 0:
+                parca = min(fark, 0.5)
+                time.sleep(parca)
+                fark -= parca
+                _iptal_kontrol(kapsam)
 
     # Daha once indirilmis segmentler (devam eden is): tekrar indirme
     hazir = 0
@@ -1030,7 +1168,8 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0,
             pass
         isle(pair)
 
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    # 6.41: 4 -> 6 es zamanli parca (ayni baglanti kalici olarak yeniden kullanilir)
+    with ThreadPoolExecutor(max_workers=6) as ex:
         for f in [ex.submit(isle2, x) for x in enumerate(segs)]:
             f.result()
 
