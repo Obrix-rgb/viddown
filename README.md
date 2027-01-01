@@ -157,6 +157,10 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.43**
+- **`UnboundLocalError: cannot access local variable 'parca'` düzeltildi.** 6.42'de eklenen "eşzamanlı parça sayısı" ayarı `download()` içinde `isci=parca` olarak kullanılıyordu ama `parca` hiçbir yerde tanımlanmamıştı — bu yüzden 6.42'de **her indirme** bu hatayla düşüyordu. Artık `download()` işin içindeki `parca` alanını okuyor (`j.get("parca")`, yoksa 0 → varsayılan 8); ses-only ve parçalı HLS yolları yeniden çalışıyor. Ayrıca `download()` gövdesi tanımsız yerel ad için tarandı: başka kaçak ad yok.
+- Yalnız `viddown_core.py` + `versionName` değişti; diğer her şey **6.42 ile aynı**.
+
 **6.42**
 - **Sayaç/hız artık doğru.** 6.41'den sonra ekran görüntüsünde uygulama "11,37 MB/s" derken telefonun kendi sayacı "1,02 MB/s" gösteriyordu. Sebep: **hız, indirmenin BAŞINDAN BERİ ortalamaydı** ve devam eden indirmede diskte hazır olan baytlar da paya giriyordu (26%'da 725 MB hazır → 725/63 sn = 11 MB/s). Artık hız **son ~1 saniyelik pencerenin** ortalaması; MB ve yüzde de **aynı ölçüye** (bayt) göre: yüzde artık `indirilen bayt / tahmini toplam` (tahmin: master'daki `AVERAGE-BANDWIDTH × süre`). Kartta artık `725,0 / 2900 MB · 1,02 MB/s · kalan 32 dk` görünür ve telefonun sayacıyla uyuşur. Ölçüm (yerel, yavaşlatılmış sunucu): uygulama **7,98 MB/s** ↔ gerçek **8,22 MB/s**; devam eden indirmede hız **0'dan** başlıyor (şişmiyor).
 - **İndirme hızlandı: aynı akıştan eşzamanlı parça 6 → 8**, üstelik **parça parça (256 KB'lik dilimlerle) yazılıyor** → RAM'de 128 MB'lık parça tutulmuyor ve ilerleme her dilimde güncelleniyor (yüzde artık segment başına sıçramıyor).

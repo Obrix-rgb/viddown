@@ -3877,6 +3877,10 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
     ad = _temiz(j.get("ad") or "video")
     hj = j.get("headers") or "{}"
     h = _hdr(hj)
+    try:
+        parca = int(j.get("parca") or 0)
+    except Exception:
+        parca = 0
     os.makedirs(outdir, exist_ok=True)
 
     class CB:
