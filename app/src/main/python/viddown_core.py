@@ -2228,6 +2228,23 @@ def _mp4_elst(media_time, sure_ms):
     return _mp4_box(b"edts", _mp4_box(b"elst", ic))
 
 
+def _mp4_elst_kip(bos_ms, media_time, sure_ms):
+    """6.39: edit list — [bos_ms bos duzenleme] + [media_time'dan sure_ms].
+
+    `bos_ms > 0` ise iz, film kesim noktasindan `bos_ms` kadar SONRA baslar
+    (bos duzenleme, media_time = -1). "Hicbir sey yok" durumunda bos doner.
+    """
+    if bos_ms <= 0 and media_time <= 0:
+        return b""
+    if bos_ms <= 0:
+        return _mp4_elst(media_time, sure_ms)
+    ic = bytearray()
+    ic += b"\x00\x00\x00\x00" + _mp4_b32(2)
+    ic += _mp4_b32(bos_ms) + _mp4_b32(0xFFFFFFFF) + _mp4_b32(0x00010000)
+    ic += _mp4_b32(sure_ms) + _mp4_b32(media_time) + _mp4_b32(0x00010000)
+    return _mp4_box(b"edts", _mp4_box(b"elst", bytes(ic)))
+
+
 def _mp4_edts(offset_ms, sure_ms):
     if offset_ms <= 0:
         return b""
@@ -2432,7 +2449,10 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0, kirp=None):
         def ac(tr, veri):
             pos = f.tell()
             c = tr["acik"]
-            if c is None or c[1] >= 24 or c[0] + c[2] != pos:
+            # 6.39: `c[1] >= 24` siniri kaldirildi (3000'e cikti). Artik ayni
+            # zaman kovasindaki ornekler bitisik yazildigi icin chunk'lar
+            # kendiliginden buyur; sinir sadece guvenlik icin.
+            if c is None or c[1] >= 3000 or c[0] + c[2] != pos:
                 c = [pos, 0, 0]
                 tr["acik"] = c
                 tr["chunks"].append(c)
@@ -2447,6 +2467,42 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0, kirp=None):
         yazilan = 0
         sayac = 0
         cur_v, cur_a = v0, a0
+
+        # 6.39: ornekler ZAMAN KOVALARINA (1 sn) gore gruplanip yazilir.
+        # Eskiden ornekler sirayla video/ses karisik yaziliyordu ve `ac()`
+        # dosya konumu bitisik degilse yeni chunk actigi icin HER ORNEK ayri
+        # chunk oluyordu. 45 dk'lik filmin stco tablosu: video ~67.000,
+        # ses ~116.000 girdi. Ucuz TV / uydu oynaticilari bu tabloyu 16-bit
+        # sayacla okudugu icin 40-45. dakikadan sonra goruntu donuyor (ses
+        # devam ediyor). Artik bir kovada once tum video ornekleri bitisik,
+        # sonra o kovanin ses ornekleri bitisik yazilir -> chunk sayisi
+        # ~25 kat azalir, moov da kucuk olur.
+        KOVA90 = 90000
+        kova = None
+        v_kova = []
+        a_kova = []
+
+        def _kova_v():
+            for (_d, _p, _a, _veri) in v_kova:
+                vt["dts"].append(_d)
+                vt["pts"].append(_p)
+                if _a:
+                    vt["anahtar"].append(len(vt["sizes"]) + 1)
+                ac(vt, _veri)
+            del v_kova[:]
+
+        def _kova_a():
+            for (_d, _veri) in a_kova:
+                at["dts"].append(_d)
+                at["pts"].append(_d)
+                ac(at, _veri)
+            del a_kova[:]
+
+        def _kova_bitir():
+            # video once, ses sonra -> dosyada bitisik gruplar (tek chunk)
+            _kova_v()
+            _kova_a()
+
         while cur_v is not None or cur_a is not None:
             sayac += 1
             if (sayac & 255) == 0:
@@ -2479,20 +2535,27 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0, kirp=None):
             if cur_a is None or (cur_v is not None and v_t <= a_t):
                 d = cur_v["dts"] if cur_v["dts"] is not None else cur_v["pts"]
                 p = cur_v["pts"] if cur_v["pts"] is not None else d
-                vt["dts"].append(d - vbas)
-                vt["pts"].append(p - vbas)
-                if cur_v["anahtar"]:
-                    vt["anahtar"].append(len(vt["sizes"]) + 1)
-                ac(vt, cur_v["veri"])
+                kk = v_t // KOVA90
+                if kova is None:
+                    kova = kk
+                elif kk != kova:
+                    _kova_bitir()
+                    kova = kk
+                v_kova.append((d - vbas, p - vbas, cur_v["anahtar"], cur_v["veri"]))
                 yazilan += len(cur_v["veri"])
                 cur_v = next(vg, None)
             else:
-                at["dts"].append(aoff_ts + ai * 1024)
-                at["pts"].append(aoff_ts + ai * 1024)
-                ac(at, cur_a[1])
+                kk = a_t // KOVA90
+                if kova is None:
+                    kova = kk
+                elif kk != kova:
+                    _kova_bitir()
+                    kova = kk
+                a_kova.append((aoff_ts + ai * 1024, cur_a[1]))
                 yazilan += len(cur_a[1])
                 cur_a = next(ag, None)
                 ai += 1
+        _kova_bitir()
 
         if not vt["sizes"]:
             raise RuntimeError("video ornegi yazilamadi")
@@ -2512,26 +2575,48 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0, kirp=None):
         else:
             at = None
 
+        # ---- edit list / kesit (6.39: iz bazli hesap) ----
+        _orig_delay = min(vt["pts"]) if vt["pts"] else 0
+        if _orig_delay < 0:
+            _orig_delay = 0
         v_off = (vbas - gbas + 45) // 90
         a_off = (aoff90 + 45) // 90 if at is not None else 0
         v_ms = vt["sure"] * 1000 // 90000
         a_ms = (at["sure"] * 1000 // sr) if at is not None else 0
-        film_ms = max(v_off + v_ms, (a_off + a_ms) if at else 0)
-        # 6.21: kesit basi -> film suresinden dus, elst ile atla
         kb_ms = kb90 * 1000 // 90000
+        a_kip = 0
+        a_sure_ms = 0
+        a_bos_ms = 0
+
         if kb90 > 0:
-            film_ms = max(0, film_ms - kb_ms)
-        # B-kareli akislarda ilk sunum ani kodlama anindan ileride olabilir.
-        # ffmpeg'in yaptigi gibi edit list ile bu gecikme kirpilir; yoksa
-        # track sure ile sunum zamani uyusmaz, bazi oynaticilar son kareyi
-        # ya da ilk kareyi atar.
-        v_delay = min(vt["pts"]) if vt["pts"] else 0
-        if v_delay < 0:
-            v_delay = 0
-        v_trim_ms = (vt["sure"] - v_delay) * 1000 // 90000
-        if kb90 > 0:
-            v_delay += kb90
-            v_trim_ms = max(0, v_trim_ms - kb_ms)
+            # KESIT (6.21/6.39): film basindan kb90 (90k) sonra baslar.
+            # Video ve ses AYRI listelerden indiği icin ilk ornekleri
+            # gbas'a gore FARKLI yerde olabilir (parca sinirlari ayni
+            # degil). Her izin atlamasi/boslugu AYRI hesaplanir. Eskiden
+            # ses icin `a_kip = kb90*sr/90000` yaziliyordu -> aoff90 yok
+            # sayiliyordu -> 2. parcada ses sabit olarak kayiyordu.
+            v_t0 = vbas - gbas
+            v_atla90 = max(0, kb90 - v_t0)
+            v_bos_ms = max(0, v_t0 - kb90) * 1000 // 90000
+            v_mt = _orig_delay + v_atla90
+            v_sure_ms = max(0, (vt["sure"] - _orig_delay - v_atla90) * 1000 // 90000)
+            if at is not None:
+                a_atla90 = max(0, kb90 - aoff90)
+                a_bos_ms = max(0, aoff90 - kb90) * 1000 // 90000
+                a_kip = int(round(a_atla90 * sr / 90000.0))
+                a_sure_ms = max(0, (at["sure"] - a_kip) * 1000 // sr)
+            film_ms = max(
+                v_bos_ms + v_sure_ms,
+                (a_bos_ms + a_sure_ms) if at is not None else 0
+            )
+            v_ed = _mp4_elst_kip(v_bos_ms, v_mt, v_sure_ms)
+        else:
+            # Kesit yok: eski davranis aynen (film bastan sona)
+            v_delay = _orig_delay
+            v_trim_ms = (vt["sure"] - v_delay) * 1000 // 90000
+            film_ms = max(v_off + v_ms, (a_off + a_ms) if at else 0)
+            v_ed = _mp4_elst(v_delay, v_trim_ms) if v_delay > 0 and v_off == 0 \
+                else _mp4_edts(v_off, v_ms)
 
         moov = bytearray()
         mv = bytearray()
@@ -2557,8 +2642,6 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0, kirp=None):
                       + _mp4_dinf() + v_stbl)
         v_mdia = _mp4_box(b"mdia", _mp4_mdhd(90000, vt["sure"])
                       + _mp4_hdlr(b"vide", b"VideoHandler") + v_minf)
-        v_ed = _mp4_elst(v_delay, v_trim_ms) if (v_delay > 0 or kb90 > 0) \
-            and v_off == 0 else _mp4_edts(v_off, v_ms)
         moov += _mp4_box(b"trak", _mp4_tkhd(1, film_ms, w, h, False, v_off)
                      + v_ed + v_mdia)
 
@@ -2570,10 +2653,9 @@ def _mp4_yaz(vk, ak, cikti, ilerleme=None, kapsam="", toplam=0, kirp=None):
             a_mdia = _mp4_box(b"mdia", _mp4_mdhd(sr, at["sure"])
                           + _mp4_hdlr(b"soun", b"SoundHandler") + a_minf)
             if kb90 > 0:
-                # 6.21: ses de ayni noktadan baslasin (örnek bazli atlama)
-                a_kip = int(round(kb90 * sr / 90000.0))
-                a_ms2 = max(0, a_ms - (a_kip * 1000 // sr))
-                a_ed = _mp4_elst(a_kip, a_ms2)
+                # 6.39: ses de ayni noktadan baslasin — ama sesin kendi ilk
+                # ornegi videodan farkli yerdeyse (aoff90) o fark hesaba katilir
+                a_ed = _mp4_elst_kip(a_bos_ms, a_kip, a_sure_ms)
             else:
                 a_ed = _mp4_edts(a_off, a_ms)
             moov += _mp4_box(b"trak", _mp4_tkhd(2, film_ms, 0, 0, True, a_off)
