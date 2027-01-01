@@ -1822,35 +1822,163 @@ def _tsm_pes_baslik(g):
     return p, d, g[bas:]
 
 
-def _tsm_pes_uret(yol, pid):
-    mevcut = None
+def _tsm_pid_tara(yol):
+    """6.40: dosyadaki video/ses PID'lerini PES basligindan bulur.
+
+    Donus: {pid: [tur, ilk_paket_sirasi, son_paket_sirasi, paket_sayisi]},
+    `tur` = "v" (video) ya da "a" (ses). TUM dosya taranir.
+
+    Neden: HLS parcalari farkli kodlayicilardan/CDN'lerden gelirse
+    PAT/PMT yeniden yazilir ve **PID degisir**. Eskiden yalniz ilk PMT'deki
+    PID okundugu icin dosya bir noktada bitmis gibi goruluyordu
+    ("son 20 dakika yok, ileri sarinca sonraki bolume geciyor").
+    """
+    gorulen = {}
+    blok = 188 * 4096
     with open(yol, "rb") as f:
+        kalan = b""
+        sira = 0
         while True:
-            p = f.read(188)
-            if len(p) < 188:
+            v = f.read(blok)
+            if not v:
                 break
-            if p[0] != 0x47:
-                continue
-            if _tsm_pid(p) != pid:
-                continue
-            if _tsm_pusi(p):
-                if mevcut is not None:
-                    yield mevcut
-                y = _tsm_yuk(p)
-                if y is None:
-                    mevcut = None
+            if kalan:
+                v = kalan + v
+            n = len(v)
+            i = 0
+            while i + 188 <= n:
+                if v[i] != 0x47:
+                    # hizalama bozuldu: 0x47...0x47 arayarak eski haline don
+                    j = v.find(b"\x47", i + 1)
+                    j2 = -1
+                    while j != -1 and j + 188 <= n:
+                        if v[j + 188] == 0x47:
+                            j2 = j
+                            break
+                        j = v.find(b"\x47", j + 1)
+                    if j2 == -1:
+                        break
+                    i = j2
                     continue
-                pt, dt, gov = _tsm_pes_baslik(y)
-                mevcut = {"pts": pt, "dts": dt, "parca": [gov]}
-            else:
-                if mevcut is None:
+                b1 = v[i + 1]
+                b3 = v[i + 3]
+                if (b1 & 0x40) and (b3 & 0x10):
+                    if b3 & 0x20:
+                        bas = i + 5 + v[i + 4]
+                    else:
+                        bas = i + 4
+                    if bas + 4 <= n and v[bas] == 0 and v[bas + 1] == 0 \
+                            and v[bas + 2] == 1:
+                        sid = v[bas + 3]
+                        if 0xE0 <= sid <= 0xEF:
+                            tur = "v"
+                        elif 0xC0 <= sid <= 0xDF:
+                            tur = "a"
+                        else:
+                            tur = ""
+                        if tur:
+                            pid = ((b1 & 0x1F) << 8) | v[i + 2]
+                            g = gorulen.get(pid)
+                            if g is None:
+                                gorulen[pid] = [tur, sira, sira, 1]
+                            else:
+                                g[2] = sira
+                                g[3] += 1
+                sira += 1
+                i += 188
+            kalan = v[i:] if i < n else b""
+    return gorulen
+
+
+def _tsm_pid_sec(yol, tur):
+    """6.40: bu akistan okunacak PID'ler (dosya sirasinda).
+
+    Ayni turden birden fazla PID varsa: cakismayanlarin (sirayla gelenlerin)
+    hepsi birlestirilir; cakisiyorsa (ayni anda iki paralel iz) en cok paket
+    tasiyan kalir.
+    """
+    try:
+        t = _tsm_pid_tara(yol)
+    except Exception:
+        return []
+    hepsi = []
+    for p, v in t.items():
+        if v[0] == tur:
+            hepsi.append((p, v[1], v[2], v[3]))
+    if len(hepsi) <= 1:
+        return [h[0] for h in hepsi]
+    hepsi.sort(key=lambda x: -x[3])
+    sec = [hepsi[0]]
+    for p, ilk, son, adet in hepsi[1:]:
+        uygun = True
+        for _q, qil, qson, _a in sec:
+            if not (son < qil or ilk > qson):
+                uygun = False
+                break
+        if uygun:
+            sec.append((p, ilk, son, adet))
+    ms = sorted(sec, key=lambda x: x[1])
+    return [x[0] for x in ms]
+
+
+def _tsm_pes_uret(yol, pid):
+    """TS dosyasindan PES birimleri uretir.
+
+    6.40: `pid` bir kume/liste de olabilir (dosya ileride baska bir PID ile
+    devam ediyorsa hepsi okunur) + okuma blok blok yapilir ve hizalama
+    bozulursa 0x47 aranarak duzeltilir (eskiden bozulunca geri kalani
+    sessizce atliyordu).
+    """
+    if isinstance(pid, int):
+        pidler = {pid}
+    else:
+        pidler = set(pid)
+    mevcut = None
+    blok = 188 * 4096
+    with open(yol, "rb") as f:
+        kalan = b""
+        while True:
+            v = f.read(blok)
+            if not v:
+                break
+            if kalan:
+                v = kalan + v
+            n = len(v)
+            i = 0
+            while i + 188 <= n:
+                if v[i] != 0x47:
+                    j = v.find(b"\x47", i + 1)
+                    j2 = -1
+                    while j != -1 and j + 188 <= n:
+                        if v[j + 188] == 0x47:
+                            j2 = j
+                            break
+                        j = v.find(b"\x47", j + 1)
+                    if j2 == -1:
+                        break
+                    i = j2
                     continue
-                y = _tsm_yuk(p)
-                if y is None:
-                    continue
-                mevcut["parca"].append(y)
-        if mevcut is not None:
-            yield mevcut
+                b1 = v[i + 1]
+                p = ((b1 & 0x1F) << 8) | v[i + 2]
+                if p in pidler:
+                    pkt = v[i:i + 188]
+                    if b1 & 0x40:
+                        if mevcut is not None:
+                            yield mevcut
+                            mevcut = None
+                        y = _tsm_yuk(pkt)
+                        if y is not None:
+                            pt, dt, gov = _tsm_pes_baslik(y)
+                            mevcut = {"pts": pt, "dts": dt,
+                                      "parca": [gov], "pid": p}
+                    elif mevcut is not None and mevcut["pid"] == p:
+                        y = _tsm_yuk(pkt)
+                        if y is not None:
+                            mevcut["parca"].append(y)
+                i += 188
+            kalan = v[i:] if i < n else b""
+    if mevcut is not None:
+        yield mevcut
 
 
 # ---------------------------------------------------------------- H.264
@@ -2338,6 +2466,10 @@ def ts_mp4(video, ses, cikti, ilerleme=None, kapsam="", kirp=None):
     if vpid is None:
         raise RuntimeError("video kodegi H.264/HEVC degil (" +
                            ",".join("0x%02X" % t for _, t in es_v) + ")")
+    # 6.40: dosya ileride BASKA bir PID ile devam ediyorsa (HLS parcalari
+    # farkli kodlayicidan/CDN'den gelince PAT/PMT yeniden yazilir) hepsini
+    # oku; tek PID okununca dosya orada "bitmis" gibi goruluyordu.
+    vpidler = _tsm_pid_sec(video, "v") or [vpid]
     apid = None
     if ses:
         es_a = _tsm_es_bul(ses)
@@ -2349,14 +2481,16 @@ def ts_mp4(video, ses, cikti, ilerleme=None, kapsam="", kirp=None):
             raise RuntimeError("ses kodegi AAC(ADTS) degil (" +
                                (",".join("0x%02X" % t for _, t in es_a) or "yok") +
                                ")")
+        apidler = _tsm_pid_sec(ses, "a") or [apid]
     else:
         for pid, tip in es_v:
             if tip == _TSM_AAC:
                 apid = pid
                 break
+        apidler = (_tsm_pid_sec(video, "a") or [apid]) if apid else None
 
-    vk = _TsmVK(video, vpid, hevc)
-    ak = _TsmAK(ses or video, apid) if apid else None
+    vk = _TsmVK(video, vpidler, hevc)
+    ak = _TsmAK(ses or video, apidler) if apidler else None
     toplam = 0
     try:
         toplam = os.path.getsize(video)
