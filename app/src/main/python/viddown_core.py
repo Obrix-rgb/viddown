@@ -16,6 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+# 6.42: ayni akistan es zamanli indirilen parca sayisi (kullanici ayari yok; sabit)
+_PARCA_ISCI = 8
 ATLA = {"host", "content-length", "accept-encoding", "connection"}
 ATTR = re.compile(r'([A-Za-z0-9\-]+)=("[^"]*"|[^,]*)')
 DIL = {"tr": "Turkce", "en": "Ingilizce", "de": "Almanca", "fr": "Fransizca",
@@ -275,6 +277,92 @@ def _ka_get(url, h, limit=128 * 1048576, timeout=90, yonlendir=5):
             if r.will_close:
                 _ka_kapat(anahtar)
         return veri, son
+    raise RuntimeError("cok fazla yonlendirme")
+
+
+def _ka_dosya(url, h, yol, ilerleme=None, timeout=90, yonlendir=5,
+              parca=262144):
+    """6.42: keep-alive baglantiyla indirip DOGRUDAN dosyaya yazar.
+
+    `ilerleme(n)` her parca yazildikca cagrilir (n = o parcanin bayti);
+    hata olursa yazilan kisim icin `ilerleme(-yazilan)` cagrilir ki
+    disaridaki sayac sismesin. Donus: toplam bayt.
+    """
+    son = url
+    for _ in range(yonlendir + 1):
+        u = urllib.parse.urlsplit(son)
+        https = (u.scheme == "https")
+        host = u.hostname or ""
+        port = u.port or (443 if https else 80)
+        p = (u.path or "/")
+        if u.query:
+            p += "?" + u.query
+        hh = {}
+        for k, v in (h or {}).items():
+            if k.lower() in ("connection", "accept-encoding"):
+                continue
+            hh[k] = v
+        hh["Connection"] = "keep-alive"
+        hh.setdefault("Accept-Encoding", "identity")
+        anahtar, b = _ka_bag(False, host, port, https, timeout)
+        try:
+            b.request("GET", p, headers=hh)
+            r = b.getresponse()
+        except Exception:
+            _ka_kapat(anahtar)
+            anahtar, b = _ka_bag(False, host, port, https, timeout)
+            b.request("GET", p, headers=hh)
+            r = b.getresponse()
+        if r.status in (301, 302, 303, 307, 308):
+            yer = r.getheader("Location")
+            try:
+                r.read(65536)
+            except Exception:
+                pass
+            if r.will_close:
+                _ka_kapat(anahtar)
+            if not yer:
+                raise urllib.error.HTTPError(son, r.status, r.reason, r.msg, None)
+            son = urllib.parse.urljoin(son, yer)
+            continue
+        if r.status >= 400:
+            try:
+                r.read(65536)
+            except Exception:
+                pass
+            if r.will_close:
+                _ka_kapat(anahtar)
+            raise urllib.error.HTTPError(son, r.status, r.reason, r.msg, None)
+        yazilan = 0
+        try:
+            uzunluk = r.getheader("Content-Length")
+            uzunluk = int(uzunluk) if uzunluk else 0
+            with open(yol, "wb") as f:
+                while True:
+                    parc = r.read(parca)
+                    if not parc:
+                        break
+                    f.write(parc)
+                    yazilan += len(parc)
+                    if ilerleme is not None:
+                        try:
+                            ilerleme(len(parc))
+                        except Exception:
+                            pass
+            if uzunluk and yazilan < uzunluk:
+                raise IOError("eksik indirme: %d/%d" % (yazilan, uzunluk))
+            if r.will_close:
+                _ka_kapat(anahtar)
+            return yazilan
+        except Exception:
+            if ilerleme is not None and yazilan:
+                try:
+                    ilerleme(-yazilan)
+                except Exception:
+                    pass
+            if r.will_close:
+                _ka_kapat(anahtar)
+            raise
     raise RuntimeError("cok fazla yonlendirme")
 
 
@@ -706,32 +794,46 @@ def _get_tekrar(url, h, limit=8000000, timeout=60, deneme=4):
                 time.sleep(0.3)
 
 
-def _seg(url, h, yol, deneme=5, kapsam=""):
+def _seg(url, h, yol, deneme=5, kapsam="", ilerleme=None):
     """Tek parcayi indirir.
 
     6.30: DNS / baglanti hatalarinda ARTAN beklemeyle daha cok deneme
     (1.5, 4, 8, 15 sn). Eskiden 3 deneme x 1.2 sn idi; Wi-Fi bir an
     kopunca (`No address associated with hostname`) koca film "Hata"
     olup duruyordu. Kalici hatalarda (HTTP 403/404) hic beklenmez.
+
+    6.42: parca parca yazilir (RAM'de 128 MB tutulmaz) ve `ilerleme(n)`
+    ile ara ilerleme bildirilir.
     """
+    gecici = yol + ".ind"
     for i in range(deneme):
         try:
             _iptal_kontrol(kapsam)
             try:
                 # 6.41: keep-alive (yeni TCP+TLS kurmadan indir)
-                data, _ = _ka_get(url, h, limit=128 * 1048576, timeout=90)
+                n = _ka_dosya(url, h, gecici, ilerleme=ilerleme, timeout=90)
             except urllib.error.HTTPError:
                 raise
             except Exception:
                 # keep-alive yolunda beklenmedik bir sey olduysa eski yolla dene
                 data, _ = _get(url, h, limit=128 * 1048576, timeout=90)
+                with open(gecici, "wb") as f:
+                    f.write(data)
+                n = len(data)
+                if ilerleme is not None:
+                    try:
+                        ilerleme(n)
+                    except Exception:
+                        pass
             # once gecici isim, sonra tasi: yarim dosya "hazir" sayilmasin
-            gecici = yol + ".ind"
-            with open(gecici, "wb") as f:
-                f.write(data)
             os.replace(gecici, yol)
-            return len(data)
+            return n
         except Exception as e:
+            try:
+                if os.path.isfile(gecici):
+                    os.remove(gecici)
+            except Exception:
+                pass
             if i == deneme - 1:
                 raise
             if not _ag_hatasi(e):
@@ -974,7 +1076,7 @@ def _devam_var_mi(klasor):
 
 
 def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0,
-              kesit=None, bilgi=None):
+              kesit=None, bilgi=None, isci=0):
     """Tek bir HLS listesini indirir; parcalari birlestirip .ts/.m4s dondurur.
 
     6.21: `kesit` = {"bas": sn, "son": sn} verilirse YALNIZ o araligi kapsayan
@@ -988,8 +1090,10 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0,
     kapsam = getattr(cb, "kapsam", "") or ""
     raw, final = _get_tekrar(pl, h)
     d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
+    bw = 0
     if d["master"] and d["variants"]:
         vs = sorted(d["variants"], key=lambda x: -(x["h"] or 0))
+        bw = int(vs[0].get("bw") or 0)
         raw, final = _get_tekrar(vs[0]["url"], h)
         d = parse_m3u8(raw.decode("utf-8", "ignore"), final)
     if d["drm"]:
@@ -1116,18 +1220,72 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0,
     t0 = time.time()
     kilit = threading.Lock()
 
+    # 6.42: SAYAC VE HIZ DUZELTMESI
+    # Eskiden yuzde "bitti parca sayisi"ne, MB ise bayta gore hesaplaniyordu;
+    # hiz ise BASLANGICTAN BERI ortalama idi (devam ederken diskte hazir
+    # olan baytlar da paya giriyordu) -> hiz 11 MB/s gorunurken gercek hiz
+    # 1 MB/s olabiliyordu ve telefonun sayaciyla uyusmuyordu.
+    # Artik: toplam bayt tahmini (master AVERAGE-BANDWIDTH x sure), yuzde
+    # bayta gore; hiz ise son ~1,5 sn'lik pencerenin ortalamasi; kalan sure
+    # (eta) da hesaplanir.
+    tahmin = 0
+    if bw and sureler and len(sureler) == len(segs):
+        try:
+            tahmin = int(bw / 8.0 * sum(sureler))
+        except Exception:
+            tahmin = 0
+    pencere = {"t": time.time(), "b": bayt[0], "h": 0.0, "rapor": 0.0}
+    rapor_k = threading.RLock()
+
+    def _rapor(zorla=False):
+        rapor_k.acquire()
+        try:
+            simdi = time.time()
+            if not zorla and simdi - pencere["rapor"] < 0.30:
+                return
+            pencere["rapor"] = simdi
+            gecen = simdi - pencere["t"]
+            hiz_mb = pencere["h"]
+            if gecen >= 0.8:
+                fark = bayt[0] - pencere["b"]
+                if fark > 0:
+                    hiz_mb = fark / gecen / 1048576.0
+                pencere["h"] = hiz_mb
+                pencere["b"] = bayt[0]
+                pencere["t"] = simdi
+            if tahmin > 0:
+                pct = pay + (bayt[0] * 100.0 / tahmin) * agirlik
+                # agirlik bir KESIR (1.0 = %100) -> ust sinir pay + 100*agirlik
+                if pct > pay + 100.0 * agirlik:
+                    pct = pay + 100.0 * agirlik
+            else:
+                pct = pay + (bitti[0] * 100.0 / toplam) * agirlik
+            kalan = 0
+            if tahmin > 0 and hiz_mb > 0.02:
+                kalan = int(max(0.0, (tahmin - bayt[0]) / 1048576.0 / hiz_mb))
+            cb.onProgress(
+                round(pct, 1), bayt[0] / 1048576.0,
+                tahmin / 1048576.0 if tahmin > 0 else 0.0,
+                round(hiz_mb, 2), kalan, asama)
+        except Exception:
+            pass
+        finally:
+            rapor_k.release()
+
+    def ilerle(delta):
+        # bayt sayaci: _ka_dosya parca parca bildirir; hata olursa negatif
+        # degerle duzeltir (sisen sayac olmasin)
+        with kilit:
+            bayt[0] += delta
+        _rapor()
+
     def isle(pair):
         i, s = pair
         yol = os.path.join(klasor, "%s_%05d.part" % (ad, i))
-        n = _seg(s, h, yol, kapsam=kapsam)
+        n = _seg(s, h, yol, kapsam=kapsam, ilerleme=ilerle)
         with kilit:
             bitti[0] += 1
-            gecen = max(0.6, time.time() - t0)
-            b = bayt[0]
-            bayt[0] += n
-            pct = pay + (bitti[0] * 100.0 / toplam) * agirlik
-            cb.onProgress(round(pct, 1), b / 1048576.0, 0.0,
-                          round(b / gecen / 1048576.0, 2), 0, asama)
+        _rapor(True)
         # hiz siniri: ortalama hizi asmamak icin gerektigi kadar bekle
         if hiz and hiz > 0:
             with kilit:
@@ -1153,9 +1311,11 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0,
             pass
     if hazir:
         bitti[0] = hazir
-        cb.onProgress(round(pay + (hazir * 100.0 / toplam) * agirlik, 1),
-                      bayt[0] / 1048576.0, 0.0, 0.0, 0,
-                      asama + " (devam: %d/%d hazir)" % (hazir, toplam))
+        # hiz penceresi hazir baytlardan BASLASIN (sayac sismesin)
+        pencere["t"] = time.time()
+        pencere["b"] = bayt[0]
+        pencere["h"] = 0.0
+        _rapor(True)
 
     def isle2(pair):
         _iptal_kontrol(kapsam)
@@ -1168,10 +1328,19 @@ def _indir_pl(pl, h, klasor, ad, cb, pay, agirlik, asama, hiz=0,
             pass
         isle(pair)
 
-    # 6.41: 4 -> 6 es zamanli parca (ayni baglanti kalici olarak yeniden kullanilir)
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    # 6.42: kullanici ayari (Ayarlar > Parca es zamanli) ya da varsayilan 8
+    try:
+        isci = int(isci or 0)
+    except Exception:
+        isci = 0
+    if isci <= 0:
+        isci = _PARCA_ISCI
+    isci = max(1, min(24, isci))
+    isci = min(isci, max(1, toplam))
+    with ThreadPoolExecutor(max_workers=isci) as ex:
         for f in [ex.submit(isle2, x) for x in enumerate(segs)]:
             f.result()
+    _rapor(True)
 
     hedef = os.path.join(klasor, ad + (".m4s" if init_yol else ".ts"))
     # 6.18: once gecici dosyaya yaz, sonra atomik tasi. Boylece yarida kesilen
@@ -3849,7 +4018,7 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
                 try:
                     cb.onProgress(1.0, 0.0, 0.0, 0.0, 0, "Ses indiriliyor")
                     a2 = _indir_pl(ses_url, h, klasor, "a", cb, 0.0, 1.0,
-                                   "Ses", hz_j)
+                                   "Ses", hz_j, isci=parca)
                 except Exception as e_a:
                     if "IPTAL" in str(e_a):
                         raise
@@ -3865,10 +4034,10 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
             try:
                 v = _indir_pl(j["url"], h, klasor, "v", cb, 0.0,
                               0.5 if ses_var else 1.0, "Video", hz_j,
-                              kesit=kesit, bilgi=vbilgi)
-                a = _indir_pl(j["audio"], h, klasor, "a", cb, 45.0, 0.5,
+                              kesit=kesit, bilgi=vbilgi, isci=parca)
+                a = _indir_pl(j["audio"], h, klasor, "a", cb, 50.0, 0.45,
                               "Ses", hz_j, kesit=kesit,
-                              bilgi=abilgi) if ses_var else None
+                              bilgi=abilgi, isci=parca) if ses_var else None
             except Exception as e_seg:
                 if "IPTAL" in str(e_seg):
                     raise
@@ -4097,6 +4266,11 @@ def download(job_json, outdir, ffmpeg_bin="", progress=None):
         yt_dlp = _yt()
         yh = int(j.get("yukseklik") or 0)
         hz = int(j.get("hiz") or 0)
+        # 6.42: ayni akistan es zamanli parca sayisi (Ayarlar; 0 = varsayilan 8)
+        try:
+            parca = int(j.get("parca") or 0)
+        except Exception:
+            parca = 0
         alt_dil = (j.get("altyazi_dil") or "").strip()
         alt_oto = int(j.get("altyazi_oto") or 0)
         mod_j = (j.get("mod") or "mp4").lower()

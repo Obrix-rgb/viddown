@@ -153,6 +153,33 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                 .show()
         }
 
+        // ---- 6.42: akistan es zamanli parca sayisi ----
+        val parcaDugme =
+            v.findViewById<com.google.android.material.button.MaterialButton>(R.id.parcaIsci)
+        fun parcaYenile() {
+            parcaDugme.text = "Parca sayisi (eszamanli): " + Tercih.parcaIsci
+        }
+        parcaYenile()
+        parcaDugme.setOnClickListener {
+            val degerler = arrayOf("4", "6", "8", "12", "16", "24")
+            val secili = degerler.indexOfFirst { it.toInt() == Tercih.parcaIsci }
+                .coerceAtLeast(0)
+            AlertDialog.Builder(ctx)
+                .setTitle("Akistan es zamanli parca sayisi")
+                .setMessage(
+                    "Bir film/dizi akisindan ayni anda kac parca indirilecegi. " +
+                        "Yuksek deger daha hizli; sunucu/yavas baglanti 429/ban verebilir. " +
+                        "Varsayilan 8."
+                )
+                .setSingleChoiceItems(degerler, secili) { d, i ->
+                    Tercih.parcaKaydet(degerler[i].toInt())
+                    parcaYenile()
+                    d.dismiss()
+                }
+                .setNegativeButton("Vazgec", null)
+                .show()
+        }
+
         // ---- depolama kurallari ----
         v.findViewById<View>(R.id.depolama).setOnClickListener {
             val adlar = ArrayList<String>()

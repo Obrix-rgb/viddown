@@ -157,6 +157,14 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.42**
+- **Sayaç/hız artık doğru.** 6.41'den sonra ekran görüntüsünde uygulama "11,37 MB/s" derken telefonun kendi sayacı "1,02 MB/s" gösteriyordu. Sebep: **hız, indirmenin BAŞINDAN BERİ ortalamaydı** ve devam eden indirmede diskte hazır olan baytlar da paya giriyordu (26%'da 725 MB hazır → 725/63 sn = 11 MB/s). Artık hız **son ~1 saniyelik pencerenin** ortalaması; MB ve yüzde de **aynı ölçüye** (bayt) göre: yüzde artık `indirilen bayt / tahmini toplam` (tahmin: master'daki `AVERAGE-BANDWIDTH × süre`). Kartta artık `725,0 / 2900 MB · 1,02 MB/s · kalan 32 dk` görünür ve telefonun sayacıyla uyuşur. Ölçüm (yerel, yavaşlatılmış sunucu): uygulama **7,98 MB/s** ↔ gerçek **8,22 MB/s**; devam eden indirmede hız **0'dan** başlıyor (şişmiyor).
+- **İndirme hızlandı: aynı akıştan eşzamanlı parça 6 → 8**, üstelik **parça parça (256 KB'lik dilimlerle) yazılıyor** → RAM'de 128 MB'lık parça tutulmuyor ve ilerleme her dilimde güncelleniyor (yüzde artık segment başına sıçramıyor).
+- **Yeni ayar: Ayarlar → "Parça sayısı (eşzamanlı)"** (4 · 6 · 8 · 12 · 16 · 24; varsayılan 8). Sunucu 429/ban verirse düşürülür, hız artmıyorsa yükseltilir. Değer işin içine (`parca`) yazılır; 24'e kadar izin veriliyor.
+- Video + ses ayrı akışlarda ilerleme aralığı düzeltildi (video 0–50%, ses 50–95% — eskiden 45–95'ti ve yüzde geriye atlıyordu).
+- `_seg` artık `_ka_dosya()` kullanıyor: keep-alive bağlantı + doğrudan dosyaya akıtma; `Content-Length`'dan az geldiyse "eksik indirme" diye tekrar dener (sessiz yarım parça olmaz). Hata olursa sayaç negatif düzeltmeyle geri alınır.
+- Yalnız `viddown_core.py`, `Tercih.kt`, `AyarlarFragment.kt`, `DownloadService.kt`, `fragment_ayarlar.xml` değişti; arayüzün geri kalanı, Cloudflare doğrulama mantığı ve MP4 yazıcısı **6.41 ile aynı**.
+
 **6.41**
 - **"Hız testi 3 MB/s veriyor ama uygulama 500 KB/s ile indiriyor"** — iki ayrı sebep bulundu.
   - **① Hız sınırı ayarı 512 KB/s'de kalmış olabilir** (Ayarlar → Hız sınırı listesinde tam 512 KB/s var). Ölçüm: sınır 512 KB/s iken bariz hız **0,50 MB/s** = 500 KB/s. Artık bu görünür: indirme listesinin üstündeki özet satırında **"hız sınırı 512 KB/s"** yazar, ise başlarken `Ayarlar → Olay kaydı`'na `indirme · hiz siniri: 512 KB/s (Ayarlar)` düşer. Ayrıca **eski bir ayarlı iş kaydında kalan `hiz` değeri** ayar "sınırsız"a çekilse bile o işi yavaş bırakıyordu — artık her iş başlarken `hiz` değeri ayarlardan tazeleniyor (0 ise kayıttan siliniyor).

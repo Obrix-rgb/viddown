@@ -596,6 +596,8 @@ class DownloadService : Service() {
             } else {
                 try { job.remove("hiz") } catch (t: Throwable) { }
             }
+            // 6.42: akistan es zamanli parca sayisi (Ayarlar, varsayilan 8)
+            try { job.put("parca", Tercih.parcaIsci) } catch (t: Throwable) { }
             // Site profilinden ogrenilmis basliklari tamamla (#2)
             try {
                 val b = JSONObject(job.optString("headers", "{}"))

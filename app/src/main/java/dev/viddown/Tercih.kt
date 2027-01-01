@@ -18,6 +18,8 @@ object Tercih {
     @Volatile var wifiOnly: Boolean = false
     @Volatile var paralel: Int = 3                        // 1..10 eszamanli
     @Volatile var hizSiniriKb: Int = 0          // 0 = sinirsiz
+    // 6.42: ayni akistan es zamanli indirilen parca sayisi (0 = varsayilan 8)
+    @Volatile var parcaIsci: Int = 8
     @Volatile var tema: String = "koyu"          // koyu | acik | amoled
     @Volatile var dosyaSablonu: String = "{ad}"
     @Volatile var otomatikKlasor: Boolean = true
@@ -53,6 +55,7 @@ object Tercih {
         wifiOnly = sp.getBoolean("wifi", false)
         paralel = sp.getInt("paralel", 3).coerceIn(1, 10)
         hizSiniriKb = sp.getInt("hiz", 0)
+        parcaIsci = sp.getInt("parca", 8).coerceIn(2, 24)
         tema = sp.getString("tema", "koyu") ?: "koyu"
         dosyaSablonu = sp.getString("sablon", "{ad}") ?: "{ad}"
         otomatikKlasor = sp.getBoolean("klasor", true)
@@ -101,6 +104,7 @@ object Tercih {
     fun wifiKaydet(acik: Boolean) { wifiOnly = acik; yaz { putBoolean("wifi", acik) } }
     fun paralelKaydet(n: Int) { paralel = n.coerceIn(1, 10); yaz { putInt("paralel", paralel) } }
     fun hizKaydet(kb: Int) { hizSiniriKb = kb.coerceAtLeast(0); yaz { putInt("hiz", hizSiniriKb) } }
+    fun parcaKaydet(n: Int) { parcaIsci = n.coerceIn(2, 24); yaz { putInt("parca", parcaIsci) } }
     fun temaKaydet(t: String) { tema = t; yaz { putString("tema", t) } }
     fun sablonKaydet(s: String) {
         dosyaSablonu = s.ifBlank { "{ad}" }
