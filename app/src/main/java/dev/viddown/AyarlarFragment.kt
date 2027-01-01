@@ -465,8 +465,8 @@ class AyarlarFragment : Fragment(R.layout.fragment_ayarlar) {
                     .setMessage(
                         "Bütün site çerezleri ve tarayıcı deposu silinir.\n\n" +
                             "• Cloudflare doğrulama döngüsü / \"site sürekli yenileniyor\" sorununu çözer\n" +
-                            "• Sosyal sekmedeki hesapların (Instagram/TikTok/Facebook) girişi kapanır, yeniden giriş gerekir\n\n" +
-                            "Indirmeler, geçmiş ve ayarlar silinmez."
+                            "• Sosyal sekmedeki hesapların (Instagram/TikTok/Facebook) girişi korunur\n" +
+                            "• Indirmeler, geçmiş ve ayarlar silinmez"
                     )
                     .setPositiveButton("Temizle") { _, _ ->
                         Arayuz.webVeriTemizle(ctx)

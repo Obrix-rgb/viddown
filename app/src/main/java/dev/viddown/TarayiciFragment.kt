@@ -295,13 +295,27 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         } catch (t: Throwable) { }
     }
 
-    // ------------------------------------------------ 6.37: dogrulama (Cloudflare)
+    // ------------------------------------------------ 6.38: dogrulama (Cloudflare)
 
     /** Dogrulama dongusu: ayni host'ta kac kurtarma adimi denendigini tutar. */
     private var dogrulamaHost = ""
     private var dogrulamaAdim = 0
+    private var dogrulamaPencere = 0L
     @Volatile private var dogrulamaZamanliyor = false
 
+    /**
+     * 6.38: Dogrulama suresince HICBIR SEY SILINMEZ, sayfa yenilenmez.
+     *
+     * 6.37'nin hatasi: 9 saniye dolunca `cf_clearance` silinip sayfa yeniden
+     * yukleniyordu. Oysa Cloudflare'in "precursor/interstitial" dogrulamasi
+     * bikac saniyeden uzun surebiliyor (Turnstile iframe'i, yavas ag). Kendi
+     * elimizle cerezi silip yenilemek dogrulamayi bastan baslatip SONSUZ
+     * DONGUYE sokuyordu ("guncellemeden sonra yine acilmadi").
+     *
+     * Tek otomatik islem: **UA degismis ise** (bir surumde UA degistiyse eski
+     * `cf_clearance` gecersiz olur) o host'un cf cerezleri silinip bir kez
+     * yenilenir. Bunun disinda karar kullaniciya sorulur.
+     */
     private fun dogrulamaBasla(u: String?) {
         if (u.isNullOrBlank()) return
         val host = uriHost(u)
@@ -310,6 +324,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         if (host != dogrulamaHost) {
             dogrulamaHost = host
             dogrulamaAdim = 0
+            dogrulamaPencere = 0L
             dogrulamaBasladi = System.currentTimeMillis()
             try { Kayit.ekle(requireContext(), "web", "dogrulama sayfasi: " + host) } catch (t: Throwable) { }
             saatKontrol(u)
@@ -318,9 +333,8 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
     }
 
     /**
-     * 6.37: Dogrulama adresi JS ile (`history.replaceState("?__cf_chl_rt_tk=…")`)
-     * gelsin — o anda `onPageFinished` HIC tetiklenmez (yeni belge yok). 6.36'nin
-     * kurtarma adimi bu yuzden hic calismiyordu. Adres 1,5 sn'de bir yoklanir.
+     * Dogrulama adresi JS ile (`history.replaceState("?__cf_chl_rt_tk=…")`)
+     * gelsin — o anda `onPageFinished` HIC tetiklenmez. Adres 1,5 sn'de bir yoklanir.
      */
     private val donguGorevi = object : Runnable {
         override fun run() {
@@ -332,6 +346,7 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                             dogrulamaBasla(u)
                         } else if (dogrulamaAktif) {
                             // dogrulama gecti: normal sayfaya donduk
+                            cfUAKaydet(dogrulamaHost)
                             dogrulamaAktif = false
                             dogrulamaHost = ""
                             dogrulamaAdim = 0
@@ -360,12 +375,27 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
         } catch (t: Throwable) { }
     }
 
-    /**
-     * Kademeli kurtarma:
-     * 1) bayat Cloudflare cerezleri + onbellek temizlenip bir kez yeniden yuklenir
-     * 2) hala gecmiyorsa pencere: "Verileri temizle ve yenile" / "Disarida ac"
-     *    (kullanici "uygulama verilerini sil" deyince duzeliyordu — ayni etki.)
-     */
+    // ---- cf_clearance hangi UA ile alinmisti? (UA degisince cerez gecersizlesir) ----
+
+    private fun cfPrefs() = requireContext().getSharedPreferences("cf_ua", android.content.Context.MODE_PRIVATE)
+
+    private fun cfUAKaydet(host: String) {
+        if (host.isBlank()) return
+        try {
+            cfPrefs().edit().putString(host, Arayuz.chromeUA(requireContext())).apply()
+        } catch (t: Throwable) { }
+    }
+
+    /** Bu host icin sakli UA, simdiki UA'dan farkli mi? */
+    private fun cfUADegisti(host: String): Boolean {
+        if (host.isBlank()) return false
+        return try {
+            val eski = cfPrefs().getString(host, null)
+            eski != null && eski != Arayuz.chromeUA(requireContext())
+        } catch (t: Throwable) { false }
+    }
+
+    /** Dogrulama surdukce 5 sn'de bir bakar; 18 sn'de bitmediyse kullaniciya sorar. */
     private fun dogrulamaZamanla() {
         if (dogrulamaZamanliyor) return
         dogrulamaZamanliyor = true
@@ -381,51 +411,59 @@ class TarayiciFragment : Fragment(R.layout.fragment_tarayici) {
                         return@postDelayed
                     }
                     val host = uriHost(u)
-                    when (dogrulamaAdim) {
-                        0 -> {
-                            dogrulamaAdim = 1
-                            cfCerezSil(host)
-                            try { web.clearCache(true) } catch (t: Throwable) { }
-                            Kayit.ekle(requireContext(), "web", "dogrulama takildi: cerez+onbellek temizlenip yeniden yukleniyor (" + host + ")")
-                            web.reload()
-                            dogrulamaZamanla()
-                        }
-                        1 -> {
-                            dogrulamaAdim = 2
-                            Kayit.ekle(requireContext(), "web", "dogrulama gecmedi: " + host +
-                                " · UA=" + Arayuz.uaOzet(requireContext()) +
-                                (if (masaustu) " · masaustu" else ""))
-                            dogrulamaSecenekleri(host)
-                        }
-                        else -> { }
+                    val gecen = System.currentTimeMillis() - dogrulamaBasladi
+                    if (gecen < 18000L) {
+                        dogrulamaZamanla()
+                        return@postDelayed
                     }
+                    // 18 sn'de hala dogrulama sayfasi:
+                    if (dogrulamaAdim == 0 && cfUADegisti(host)) {
+                        // 6.38: tek otomatik islem — UA degistiyse eski cf cerezleri silinir
+                        dogrulamaAdim = 1
+                        cfCerezSil(host)
+                        try { Kayit.ekle(requireContext(), "web", "dogrulama: UA degismis, cf cerezleri silinip yenilendi (" + host + ")") } catch (t: Throwable) { }
+                        try { web.reload() } catch (t: Throwable) { }
+                        dogrulamaPencere = 0L
+                        dogrulamaZamanla()
+                        return@postDelayed
+                    }
+                    // Onay penceresi 45 sn'de bir en fazla bir kez acilir (sonsuz degil)
+                    val simdi = System.currentTimeMillis()
+                    if (simdi - dogrulamaPencere > 45000L) {
+                        dogrulamaPencere = simdi
+                        dogrulamaSecenekleri(host)
+                    }
+                    dogrulamaZamanla()
                 } catch (t: Throwable) { }
-            }, 9000L)
+            }, 5000L)
         } catch (t: Throwable) { dogrulamaZamanliyor = false }
     }
 
-    /** Dogrulama gecmediyse: tarayici verilerini temizle + yenile, ya da disarida ac. */
+    /** Dogrulama kendiliginden gecemedi: kullaniciya karar verir. */
     private fun dogrulamaSecenekleri(host: String) {
         try {
             AlertDialog.Builder(requireContext())
                 .setTitle("Site dogrulamasi gecmedi")
                 .setMessage(
-                    host + " sitesinin guvenlik dogrulamasi (Cloudflare) tamamlanmadi. " +
-                        "Sebep cogunlukla eski cerez/onbellek olur. Tarayici verilerini " +
-                        "temizleyip sayfayi yeniden yuklemeyi dene."
+                    host + " sitesinin guvenlik doğrulaması (Cloudflare) tamamlanmadı.\n\n" +
+                        "Çoğunlukla eski çerez/önbellek yüzünden olur. Tarayıcı verilerini " +
+                        "temizleyip yenilemeyi deneyebilirsin — indirmeler, geçmiş ve ayarlar silinmez; " +
+                        "Sosyal sekmedeki hesapların girişi korunur."
                 )
-                .setPositiveButton("Verileri temizle ve yenile") { _, _ ->
-                    Arayuz.webVeriTemizle(requireContext())
-                    try { web.clearCache(true) } catch (t: Throwable) { }
+                .setPositiveButton("Tarayici verilerini temizle ve yenile") { _, _ ->
                     try {
-                        Kayit.ekle(requireContext(), "web", "tarayici verileri temizlendi (dogrulama kurtarma): " + host)
+                        Arayuz.webVeriTemizle(requireContext())
+                        Kayit.ekle(requireContext(), "web", "tarayici verileri temizlendi (dogrulama): " + host)
                     } catch (t: Throwable) { }
-                    dogrulamaAdim = 1     // bir kez daha otomatik deneme
+                    try { cfPrefs().edit().remove(host).apply() } catch (t: Throwable) { }
+                    dogrulamaAdim = 0
+                    dogrulamaPencere = 0L
+                    dogrulamaBasladi = System.currentTimeMillis()
                     dogrulamaAktif = true
                     try { web.reload() } catch (t: Throwable) { }
                 }
                 .setNeutralButton("Disarida ac") { _, _ -> baglantiAc("https://" + host + "/") }
-                .setNegativeButton("Kapat", null)
+                .setNegativeButton("Bekle", null)
                 .show()
         } catch (t: Throwable) { }
     }

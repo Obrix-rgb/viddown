@@ -38,23 +38,52 @@ object Arayuz {
     } catch (t: Throwable) { UA_MOBIL }
 
     /**
-     * 6.37: Tarayici verilerini temizler (cerezler + web deposu).
+     * 6.38: Tarayici verilerini temizler (cerezler + web deposu) — ANCAK
+     * Sosyal sekmedeki hesaplarin (Instagram/TikTok/Facebook/YouTube) giris
+     * cerezleri **saklanip geri yazilir**. Boylece "verileri temizle" demek
+     * kullaniciyi tum hesaplardan cikarmaz.
      *
-     * Kullanici "Ayarlar > Uygulama verilerini sil" deyince Cloudflare dogrulamasi
-     * duzeliyordu: sebep eski UA/depoya bagli **bayat cerezler** (`cf_clearance`).
-     * Ayni etkiyi uygulama icinden vermek icin bu yardimci eklendi.
-     *
-     * UYARI: butun site cerezleri silinir -> Sosyal sekmesindeki hesaplarin
-     * (Instagram/TikTok/Facebook) girisi kapanir, yeniden giris gerekir.
+     * Amac: bayat `cf_clearance` gibi cerezler yuzunden olusan Cloudflare
+     * dogrulama dongusunu uygulama icinden cozmek ("Ayarlar > Uygulama
+     * verilerini sil" ile ayni etki, ama indirmeler/gecmis/ayarlar ve sosyal
+     * oturumlar korunur).
      */
+    private val SOSYAL_HOSTLAR = listOf(
+        "https://www.instagram.com", "https://instagram.com",
+        "https://www.tiktok.com", "https://tiktok.com",
+        "https://www.facebook.com", "https://m.facebook.com",
+        "https://www.youtube.com", "https://m.youtube.com",
+        "https://twitter.com", "https://x.com"
+    )
+
     fun webVeriTemizle(c: Context) {
+        val cm = try { android.webkit.CookieManager.getInstance() } catch (t: Throwable) { null }
+        // 1) sosyal oturum cerezlerini sakla
+        val sakli = HashMap<String, String>()
         try {
-            val cm = android.webkit.CookieManager.getInstance()
-            cm.removeAllCookies(null)
-            cm.flush()
+            if (cm != null) {
+                for (h in SOSYAL_HOSTLAR) {
+                    val ck = cm.getCookie(h) ?: continue
+                    if (ck.isNotBlank()) sakli[h] = ck
+                }
+            }
+        } catch (t: Throwable) { }
+        // 2) temizle
+        try {
+            cm?.removeAllCookies(null)
+            cm?.flush()
         } catch (t: Throwable) { }
         try {
             android.webkit.WebStorage.getInstance().deleteAllData()
+        } catch (t: Throwable) { }
+        // 3) sosyal cerezleri geri yaz
+        try {
+            if (cm != null) {
+                for ((h, ck) in sakli) {
+                    cm.setCookie(h, ck)
+                }
+                cm.flush()
+            }
         } catch (t: Throwable) { }
     }
 

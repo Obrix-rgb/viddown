@@ -157,6 +157,13 @@ app/src/main/python/viddown_core.py
 
 ## Sürüm notları
 
+**6.38**
+- **6.37'nin otomatik kurtarması GERİ ÇEKİLDİ** — asıl hata oradaydı. 6.37, doğrulama 9 saniyede bitmezse `cf_clearance` çerezini silip sayfayı yeniliyordu. Oysa Cloudflare'in "precursor/interstitial" doğrulaması birkaç saniyeden uzun sürebiliyor (Turnstile iframe'i, yavaş ağ); kendi elimizle çerezi silip yenilemek doğrulamayı baştan başlatıp **sonsuz döngüye** sokuyordu → "güncellemeden sonra yine açılmadı, yine verileri silmem gerekti". Artık doğrulama sürerken **hiçbir şey silinmiyor, sayfa yenilenmiyor**.
+- **Tek otomatik işlem: UA değiştiyse.** Doğrulamayı geçen UA, `cf_ua` tercihlerinde host başına saklanır; bir sonraki doğrulamada UA farklıysa (bir sürümde UA değişmişse eski `cf_clearance` geçersizdir) yalnız o host'un `cf_clearance/__cf_bm/cf_chl_*` çerezleri silinip sayfa **bir kez** yenilenir. Bu, "her güncellemeden sonra veri silmek gerekiyordu" durumunun kendiliğinden çözülmesini sağlar.
+- **Doğrulama 18 saniyeyi geçerse** (kendiliğinden geçmezse) pencere açılır: **"Tarayıcı verilerini temizle ve yenile"** · **"Dışarıda aç"** · **"Bekle"**. Pencere en fazla 45 saniyede bir açılır; kullanıcı "Bekle" derse doğrulama kendi hâline bırakılır (böylece uzun süren gerçek doğrulama da bozulmaz).
+- **"Verileri temizle" artık sosyal girişleri korur:** `Arayuz.webVeriTemizle` temizlemeden önce Instagram/TikTok/Facebook/YouTube/X çerezlerini saklar ve geri yazar. İndirmeler, geçmiş, ayarlar da silinmez — yani "Ayarlar → Uygulama verilerini sil" ile aynı etki, ama hesap/veri kaybı olmadan.
+- Sekme/geçmiş davranışı, 6.36'nın UA'sı ve tüm diğer özellikler aynen korunuyor.
+
 **6.37**
 - **Cloudflare doğrulama döngüsünün gerçek sebebi bulundu: bayat çerez.** Test sonucu net: 6.36 kurulduktan sonra da doğrulama döngüde kalıyordu; **Ayarlar → Uygulama verilerini sil** yapınca sayfa açıldı. Yani sorun tarayıcı kodu değil, eski UA'ya bağlı **`cf_clearance` çerezi** (Cloudflare çerezleri oluşturuldukları UA + IP'ye bağlar). 6.36'da eklenen çerez temizliği kurtarması ise hiç çalışmıyordu: doğrulama adresini Cloudflare'in kendi betiği `history.replaceState` ile yazıyor, bu da **yeni belge yüklemediği için `onPageFinished` tetiklemiyor**.
 - **Adres yoklaması (yeni):** tarayıcı görünürken 1,5 sn'de bir `web.url` okunur; adres `__cf_chl` / `/cdn-cgi/challenge` / `turnstile` içeriyorsa doğrulama döngüsü başladığı anlaşılır. Aynı kontrol `Kopru.sayfaDegisti` (JS köprüsü) içinden de yapılır.
